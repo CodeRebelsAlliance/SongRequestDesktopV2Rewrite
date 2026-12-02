@@ -23,13 +23,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Both macOS targets are cross-published on the Intel runner: the arm64
+        # hosted pool is capacity-constrained and regularly cancels queued jobs.
         include:
           - { rid: win-x64,     os: windows-latest }
           - { rid: win-arm64,   os: windows-latest }
           - { rid: linux-x64,   os: ubuntu-latest }
           - { rid: linux-arm64, os: ubuntu-latest }
           - { rid: osx-x64,     os: macos-15-intel }
-          - { rid: osx-arm64,   os: macos-latest }
+          - { rid: osx-arm64,   os: macos-15-intel }
     steps:
       - name: Checkout
         uses: actions/checkout@v4
