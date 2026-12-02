@@ -62,13 +62,12 @@ jobs:
 
       # FFmpeg/FFprobe and yt-dlp are external tools the app expects next to the
       # executable (see SongRequestDesktopV2Rewrite/tools/README.md). They are
-      # fetched on a best-effort basis so a changed download URL never fails the
-      # whole build.
-      - name: Bundle helper binaries (best effort)
-        continue-on-error: true
+      # required for playback and metadata, so a failed download fails the build
+      # instead of publishing an archive that cannot play audio.
+      - name: Bundle helper binaries
         shell: bash
         run: |
-          set -u
+          set -euo pipefail
           mkdir -p publish/tools
           rid="${{ matrix.rid }}"
 
@@ -95,14 +94,26 @@ jobs:
             unzip -q -o /tmp/ff.zip -d /tmp/ff
             cp /tmp/ff/ffmpeg-*/bin/ffmpeg.exe /tmp/ff/ffmpeg-*/bin/ffprobe.exe publish/tools/
           else
-            curl -fsSL -o /tmp/ffmpeg.zip "https://evermeet.cx/ffmpeg/getrelease/zip"
-            curl -fsSL -o /tmp/ffprobe.zip "https://evermeet.cx/ffprobe/getrelease/zip"
+            # Evermeet stopped serving builds (HTTP 410); Martin Riedl publishes
+            # static macOS arm64 and amd64 binaries with versioned URLs.
+            if [[ "$rid" == osx-arm64 ]]; then arch=arm64; else arch=amd64; fi
+            page=$(curl -fsSL https://ffmpeg.martin-riedl.de/)
+            base=$(printf '%s' "$page" \
+              | grep -oE "/download/macos/${arch}/[0-9]+_[0-9]+\.[0-9]+/" | head -1 || true)
+            if [ -z "$base" ]; then
+              echo "::error title=macOS FFmpeg build not found::No macOS ${arch} build on ffmpeg.martin-riedl.de."
+              exit 1
+            fi
+            curl -fsSL -o /tmp/ffmpeg.zip "https://ffmpeg.martin-riedl.de${base}ffmpeg.zip"
+            curl -fsSL -o /tmp/ffprobe.zip "https://ffmpeg.martin-riedl.de${base}ffprobe.zip"
             mkdir -p /tmp/ff
             unzip -q -o /tmp/ffmpeg.zip -d /tmp/ff
             unzip -q -o /tmp/ffprobe.zip -d /tmp/ff
             cp /tmp/ff/ffmpeg /tmp/ff/ffprobe publish/tools/
             chmod +x publish/tools/ffmpeg publish/tools/ffprobe
           fi
+
+          ls -l publish/tools/
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
