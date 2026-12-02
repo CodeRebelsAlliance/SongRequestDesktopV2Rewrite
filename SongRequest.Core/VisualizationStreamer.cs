@@ -6,7 +6,7 @@ namespace SongRequestDesktopV2Rewrite
 {
     /// <summary>
     /// Taps the engine's captured audio for the visualization window.
-    /// Frames are emitted at ~30 fps as Base64-encoded signed 8-bit samples to
+    /// Frames are emitted at ~40 fps as Base64-encoded signed 8-bit samples to
     /// keep the IPC payload small.
     ///
     /// The audio callback only copies samples into a bounded queue. Building the
@@ -17,8 +17,8 @@ namespace SongRequestDesktopV2Rewrite
     /// </summary>
     public sealed class VisualizationStreamer : IDisposable
     {
-        private const int FrameSamples = 1024;          // interleaved samples per emitted frame
-        private const int MinIntervalMs = 33;           // ~30 fps
+        private const int FrameSamples = 2048;          // interleaved samples per emitted frame
+        private const int MinIntervalMs = 25;           // ~40 fps
         private const int MaxPendingSamples = FrameSamples * 12;
 
         private readonly MusicEngine _engine;

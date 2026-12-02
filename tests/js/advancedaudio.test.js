@@ -216,7 +216,7 @@ test('automatic analysis shows a loading indicator in both players', () => {
 
 test('auto analysis is driven by the engine, not the player page', () => {
   const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
-  assert.match(interop, /mp\.NowPlayingChanged = song/);
+  assert.match(interop, /mp\.NowPlayingChanged \+= song/);
   assert.match(interop, /SendOrStartSongAnalysis\(song\)/);
 });
 

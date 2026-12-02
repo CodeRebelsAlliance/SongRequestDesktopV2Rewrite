@@ -193,6 +193,7 @@ public sealed class LibraryAnalysisService : IDisposable
 
     private async Task RunAsync(CancellationToken token)
     {
+        using var saveScope = _analysis.BeginBulkSave();
         List<LibrarySong> scanSongs;
         lock (_sync)
         {
@@ -289,6 +290,7 @@ public sealed class LibraryAnalysisService : IDisposable
                     _currentPath = "";
                     _currentSongProgress = 1;
                 }
+                if (_completed % 20 == 0) _analysis.FlushPendingSave();
                 Publish();
 
                 if (DelayBetweenSongsMs > 0)

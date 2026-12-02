@@ -1,6 +1,7 @@
 using Photino.NET;
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -257,7 +258,10 @@ public class NewUiWindow : IUiShell
             {
                 try
                 {
-                    var filters = new[] { (title, pattern.Split(';')) };
+                    // Photino expects bare extensions ("mp3"), not glob patterns
+                    // ("*.mp3"). On Linux the glob form produced an empty filter and
+                    // the dialog only showed "All files" (or nothing for audio).
+                    var filters = new[] { (title, ParseFileExtensions(pattern)) };
                     var result = w.ShowOpenFile(title, "", multiSelect, filters);
                     return result != null && result.Length > 0 ? result : null;
                 }
@@ -385,6 +389,22 @@ public class NewUiWindow : IUiShell
     private static void ConfigurationLog(string message)
     {
         try { Console.WriteLine("[SongRequest] " + message); } catch { }
+    }
+
+    /// <summary>
+    /// Converts a WinForms-style filter ("*.mp3;*.wav;*.flac") into the bare
+    /// extension list Photino's native dialog expects ("mp3", "wav", "flac").
+    /// </summary>
+    internal static string[] ParseFileExtensions(string? pattern)
+    {
+        if (string.IsNullOrWhiteSpace(pattern)) return Array.Empty<string>();
+
+        return pattern
+            .Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => part.Trim().TrimStart('*').TrimStart('.'))
+            .Where(ext => ext.Length > 0 && ext.IndexOfAny(new[] { '*', '?', '/' }) < 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
     }
 
     /// <summary>

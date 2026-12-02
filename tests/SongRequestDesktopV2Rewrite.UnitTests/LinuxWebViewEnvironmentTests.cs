@@ -61,21 +61,21 @@ public class LinuxWebViewEnvironmentTests : IDisposable
         => Assert.Empty(Compute(isLinux: false, nvidia: true, safeMode: true));
 
     [Fact]
-    public void Default_DisablesTheDmabufRenderer()
+    public void Default_KeepsTheAcceleratedDmabufRenderer()
     {
         var variables = Compute();
 
-        Assert.Equal("1", variables[LinuxWebViewEnvironment.DmabufVariable]);
+        Assert.False(variables.ContainsKey(LinuxWebViewEnvironment.DmabufVariable));
         Assert.False(variables.ContainsKey(LinuxWebViewEnvironment.CompositingVariable));
         Assert.False(variables.ContainsKey(LinuxWebViewEnvironment.GdkBackendVariable));
     }
 
     [Fact]
-    public void Nvidia_AlsoDisablesExplicitSync()
+    public void Nvidia_DisablesExplicitSyncButKeepsTheGpuPath()
     {
         var variables = Compute(nvidia: true);
 
-        Assert.Equal("1", variables[LinuxWebViewEnvironment.DmabufVariable]);
+        Assert.False(variables.ContainsKey(LinuxWebViewEnvironment.DmabufVariable));
         Assert.Equal("1", variables[LinuxWebViewEnvironment.ExplicitSyncVariable]);
     }
 
@@ -129,13 +129,13 @@ public class LinuxWebViewEnvironmentTests : IDisposable
     // ── detection ─────────────────────────────────────────────────────────
 
     [Fact]
-    public void Detect_NoFailures_NoOverrides_AppliesDmabufFix()
+    public void Detect_NoFailures_NoOverrides_KeepsTheGpuPath()
     {
         var report = LinuxWebViewEnvironment.Detect(_ => null, isLinux: true);
 
         Assert.False(report.SafeMode);
         Assert.False(report.CrashRecovered);
-        Assert.Equal("1", report.Variables[LinuxWebViewEnvironment.DmabufVariable]);
+        Assert.False(report.Variables.ContainsKey(LinuxWebViewEnvironment.DmabufVariable));
     }
 
     [Fact]
@@ -232,7 +232,7 @@ public class LinuxWebViewEnvironmentTests : IDisposable
         var text = report.Describe();
 
         Assert.Contains("NVIDIA driver", text);
-        Assert.Contains(LinuxWebViewEnvironment.DmabufVariable, text);
+        Assert.Contains(LinuxWebViewEnvironment.ExplicitSyncVariable, text);
     }
 }
 

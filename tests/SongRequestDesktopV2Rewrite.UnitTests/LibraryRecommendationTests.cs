@@ -286,3 +286,79 @@ public class LibraryRecommendationTests
         }
     }
 }
+
+public class RecommendationEngineAutoplayTests
+{
+    private static readonly DateTime Now = new(2026, 6, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    private static LibrarySong Song(string id, string title, string artist = "Artist", uint bpm = 0, int playCount = 0)
+        => new()
+        {
+            Id = id,
+            Title = title,
+            Artist = artist,
+            Genre = "Pop",
+            Bpm = bpm,
+            Duration = TimeSpan.FromMinutes(3),
+            FilePath = "/music/" + id + ".mp3",
+            FileStatus = FileStatus.Present,
+            PlayCount = playCount,
+            DateAddedUtc = Now.AddDays(-10)
+        };
+
+    [Fact]
+    public void ExcludedSongs_AreNeverSuggested()
+    {
+        var data = new LibraryData
+        {
+            Songs = new List<LibrarySong> { Song("a", "Alpha"), Song("b", "Beta") },
+            PlayHistory = new List<PlayHistoryEntry>()
+        };
+
+        var recommended = RecommendationEngine.Recommend(data, 10, Now, new[] { "a", "/music/a.mp3" });
+
+        Assert.DoesNotContain(recommended, r => r.Song.Id == "a");
+        Assert.Contains(recommended, r => r.Song.Id == "b");
+    }
+
+    [Fact]
+    public void TempoContinuity_PrefersASimilarBpm()
+    {
+        var data = new LibraryData
+        {
+            Songs = new List<LibrarySong>
+            {
+                Song("seed", "Seed", "Other", bpm: 120),
+                Song("close", "Close", "Other", bpm: 122),
+                Song("far", "Far", "Other", bpm: 170)
+            },
+            PlayHistory = new List<PlayHistoryEntry>
+            {
+                new() { SongId = "seed", PlayedUtc = Now.AddHours(-1), Completed = true }
+            }
+        };
+
+        var recommended = RecommendationEngine.Recommend(data, 10, Now, seedSongPath: "/music/seed.mp3");
+        var close = recommended.First(r => r.Song.Id == "close");
+        var far = recommended.First(r => r.Song.Id == "far");
+
+        Assert.True(close.Score > far.Score, $"similar BPM should rank higher ({close.Score} vs {far.Score})");
+    }
+
+    [Fact]
+    public void Batches_AreDiversifiedAcrossArtists_WhenPossible()
+    {
+        var songs = new List<LibrarySong>();
+        for (int i = 0; i < 6; i++) songs.Add(Song("a" + i, "A" + i, "One"));
+        songs.Add(Song("b1", "B1", "Two"));
+        songs.Add(Song("b2", "B2", "Two"));
+
+        var data = new LibraryData { Songs = songs, PlayHistory = new List<PlayHistoryEntry>() };
+        var recommended = RecommendationEngine.Recommend(data, 4, Now, maxPerArtist: 2);
+
+        Assert.Equal(4, recommended.Count);
+        Assert.True(recommended.Count(r => r.Song.Artist == "One") <= 2,
+            "one artist must not fill the whole batch");
+        Assert.Contains(recommended, r => r.Song.Artist == "Two");
+    }
+}

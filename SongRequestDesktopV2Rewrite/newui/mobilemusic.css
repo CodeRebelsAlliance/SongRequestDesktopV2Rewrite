@@ -457,6 +457,27 @@ input[type="search"] {
   --mm-a3: #1a1a1a;
 }
 
+/* Swipe-down to dismiss: the view follows the finger, then springs back. */
+.mm-player.is-dragging {
+  will-change: transform, opacity;
+  border-bottom-left-radius: 22px;
+  border-bottom-right-radius: 22px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.6);
+}
+
+.mm-player-grabber {
+  width: 42px;
+  height: 4px;
+  margin: 2px auto 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  flex-shrink: 0;
+  position: relative;
+  z-index: 2;
+}
+
+.mm-player.is-lyrics .mm-player-grabber { opacity: 0.35; }
+
 #mm-player-bg {
   position: absolute;
   inset: -20%;
@@ -856,6 +877,12 @@ input[type="search"] {
   height: 1px;
   margin: 4px 12px 6px;
   background: rgba(255,255,255,.07);
+}
+.mm-autoplay-head h3 { color: #c9b8f0; }
+.mm-queue-autoplay-empty {
+  padding: 6px 16px 12px;
+  color: var(--mm-muted);
+  font-size: 12px;
 }
 
 .mm-queue-text { flex: 1; min-width: 0; }
@@ -1328,6 +1355,26 @@ input[type="search"] {
 .mm-song.is-dynamic .mm-playlist-icon { color: var(--mm-primary); }
 
 /* ── Audio quality / lyrics source badges ────────────────── */
+.mm-settings-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 2px 18px 10px;
+  flex-shrink: 0;
+}
+.mm-settings-badges:empty { display: none; }
+.mm-settings-badges .mm-badge {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.11);
+  color: rgba(255, 255, 255, 0.72);
+}
+.mm-settings-badges .mm-badge.is-on {
+  background: rgba(208, 188, 255, 0.16);
+  border-color: rgba(208, 188, 255, 0.36);
+  color: #e9ddff;
+}
+.mm-settings-badges .mm-badge.is-muted { opacity: 0.58; }
+
 .mm-track-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1743,12 +1790,11 @@ input[type="search"] {
   width: 100%;
   height: auto;
   animation: mmBootLogo 0.65s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  filter: drop-shadow(0 18px 38px rgba(0, 0, 0, 0.5))
-          drop-shadow(0 0 24px rgba(208, 188, 255, 0.18));
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.45));
 }
 @keyframes mmBootLogo {
-  from { opacity: 0; transform: scale(0.9) translateY(12px); filter: blur(5px); }
-  to   { opacity: 1; transform: none; filter: blur(0); }
+  from { opacity: 0; transform: scale(0.94) translateY(10px); }
+  to   { opacity: 1; transform: none; }
 }
 
 .mm-boot-loader {
@@ -1889,3 +1935,12 @@ input[type="search"] {
   opacity: 0.5;
 }
 .mm-card.mm-album-card.is-missing:active { background: transparent; }
+
+/* Large playlists: skip layout/paint for rows that are off-screen. This keeps
+   opening a 1000-song playlist responsive without changing its content. */
+.mm-list .mm-song,
+.mm-list .mm-playlist-song,
+.mm-list .mm-queue-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 58px;
+}

@@ -27,6 +27,9 @@ namespace SongRequestDesktopV2Rewrite
         // Loudness in LUFS for volume normalization (-1 means not calculated)
         public double PerceivedLoudness { get; set; } = -1;
 
+        /// <summary>Why autoplay suggested this track (shown in the queue panel).</summary>
+        public string? AutoplayReason { get; set; }
+
         public Song(string title, string artist, object? thumbnail, string length, string songPath)
         {
             Title = title;

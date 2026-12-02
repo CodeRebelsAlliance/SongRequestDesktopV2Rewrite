@@ -296,6 +296,9 @@ test('mobile queue is a player chip, not a navigation tab', () => {
   const outsideCar = page.slice(0, carStart) + page.slice(carEnd);
   assert.doesNotMatch(outsideCar, /new TabDef\("queue"/);
   assert.match(page.slice(carStart, carEnd), /new TabDef\("queue"/);
+  // The player is opened from the mini player, not from the bottom navigation.
+  assert.doesNotMatch(page, /new TabDef\("player"/);
+  assert.match(page, /_destinationFile\["player"\] = MobileMusicFile/);
 });
 
 test('mobile queue reorders both the play queue and the playlist queue', () => {
@@ -310,7 +313,7 @@ test('mobile queue reorders both the play queue and the playlist queue', () => {
   assert.match(js, /movePlaylistQueueItem/);
   assert.match(js, /openQueueItemActions/);
   // The now-playing slot stays first.
-  assert.match(js, /var minIndex = source === 'playlist' \? 0 : 1/);
+  assert.match(js, /var minIndex = source === 'playlist' \|\| source === 'autoplay' \? 0 : 1/);
   assert.match(css, /\.mm-queue-row \{[\s\S]*?min-height: 48px/);
 });
 
@@ -839,4 +842,54 @@ test('mobile song-request settings tolerate desktop-only controls', () => {
   assert.match(js, /const karaokeToggle = settingsElement\('s-karaoke-mode'\);\s*if \(karaokeToggle\)/);
   assert.match(js, /const aiModelSelect = settingsElement\('s-ai-vocal-model'\);\s*if \(aiModelSelect\)/);
   assert.match(js, /if \(aiToggle\) \{\s*settings\.enhancedVocalRemoval/);
+});
+
+test('mobile player is opened from the mini player and dismissed by swiping down', () => {
+  const js = read('mobilemusic.js');
+  const html = read('mobilemusic.html');
+  const host = fs.readFileSync(path.join(__dirname, '..', '..', 'SongRequest.Mobile', 'AppHost.cs'), 'utf8');
+
+  assert.match(html, /id="mm-player-grabber"/);
+  assert.match(js, /send\('mobileClosePlayer'\)/);
+  assert.match(js, /playerView\.addEventListener\('touchstart'/);
+  assert.match(js, /lyricsOpen \|\| event\.touches\.length !== 1/);
+  assert.match(host, /case "mobileClosePlayer"/);
+});
+
+test('mobile player settings shows lyrics, karaoke, analysis and quality badges', () => {
+  const js = read('mobilemusic.js');
+  const html = read('mobilemusic.html');
+
+  assert.match(html, /id="mm-settings-badges"/);
+  assert.match(js, /function settingsBadgesHtml/);
+  assert.match(js, /now\.karaokeReady/);
+  assert.match(js, /now\.analysis/);
+  assert.match(js, /qualityBadgeHtml/);
+  assert.match(js, /renderSettingsBadges\(\)/);
+});
+
+test('mobile autoplay suggestions have their own queue section and actions', () => {
+  const js = read('mobilemusic.js');
+  assert.match(js, /var autoplayQueue = \[\]/);
+  assert.match(js, /'<div class="mm-row mm-autoplay-head"/);
+  assert.match(js, /removeAutoplayItem/);
+  assert.match(js, /moveAutoplayItem/);
+  assert.match(js, /playAutoplayItem/);
+  assert.match(js, /queueAutoplayItem/);
+});
+
+test('home search results are not double-wired (playing a search result once)', () => {
+  const js = read('mobilemusic.js');
+  assert.doesNotMatch(js, /bindTapList\(homeResults/);
+  assert.match(js, /bindTapList\(\$\('mm-home-scroll'\)/);
+});
+
+test('player artwork uses a stable square frame on desktop and mobile', () => {
+  const desktop = read('musicplayer.css');
+  const mobile = read('mobilemusic.css');
+
+  assert.match(desktop, /#expanded-artwork \{[\s\S]*?width: 160px;[\s\S]*?height: 160px;[\s\S]*?aspect-ratio: 1 \/ 1/);
+  assert.match(desktop, /#expanded-artwork img \{[\s\S]*?object-fit: cover/);
+  assert.match(desktop, /#player-bar-thumb \{[\s\S]*?width: 48px; height: 48px/);
+  assert.match(mobile, /#mm-art \{ width: 100%; height: 100%; object-fit: cover; \}/);
 });

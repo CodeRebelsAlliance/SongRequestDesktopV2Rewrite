@@ -123,9 +123,13 @@ browser. See
   it. The console usually also shows `Failed to create GBM buffer of size …:
   Invalid argument`.
 
-  SongRequest applies the known-good mitigations automatically before the webview
-  is created (`WEBKIT_DISABLE_DMABUF_RENDERER=1`, plus
-  `__NV_DISABLE_EXPLICIT_SYNC=1` on NVIDIA). If you still hit it, use these:
+  SongRequest prefers the hardware-accelerated WebKitGTK path by default (that is
+  what keeps large libraries and the launch animation smooth). On NVIDIA it sets
+  `__NV_DISABLE_EXPLICIT_SYNC=1`, which keeps the GPU path and avoids the Wayland
+  crash. A driver/compositor that still cannot create a DMA-BUF buffer is handled
+  by the startup guard: after two interrupted starts the app switches to safe
+  mode (software compositing + X11) and remembers it. If you want to choose
+  explicitly, use these:
 
   | Command / variable | Effect |
   | --- | --- |

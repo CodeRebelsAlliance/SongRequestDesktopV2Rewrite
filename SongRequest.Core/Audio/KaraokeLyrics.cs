@@ -67,7 +67,10 @@ public static class KaraokeLyrics
     // (~4/s) and looked like the lyrics were skipping. Keep a real minimum
     // display time while still letting fast lines stay fast.
     private const double MinSyllableSeconds = 0.075;
-    private const double MaxLineStartSnapSeconds = 0.24;
+    private const double MaxLineStartSnapSeconds = 0.55;
+
+    /// <summary>Minimum mid/high energy for a frame to count as vocal activity.</summary>
+    private const double VocalEnergyFloor = 0.20;
 
     public static KaraokeLyricsData Build(
         IReadOnlyList<(TimeSpan Time, string Text)> lines,
@@ -201,25 +204,60 @@ public static class KaraokeLyrics
         if (to <= from) return start;
 
         var peaks = NoveltyPeaks(analysis, from, to);
-        if (peaks.Count == 0) return start;
-
         double best = start;
-        double bestDistance = MaxLineStartSnapSeconds;
+        double bestDistance = double.MaxValue;
+
+        // A real vocal onset is the most reliable cue: the first sustained frame
+        // with mid/high energy. Use it when it sits after the LRC cue, which is the
+        // common "lyrics run ahead of the singer" case.
+        double onset = FindVocalOnset(analysis, start, to);
+        if (!double.IsNaN(onset) && onset > start + 0.03 && onset <= start + MaxLineStartSnapSeconds)
+        {
+            best = onset;
+            bestDistance = onset - start;
+        }
+
         foreach (double peak in peaks)
         {
             double distance = Math.Abs(peak - start);
-            if (distance < bestDistance)
+            if (peak >= start + 0.03 && distance < bestDistance)
             {
                 bestDistance = distance;
                 best = peak;
             }
         }
 
-        // Prefer moving later (the common LRC error), and never move far enough
-        // to swallow the line's first syllable.
+        // Never move far enough to swallow the line's first syllable.
         if (best > start + 0.03 && best <= start + MaxLineStartSnapSeconds)
             return best;
         return start;
+    }
+
+    /// <summary>First frame that starts a short run of vocal-band activity.</summary>
+    private static double FindVocalOnset(SongAnalysis? analysis, double start, double end)
+    {
+        var timeline = analysis?.Timeline;
+        if (timeline == null || timeline.Count < 3) return double.NaN;
+
+        int run = 0;
+        for (int i = 0; i < timeline.Count; i++)
+        {
+            var frame = timeline[i];
+            if (frame.Time < start || frame.Time > end) continue;
+
+            bool voiced = frame.MidEnergy + frame.HighEnergy >= VocalEnergyFloor;
+            if (voiced)
+            {
+                run++;
+                if (run >= 2) return frame.Time;
+            }
+            else
+            {
+                run = 0;
+            }
+        }
+
+        return double.NaN;
     }
 
     private static double RefineLineEnd(
@@ -240,25 +278,33 @@ public static class KaraokeLyrics
         }
         if (peakDb == double.MinValue || peakDb < -70) return end;
 
-        // Keep frames within 18 dB of the loudest point in this line window. The
-        // floor avoids treating a very quiet attack as the start of the tail.
-        double threshold = Math.Max(peakDb - 18, -48);
+        // Keep frames within 20 dB of the loudest point in this line window. In
+        // addition to the energy gate, require some mid/high content so a bass
+        // drum or a sub-bass tail is not mistaken for the last syllable.
+        double threshold = Math.Max(peakDb - 20, -52);
         double lastVocal = start;
+        int voicedFrames = 0;
         for (int i = 0; i < timeline.Count; i++)
         {
-            double time = timeline[i].Time;
+            var frame = timeline[i];
+            double time = frame.Time;
             if (time < start || time > nextStart) continue;
-            if (timeline[i].RmsDb >= threshold) lastVocal = time;
+            bool voiced = frame.MidEnergy + frame.HighEnergy >= VocalEnergyFloor;
+            if (frame.RmsDb >= threshold && voiced)
+            {
+                lastVocal = time;
+                voicedFrames++;
+            }
         }
 
-        if (lastVocal <= start + 0.30) return end;
+        if (voicedFrames < 2 || lastVocal <= start + 0.15) return end;
 
-        // A slightly longer tail keeps the final syllable readable even when the
-        // last vocal frame lands a little early.
+        // Extend to the real vocal tail as well as trimming a long silent tail:
+        // the old code could only shorten, so a line whose estimate was too short
+        // finished its wipe while the singer was still going.
         double refined = lastVocal + 0.16;
-        return refined < end - 0.12
-            ? Math.Min(end, Math.Max(start + 0.30, refined))
-            : end;
+        double maxEnd = Math.Max(start + 0.2, nextStart - 0.04);
+        return Math.Min(maxEnd, Math.Max(start + 0.2, refined));
     }
 
     private static List<KaraokeWord> BuildWords(

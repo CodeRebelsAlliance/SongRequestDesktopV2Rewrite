@@ -171,6 +171,7 @@
           rowCheck('ps-caption', 'YouTube captions as lyrics fallback', 'Use captions when no lyrics provider has a match', cfg.useCaptionLyricsFallback) +
           rowCheck('ps-announcements', 'Announcements', 'Disable the announcement engine and its shortcut', cfg.enableAnnouncements) +
           rowCheck('ps-autopilot', 'Autopilot', 'Automatically add newly sent-in songs to the queue', cfg.autoEnqueue) +
+          rowCheck('ps-autoplay', 'Autoplay recommendations', 'Keep playing recommended library songs when the queue runs out', cfg.autoplayEnabled) +
         '</section>' +
 
         '<section class="ps-card">' +
@@ -326,6 +327,7 @@
       bindCheck('ps-caption', 'useCaptionLyricsFallback');
       bindCheck('ps-announcements', 'enableAnnouncements');
       bindCheck('ps-autopilot', 'autoEnqueue');
+      bindCheck('ps-autoplay', 'autoplayEnabled');
       bindCheck('ps-lyrics-hidden', 'lyricsHidden', function (value) {
         cfg.lyricsHidden = value; applyLyricsSettings();
       });

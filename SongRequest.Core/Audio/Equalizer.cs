@@ -346,7 +346,7 @@ public readonly record struct EqualizerSnapshot(bool Enabled, float PreampDb, fl
 /// </summary>
 public sealed class EqualizerProcessor : ISampleProvider
 {
-    private const double Q = 1.1;
+    private const double Q = 1.4;
 
     private readonly ISampleProvider _source;
     private readonly EqualizerService _service;
@@ -362,6 +362,7 @@ public sealed class EqualizerProcessor : ISampleProvider
     private long _revision = -1;
     private bool _enabled;
     private float _preamp = 1f;
+    private double _limiterGain = 1.0;
 
     public EqualizerProcessor(ISampleProvider source, EqualizerService service)
     {
@@ -382,10 +383,6 @@ public sealed class EqualizerProcessor : ISampleProvider
 
         Refresh(force: false);
 
-        // Bypass untouched signal when the EQ is off (but leave the pre-amp
-        // available: pre-amp is 0 dB unless the user set it).
-        if (!_enabled && Math.Abs(_preamp - 1f) < 0.00001f) return read;
-
         int channels = _format.Channels;
         for (int i = offset; i < offset + read; i++)
         {
@@ -404,6 +401,24 @@ public sealed class EqualizerProcessor : ISampleProvider
             }
 
             sample *= _preamp;
+
+            // The equalizer can add several dB of gain on top of loud material.
+            // A fast-attack / slow-release limiter keeps that from turning into
+            // hard clipping (the "equalizer ruins the sound" case) while leaving
+            // quiet tracks untouched.
+            double magnitude = sample < 0 ? -sample : sample;
+            if (magnitude > 0.98)
+            {
+                double wanted = 0.98 / magnitude;
+                if (wanted < _limiterGain) _limiterGain = wanted;
+            }
+            else
+            {
+                _limiterGain += (1.0 - _limiterGain) * 0.0006;
+                if (_limiterGain > 1.0) _limiterGain = 1.0;
+            }
+
+            sample *= _limiterGain;
             if (sample > 1.0) sample = 1.0;
             else if (sample < -1.0) sample = -1.0;
             buffer[i] = (float)sample;
@@ -420,12 +435,25 @@ public sealed class EqualizerProcessor : ISampleProvider
         _revision = revision;
         var snapshot = _service.GetSnapshot();
         _enabled = snapshot.Enabled;
-        _preamp = (float)Math.Pow(10.0, snapshot.PreampDb / 20.0);
+
+        // Auto headroom: attenuate half of the largest positive band gain so a
+        // boosted curve keeps its character instead of being cancelled out; the
+        // limiter handles the remaining peaks. Bypass keeps pre-amp at 0 dB when
+        // the EQ is off.
+        double maxGainDb = 0;
+        var gains = snapshot.Gains ?? Array.Empty<float>();
+        if (_enabled)
+        {
+            foreach (var gain in gains)
+                if (gain > maxGainDb) maxGainDb = gain;
+        }
+        double preampDb = _enabled ? snapshot.PreampDb - maxGainDb * 0.5 : 0;
+        _preamp = (float)Math.Pow(10.0, preampDb / 20.0);
 
         int sampleRate = _format.SampleRate > 0 ? _format.SampleRate : 44100;
         for (int band = 0; band < EqualizerService.BandCount; band++)
         {
-            double gainDb = band < snapshot.Gains.Length ? snapshot.Gains[band] : 0;
+            double gainDb = band < gains.Length ? gains[band] : 0;
             double a = Math.Pow(10.0, gainDb / 40.0);
             double w0 = 2.0 * Math.PI * EqualizerService.FrequenciesHz[band] / sampleRate;
             double cos = Math.Cos(w0);

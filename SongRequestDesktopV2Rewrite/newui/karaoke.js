@@ -307,6 +307,77 @@
     entry.pauses = entry.pauses || [];
   }
 
+  // ── Smooth lyric scrolling ────────────────────────────────
+  // One animation loop per container follows the active line with a short
+  // exponential approach, so a line change is picked up immediately instead of
+  // waiting for native smooth-scroll to finish (which made autoscroll lag).
+  var scrollStates = typeof WeakMap === 'function' ? new WeakMap() : null;
+
+  function scrollState(container) {
+    if (!scrollStates) return null;
+    var state = scrollStates.get(container);
+    if (state) return state;
+
+    state = { target: null, raf: 0, pauseUntil: 0, lastTime: 0 };
+    scrollStates.set(container, state);
+
+    // The module animates scrollTop itself; native smooth scrolling would fight
+    // the follow loop and make the active line fall behind.
+    try { container.style.scrollBehavior = 'auto'; } catch (e) { }
+
+    function pause() { state.pauseUntil = nowMs() + 1400; }
+    container.addEventListener('wheel', pause, { passive: true });
+    container.addEventListener('touchstart', pause, { passive: true });
+    container.addEventListener('pointerdown', pause, { passive: true });
+    return state;
+  }
+
+  function scrollToElement(container, element, immediate) {
+    if (!container || !element || !container.isConnected) return;
+    var state = scrollState(container);
+    if (!state) return;
+
+    if (immediate) {
+      state.pauseUntil = 0;
+      state.target = null;
+    }
+
+    var lineBox = element.getBoundingClientRect();
+    var box = container.getBoundingClientRect();
+    var target = container.scrollTop + (lineBox.top - box.top) -
+      box.height / 2 + lineBox.height / 2;
+    target = Math.max(0, target);
+    state.target = target;
+
+    if (immediate) {
+      container.scrollTop = target;
+      return;
+    }
+
+    if (state.raf) return;
+    state.lastTime = 0;
+    state.raf = global.requestAnimationFrame(function step(now) {
+      state.raf = 0;
+      var current = container.scrollTop;
+      if (state.target == null || nowMs() < state.pauseUntil) return;
+
+      var dt = state.lastTime ? Math.min(64, Math.max(1, now - state.lastTime)) : 16;
+      state.lastTime = now;
+      var remaining = state.target - current;
+      if (Math.abs(remaining) < 0.5) {
+        container.scrollTop = state.target;
+        state.target = null;
+        return;
+      }
+
+      // Time constant ~90 ms: fast enough to follow a 4 Hz position tick and
+      // smooth enough that it does not look like a jump.
+      var stepSize = remaining * (1 - Math.exp(-dt / 90));
+      container.scrollTop = current + stepSize;
+      state.raf = global.requestAnimationFrame(step);
+    });
+  }
+
   // ── Painting ──────────────────────────────────────────────
 
   function setSpan(span, progress, sung, active, lift) {
@@ -554,6 +625,7 @@
     nextLineForTime: nextLineForTime,
     update: update,
     updateAll: updateAll,
+    scrollToElement: scrollToElement,
     invalidate: invalidate
   };
 })(typeof window !== 'undefined' ? window : globalThis);

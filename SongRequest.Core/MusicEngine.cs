@@ -21,6 +21,22 @@ public sealed class MusicEngine
     // Playlist queue: songs from a playlist, consumed only after the main queue is empty.
     public ObservableCollection<Song> PlaylistQueue { get; } = new();
 
+    // Autoplay suggestions: recommended tracks, consumed only when the queue and
+    // the playlist queue are empty. Kept separate so user queues always win.
+    public ObservableCollection<Song> AutoplayQueue { get; } = new();
+
+    /// <summary>Whether an empty queue should continue with recommendations.</summary>
+    public bool AutoplayEnabled { get; private set; }
+
+    /// <summary>How many recommendations to keep ready ahead of playback.</summary>
+    public int AutoplayLookahead { get; set; } = 5;
+
+    /// <summary>
+    /// Supplies recommended songs. The argument contains paths that must not be
+    /// suggested (current queue, playlist queue and already queued autoplay items).
+    /// </summary>
+    public Func<IReadOnlyCollection<string>, IReadOnlyList<Song>>? AutoplayProvider { get; set; }
+
     // For overlapping crossfade we use MixingSampleProvider.
     public IAudioOutput Output { get; set; } = null!;
     public MixingSampleProvider Mixer { get; set; } = null!;
@@ -63,6 +79,16 @@ public sealed class MusicEngine
 
     /// <summary>Current playing/loaded track, or the first queued track when idle.</summary>
     public Song? CurrentSong => _currentPlaybackSong ?? Queue.FirstOrDefault();
+
+    /// <summary>
+    /// True while a requested track is being prepared (decoder/path resolution).
+    /// The UI treats this as "starting to play" so the first tap does not appear
+    /// to be ignored before the audio output exists.
+    /// </summary>
+    public bool IsPreparingPlayback => _playPrepareCts != null || _playStartQueued;
+
+    /// <summary>Playing, or about to play once preparation finishes.</summary>
+    public bool IsPlayingOrPreparing => IsPlaying || IsPreparingPlayback;
 
     /// <summary>Current playback position (zero when no reader is open).</summary>
     public TimeSpan CurrentPosition
@@ -113,6 +139,7 @@ public sealed class MusicEngine
     private int _bulkUpdateDepth;
     private bool _queueChangedDuringBatch;
     private bool _playlistQueueChangedDuringBatch;
+    private bool _autoplayQueueChangedDuringBatch;
 
     public MusicEngine()
     {
@@ -131,6 +158,7 @@ public sealed class MusicEngine
             }
             ComputeQueueTimings();
             QueueChanged?.Invoke(this, EventArgs.Empty);
+            RefillAutoplayIfNeeded();
         };
         PlaylistQueue.CollectionChanged += (_, _) =>
         {
@@ -140,6 +168,16 @@ public sealed class MusicEngine
                 return;
             }
             PlaylistQueueChanged?.Invoke(this, EventArgs.Empty);
+            RefillAutoplayIfNeeded();
+        };
+        AutoplayQueue.CollectionChanged += (_, _) =>
+        {
+            if (_bulkUpdateDepth > 0)
+            {
+                _autoplayQueueChangedDuringBatch = true;
+                return;
+            }
+            AutoplayQueueChanged?.Invoke(this, EventArgs.Empty);
         };
     }
 
@@ -194,6 +232,14 @@ public sealed class MusicEngine
             _playlistQueueChangedDuringBatch = false;
             PlaylistQueueChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        if (_autoplayQueueChangedDuringBatch)
+        {
+            _autoplayQueueChangedDuringBatch = false;
+            AutoplayQueueChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        RefillAutoplayIfNeeded();
     }
 
     // ──────────────────────────────────────────────────────────────
@@ -635,6 +681,8 @@ public sealed class MusicEngine
 
     private int _playRequestVersion;
     private CancellationTokenSource? _playPrepareCts;
+    private bool _playStartQueued;
+    private int _playbackEpoch;
 
     public double CrossfadeSeconds { get; set; } = 4;
     public double CrossfadeMax { get; set; } = 10;
@@ -644,6 +692,14 @@ public sealed class MusicEngine
 
     /// <summary>Marshals work onto the UI thread (set by the WPF host).</summary>
     public Action<Action>? InvokeOnUi;
+
+    /// <summary>Runs an action on the host UI thread when one is available.</summary>
+    private void RunOnUiThread(Action action)
+    {
+        var marshal = InvokeOnUi;
+        if (marshal == null) action();
+        else marshal(action);
+    }
 
     // UI hooks (set by the WPF host).
     public Action<Song?>? NowPlayingChanged;
@@ -658,6 +714,7 @@ public sealed class MusicEngine
     public event EventHandler<float[]>? AudioSamplesCaptured;
     public event EventHandler? QueueChanged;
     public event EventHandler? PlaylistQueueChanged;
+    public event EventHandler? AutoplayQueueChanged;
     public event EventHandler? HistoryChanged;
 
     /// <summary>
@@ -674,8 +731,6 @@ public sealed class MusicEngine
     public Action? OpenMusicShareHandler { get; set; }
     public Action? OpenVisualizationHandler { get; set; }
     public Action? AnnouncementOpenHandler { get; set; }
-
-    private DateTime _lastSecondaryTickUtc = DateTime.MinValue;
 
     /// <summary>How often the playback tick runs (drives the progress bar and track changes).</summary>
     public int TickIntervalMs { get; set; } = 100;
@@ -752,6 +807,7 @@ public sealed class MusicEngine
             PushHistory(_currentPlaybackSong);
 
         StopPlayback();
+        IsCrossfading = false;
 
         Mixer = new MixingSampleProvider(Format) { ReadFully = true };
         CurrentReader = reader;
@@ -820,14 +876,32 @@ public sealed class MusicEngine
 
     private void PlaySong(Song s, bool fromHistory)
     {
-        if (s == null || !System.IO.File.Exists(s.songPath)) return;
+        if (s == null || !System.IO.File.Exists(s.songPath))
+        {
+            PlayStateChanged?.Invoke(false);
+            return;
+        }
 
         int request = System.Threading.Interlocked.Increment(ref _playRequestVersion);
         var cts = new CancellationTokenSource();
         var previous = System.Threading.Interlocked.Exchange(ref _playPrepareCts, cts);
         try { previous?.Cancel(); previous?.Dispose(); } catch { }
 
+        // The button must answer the first tap: report the pending start now and
+        // reset it if preparation fails or the user cancels with another tap.
+        PlayStateChanged?.Invoke(true);
         _ = PlaySongPreparedAsync(s, request, cts, fromHistory);
+    }
+
+    /// <summary>Cancels a pending start (the play button pressed while preparing).</summary>
+    public void CancelPendingPlayback()
+    {
+        bool wasPreparing = IsPreparingPlayback;
+        System.Threading.Interlocked.Increment(ref _playRequestVersion);
+        _playStartQueued = false;
+        var cts = System.Threading.Interlocked.Exchange(ref _playPrepareCts, null);
+        try { cts?.Cancel(); cts?.Dispose(); } catch { }
+        if (wasPreparing) PlayStateChanged?.Invoke(false);
     }
 
     private async Task PlaySongPreparedAsync(Song song, int request, CancellationTokenSource cts, bool fromHistory)
@@ -837,15 +911,61 @@ public sealed class MusicEngine
             var path = await ResolvePlaybackPathAsync(song, cts.Token).ConfigureAwait(false);
             cts.Token.ThrowIfCancellationRequested();
             if (request != System.Threading.Volatile.Read(ref _playRequestVersion)) return;
-            if (!System.IO.File.Exists(path)) return;
+            if (!System.IO.File.Exists(path))
+            {
+                StopPlayback();
+                return;
+            }
 
             var reader = AudioSourceFactory.Open(path);
-            StartPlayback(reader, null, autoPlay: true, fromHistory: fromHistory);
+            if (request != System.Threading.Volatile.Read(ref _playRequestVersion))
+            {
+                try { reader.Dispose(); } catch { }
+                return;
+            }
+
+            // ObservableCollection and every UI subscriber belong to the UI thread;
+            // resuming on the thread pool here used to mutate the queue off-thread.
+            _playStartQueued = true;
+            RunOnUiThread(() =>
+            {
+                if (request != System.Threading.Volatile.Read(ref _playRequestVersion))
+                {
+                    _playStartQueued = false;
+                    try { reader.Dispose(); } catch { }
+                    return;
+                }
+                _playStartQueued = false;
+                try
+                {
+                    StartPlayback(reader, null, autoPlay: true, fromHistory: fromHistory);
+                }
+                catch
+                {
+                    try { reader.Dispose(); } catch { }
+                    try { StopPlayback(); } catch { }
+                    PlayStateChanged?.Invoke(false);
+                }
+            });
         }
-        catch (OperationCanceledException) { }
-        catch { }
+        catch (OperationCanceledException)
+        {
+            _playStartQueued = false;
+            if (request == System.Threading.Volatile.Read(ref _playRequestVersion))
+                StopPlayback();
+        }
+        catch
+        {
+            _playStartQueued = false;
+            if (request == System.Threading.Volatile.Read(ref _playRequestVersion))
+            {
+                StopPlayback();
+                QueueEmptied?.Invoke();
+            }
+        }
         finally
         {
+            System.Threading.Interlocked.CompareExchange(ref _playPrepareCts, null, cts);
             try { cts.Dispose(); } catch { }
         }
     }
@@ -865,7 +985,7 @@ public sealed class MusicEngine
             var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
             if (!System.IO.File.Exists(path)) return false;
             var reader = AudioSourceFactory.Open(path);
-            StartPlayback(reader, position, autoPlay, fromHistory: true);
+            RunOnUiThread(() => StartPlayback(reader, position, autoPlay, fromHistory: true));
             return true;
         }
         catch
@@ -894,9 +1014,25 @@ public sealed class MusicEngine
 
     public void TogglePlayPause()
     {
+        // A pending start counts as "playing" for the button: the next tap
+        // cancels it instead of queueing a second decoder start.
+        if (IsPreparingPlayback && Output == null)
+        {
+            CancelPendingPlayback();
+            return;
+        }
+
         if (Output == null)
         {
-            if (Queue.Count > 0) PlaySong(Queue[0]);
+            var next = Queue.FirstOrDefault() ?? _currentPlaybackSong;
+            if (next == null)
+            {
+                if (AutoplayEnabled) RequestAutoplayStart();
+                return;
+            }
+            if (!Queue.Any(s => SameSong(s, next)))
+                Queue.Add(next);
+            PlaySong(next);
             return;
         }
 
@@ -917,15 +1053,21 @@ public sealed class MusicEngine
     {
         if (Queue.Count <= 1)
         {
-            if (Queue.Count == 1) Queue.RemoveAt(0);
             if (AdvanceFromPlaylistQueue()) return;
+            if (HasAutoplayNext)
+            {
+                _ = BeginCrossfadeToAutoplay(Math.Min(CrossfadeSeconds,
+                    CurrentTrackRemaining?.TotalSeconds ?? CrossfadeSeconds));
+                return;
+            }
+            if (Queue.Count == 1) Queue.RemoveAt(0);
             StopPlayback();
             QueueEmptied?.Invoke();
             return;
         }
 
         var nextSong = Queue[1];
-        _ = BeginCrossfadeToNext(nextSong);
+        _ = BeginCrossfadeToNext(nextSong, Math.Min(CrossfadeSeconds, CurrentTrackRemaining?.TotalSeconds ?? CrossfadeSeconds));
         QueueChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -998,16 +1140,20 @@ public sealed class MusicEngine
     private static Song CloneSong(Song song) => new(song.Title, song.Artist, null, song.Duration, song.songPath)
     {
         PerceivedLoudness = song.PerceivedLoudness,
+        AutoplayReason = song.AutoplayReason,
     };
 
     public void Stop()
     {
+        CancelPendingPlayback();
         StopPlayback();
         QueueEmptied?.Invoke();
     }
 
     public void StopPlayback()
     {
+        System.Threading.Interlocked.Increment(ref _playbackEpoch);
+
         if (Output != null)
         {
             try { Output.PlaybackStopped -= Output_PlaybackStopped; } catch { }
@@ -1062,6 +1208,10 @@ public sealed class MusicEngine
             {
                 AdvanceFromPlaylistQueue();
             }
+            else if (HasAutoplayNext)
+            {
+                PlayAutoplayImmediate();
+            }
             else
             {
                 // Nothing left to play.
@@ -1082,7 +1232,7 @@ public sealed class MusicEngine
             var path = await ResolvePlaybackPathAsync(Queue[0], CancellationToken.None).ConfigureAwait(false);
             if (!System.IO.File.Exists(path)) { StopPlayback(); QueueEmptied?.Invoke(); return; }
             var reader = AudioSourceFactory.Open(path);
-            StartPlayback(reader);
+            RunOnUiThread(() => StartPlayback(reader));
         }
         catch { StopPlayback(); QueueEmptied?.Invoke(); }
     }
@@ -1103,10 +1253,6 @@ public sealed class MusicEngine
         if (remainingTime < TimeSpan.Zero) remainingTime = TimeSpan.Zero;
 
         PositionChanged?.Invoke(System.Math.Clamp(currentTime.TotalSeconds / totalTime.TotalSeconds, 0.0, 1.0), currentTime, remainingTime);
-
-        var nowUtc = DateTime.UtcNow;
-        if ((nowUtc - _lastSecondaryTickUtc) < TimeSpan.FromMilliseconds(250)) return;
-        _lastSecondaryTickUtc = nowUtc;
 
         // A sleep timer that is letting the last song finish must not crossfade
         // into the next queue item. Stop at the real end; the service fades the
@@ -1134,20 +1280,39 @@ public sealed class MusicEngine
         if (!IsCrossfading && Queue.Count == 1 && PlaylistQueue.Count > 0)
             RefillQueueFromPlaylist();
 
+        // Recommendations are prepared ahead of time, never song by song.
+        if (!IsCrossfading && Queue.Count <= 2 && PlaylistQueue.Count == 0)
+            RefillAutoplayIfNeeded();
+
         double cross = System.Math.Max(0, CrossfadeSeconds);
         var remaining = remainingTime.TotalSeconds;
 
+        // Transition checks run on every tick (10 Hz). Throttling them to 4 Hz
+        // made short crossfades start late and 0-second fades unreliable.
         if (!IsCrossfading && Queue.Count > 1)
         {
-            if (remaining <= cross && remaining > 0.15)
+            if (cross > 0.02 && remaining <= cross + 0.10 && remaining > 0.02)
             {
                 if (RepeatEnabled) { _ = RestartCurrentAsync(); return; }
-                else _ = BeginCrossfadeToNext(Queue[1]);
+                else _ = BeginCrossfadeToNext(Queue[1], Math.Min(cross, remaining));
             }
             else if (remaining <= 0.15)
             {
                 if (RepeatEnabled) { _ = RestartCurrentAsync(); return; }
                 else _ = AdvanceToNextImmediate();
+            }
+        }
+        else if (!IsCrossfading && HasAutoplayNext)
+        {
+            if (cross > 0.02 && remaining <= cross + 0.10 && remaining > 0.02)
+            {
+                if (RepeatEnabled) { _ = RestartCurrentAsync(); return; }
+                _ = BeginCrossfadeToAutoplay(Math.Min(cross, remaining));
+            }
+            else if (remaining <= 0.15)
+            {
+                if (RepeatEnabled) { _ = RestartCurrentAsync(); return; }
+                PlayAutoplayImmediate();
             }
         }
         else if (Queue.Count == 1 && remaining <= 0.15)
@@ -1157,13 +1322,21 @@ public sealed class MusicEngine
             StopPlayback();
             QueueEmptied?.Invoke();
         }
+        else if (Queue.Count == 0 && remaining <= 0.15)
+        {
+            StopPlayback();
+            QueueEmptied?.Invoke();
+        }
 
+        // Position/lyrics updates run at the full tick rate (10 Hz). They used to
+        // be throttled to 4 Hz here, which made line changes and the desktop lyric
+        // scroll feel a beat late even though the karaoke wipe interpolates.
         RaiseNowPlayingTick();
     }
 
     private void RaiseNowPlayingTick()
     {
-        var current = Queue.Count > 0 ? Queue[0] : null;
+        var current = Queue.Count > 0 ? Queue[0] : _currentPlaybackSong;
         if (current == null || CurrentReader == null) return;
         try
         {
@@ -1177,21 +1350,26 @@ public sealed class MusicEngine
         catch { }
     }
 
-    private async System.Threading.Tasks.Task BeginCrossfadeToNext(Song nextSong)
+    private async System.Threading.Tasks.Task BeginCrossfadeToNext(Song nextSong, double fadeSeconds)
     {
         if (IsCrossfading) return;
         IsCrossfading = true;
         try
         {
-            await CrossfadeToNext(nextSong);
+            if (!await CrossfadeToSong(nextSong, fadeSeconds).ConfigureAwait(false)) return;
 
-            if (Queue.Count > 0) Queue.RemoveAt(0);
-            RefillQueueFromPlaylist();
+            RunOnUiThread(() =>
+            {
+                // The new track is already at index 1; drop the finished one.
+                if (Queue.Count > 0) Queue.RemoveAt(0);
+                RefillQueueFromPlaylist();
 
-            if (Queue.Count > 0)
-                NowPlayingChanged?.Invoke(Queue[0]);
+                if (Queue.Count > 0)
+                    NowPlayingChanged?.Invoke(Queue[0]);
 
-            QueueChanged?.Invoke(this, EventArgs.Empty);
+                QueueChanged?.Invoke(this, EventArgs.Empty);
+                RefillAutoplayIfNeeded();
+            });
         }
         catch { }
         finally
@@ -1200,10 +1378,16 @@ public sealed class MusicEngine
         }
     }
 
-    private async System.Threading.Tasks.Task CrossfadeToNext(Song nextSong)
+    /// <summary>
+    /// Builds the next reader and ramps the two tracks. The caller owns the queue
+    /// mutation because a normal next track and an autoplay suggestion are
+    /// represented differently.
+    /// </summary>
+    private async System.Threading.Tasks.Task<bool> CrossfadeToSong(Song nextSong, double fadeSeconds = -1)
     {
-        if (CurrentReader == null) return;
-        if (!System.IO.File.Exists(nextSong.songPath)) return;
+        if (CurrentReader == null) return false;
+        if (!System.IO.File.Exists(nextSong.songPath)) return false;
+        int epoch = System.Threading.Volatile.Read(ref _playbackEpoch);
 
         // Loudness analysis is slow (seconds). It must never delay the fade: start
         // it in the background and use the base volume for this transition. The
@@ -1215,6 +1399,12 @@ public sealed class MusicEngine
 
         NextReader = AudioSourceFactory.Open(
             await ResolvePlaybackPathAsync(nextSong, CancellationToken.None).ConfigureAwait(false));
+        if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
+        {
+            try { NextReader.Dispose(); } catch { }
+            NextReader = null!;
+            return false;
+        }
         var nextSp = GetSampleProviderCompatible(NextReader);
         NextVolProvider = new VolumeSampleProvider(nextSp) { Volume = 0f };
 
@@ -1225,31 +1415,51 @@ public sealed class MusicEngine
         }
         Mixer.AddMixerInput(NextVolProvider);
 
-        double cross = CrossfadeSeconds;
-        if (cross <= 0) cross = 0.15;
-
+        double cross = Math.Clamp(fadeSeconds >= 0 ? fadeSeconds : CrossfadeSeconds, 0, CrossfadeMax);
         float currentStartVolume = CurrentVolProvider?.Volume ?? Volume;
-        int steps = 40;
-        int delay = System.Math.Max(10, (int)(cross * 1000 / steps));
-        bool metadataUpdated = false;
-        int halfStep = steps / 2;
 
-        for (int i = 0; i < steps; i++)
+        if (cross > 0.02)
         {
-            float t = (i + 1f) / steps;
-            try { NextVolProvider.Volume = targetNextVolume * t; } catch { }
-            try { if (CurrentVolProvider != null) CurrentVolProvider.Volume = currentStartVolume * (1f - t); } catch { }
+            // 20 ms steps: short crossfades (0.2-1 s) actually finish in the time
+            // the user set instead of being stretched by a fixed 40-step loop.
+            int steps = Math.Clamp((int)Math.Round(cross * 1000 / 20.0), 2, 100);
+            int delay = Math.Max(1, (int)Math.Round(cross * 1000 / steps));
+            int halfStep = steps / 2;
+            bool metadataUpdated = false;
 
-            if (!metadataUpdated && i >= halfStep)
+            for (int i = 0; i < steps; i++)
             {
-                metadataUpdated = true;
-                NowPlayingChanged?.Invoke(nextSong);
-            }
+                float t = (i + 1f) / steps;
+                try { NextVolProvider.Volume = targetNextVolume * t; } catch { }
+                try { if (CurrentVolProvider != null) CurrentVolProvider.Volume = currentStartVolume * (1f - t); } catch { }
 
-            await Delay(delay);
+                if (!metadataUpdated && i >= halfStep)
+                {
+                    metadataUpdated = true;
+                    NowPlayingChanged?.Invoke(nextSong);
+                }
+
+                await Delay(delay).ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            // True gapless switch: no overlap, no artificial minimum fade.
+            try { NextVolProvider.Volume = targetNextVolume; } catch { }
+            try { if (CurrentVolProvider != null) CurrentVolProvider.Volume = 0f; } catch { }
         }
 
         RequestVolumeSliderUpdate?.Invoke(targetNextVolume);
+
+        if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
+        {
+            try { Mixer?.RemoveMixerInput(NextVolProvider); } catch { }
+            try { NextReader.Dispose(); } catch { }
+            NextReader = null!;
+            NextVolProvider = null!;
+            return false;
+        }
+
         Volume = targetNextVolume;
 
         var oldProvider = CurrentVolProvider;
@@ -1286,6 +1496,11 @@ public sealed class MusicEngine
         if (!SameSong(_currentPlaybackSong, nextSong))
             PushHistory(_currentPlaybackSong);
         _currentPlaybackSong = nextSong;
+
+        if (cross <= 0.02)
+            NowPlayingChanged?.Invoke(nextSong);
+
+        return true;
     }
 
     private async System.Threading.Tasks.Task AdvanceToNextImmediate()
@@ -1303,16 +1518,20 @@ public sealed class MusicEngine
             if (nextSong.PerceivedLoudness < 0)
                 _ = System.Threading.Tasks.Task.Run(() => CalculateSongLoudness(nextSong));
 
-            StopPlayback();
-
-            if (Queue.Count > 0) Queue.RemoveAt(0);
-            RefillQueueFromPlaylist();
-
             var nextPath = await ResolvePlaybackPathAsync(nextSong, CancellationToken.None).ConfigureAwait(false);
             var reader = AudioSourceFactory.Open(nextPath);
-            StartPlayback(reader);
 
-            if (Queue.Count > 0) NowPlayingChanged?.Invoke(Queue[0]);
+            RunOnUiThread(() =>
+            {
+                StopPlayback();
+
+                if (Queue.Count > 0) Queue.RemoveAt(0);
+                RefillQueueFromPlaylist();
+
+                StartPlayback(reader);
+
+                if (Queue.Count > 0) NowPlayingChanged?.Invoke(Queue[0]);
+            });
         }
         catch
         {
@@ -1345,6 +1564,237 @@ public sealed class MusicEngine
         }
         return true;
     }
+
+    // ──────────────────────────────────────────────────────────────
+    //  Autoplay (recommendations)
+    // ──────────────────────────────────────────────────────────────
+
+    private int _autoplayRefillBusy;
+    private int _autoplayGeneration;
+    private bool _autoplayStartPending;
+    private DateTime _autoplayRetryAfterUtc = DateTime.MinValue;
+
+    /// <summary>
+    /// The play button was pressed with an empty queue and autoplay enabled: asks
+    /// for suggestions now and starts the first one when the batch arrives.
+    /// </summary>
+    public void RequestAutoplayStart()
+    {
+        if (!AutoplayEnabled || AutoplayProvider == null) return;
+        _autoplayRetryAfterUtc = DateTime.MinValue;
+        if (!IsPlaybackActive && Queue.Count == 0 && AutoplayQueue.Count > 0)
+        {
+            _autoplayStartPending = false;
+            PlayAutoplayImmediate();
+            return;
+        }
+        _autoplayStartPending = true;
+        RefillAutoplayIfNeeded();
+    }
+
+    public void SetAutoplayEnabled(bool enabled)
+    {
+        if (AutoplayEnabled == enabled)
+        {
+            if (!enabled)
+            {
+                _autoplayStartPending = false;
+                ClearAutoplayQueue();
+            }
+            else RefillAutoplayIfNeeded();
+            return;
+        }
+
+        AutoplayEnabled = enabled;
+        _autoplayGeneration++;
+        _autoplayRetryAfterUtc = DateTime.MinValue;
+
+        if (!enabled)
+        {
+            _autoplayStartPending = false;
+            ClearAutoplayQueue();
+            return;
+        }
+
+        RefillAutoplayIfNeeded();
+    }
+
+    /// <summary>Clears suggestions; the currently playing track is untouched.</summary>
+    public void ClearAutoplayQueue()
+    {
+        _autoplayGeneration++;
+        if (AutoplayQueue.Count == 0) return;
+        using (BeginBulkUpdate()) AutoplayQueue.Clear();
+    }
+
+    public void RemoveAutoplayItem(int index)
+    {
+        if (index < 0 || index >= AutoplayQueue.Count) return;
+        AutoplayQueue.RemoveAt(index);
+        RefillAutoplayIfNeeded();
+    }
+
+    public void MoveAutoplayItem(int fromIndex, int toIndex)
+    {
+        if (fromIndex < 0 || fromIndex >= AutoplayQueue.Count) return;
+        if (toIndex < 0 || toIndex >= AutoplayQueue.Count) return;
+        if (fromIndex == toIndex) return;
+        AutoplayQueue.Move(fromIndex, toIndex);
+    }
+
+    /// <summary>Moves a suggestion into the queue so it plays next.</summary>
+    public void QueueAutoplayItem(int index)
+    {
+        if (index < 0 || index >= AutoplayQueue.Count) return;
+        var song = AutoplayQueue[index];
+        AutoplayQueue.RemoveAt(index);
+        if (Queue.Count > 2) Queue.Insert(1, song);
+        else Queue.Add(song);
+        RefillAutoplayIfNeeded();
+    }
+
+    /// <summary>Plays a suggestion immediately (interrupting the current track).</summary>
+    public void PlayAutoplayItem(int index)
+    {
+        if (index < 0 || index >= AutoplayQueue.Count) return;
+        var song = AutoplayQueue[index];
+        AutoplayQueue.RemoveAt(index);
+
+        if (!IsPlaybackActive)
+        {
+            ClearQueue(keepCurrent: false);
+            Queue.Add(song);
+            PlaySong(song);
+            return;
+        }
+
+        Queue.Insert(1, song);
+        Next();
+    }
+
+    /// <summary>
+    /// Keeps a few recommendations ready while the user queue is (almost) empty.
+    /// Playlist and explicit queue items always take priority: nothing is fetched
+    /// while either still has tracks.
+    /// </summary>
+    public void RefillAutoplayIfNeeded()
+    {
+        if (!AutoplayEnabled || AutoplayProvider == null) return;
+        if (DateTime.UtcNow < _autoplayRetryAfterUtc) return;
+        if (PlaylistQueue.Count > 0 || Queue.Count > 2) return;
+        if (AutoplayQueue.Count >= AutoplayLookahead) return;
+        if (System.Threading.Interlocked.CompareExchange(ref _autoplayRefillBusy, 1, 0) != 0) return;
+
+        int generation = System.Threading.Volatile.Read(ref _autoplayGeneration);
+        var exclusions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Exclude(Song? song)
+        {
+            if (song != null && !string.IsNullOrEmpty(song.songPath)) exclusions.Add(song.songPath);
+        }
+        foreach (var song in Queue) Exclude(song);
+        foreach (var song in PlaylistQueue) Exclude(song);
+        foreach (var song in AutoplayQueue) Exclude(song);
+        Exclude(_currentPlaybackSong);
+
+        var provider = AutoplayProvider;
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            IReadOnlyList<Song> suggestions;
+            try { suggestions = provider(exclusions) ?? Array.Empty<Song>(); }
+            catch { suggestions = Array.Empty<Song>(); }
+
+            RunOnUiThread(() =>
+            {
+                try
+                {
+                    if (generation != System.Threading.Volatile.Read(ref _autoplayGeneration) ||
+                        !AutoplayEnabled ||
+                        PlaylistQueue.Count > 0 ||
+                        Queue.Count > 2)
+                        return;
+
+                    using (BeginBulkUpdate())
+                    {
+                        int before = AutoplayQueue.Count;
+                        foreach (var song in suggestions)
+                        {
+                            if (song == null || string.IsNullOrEmpty(song.songPath)) continue;
+                            if (Queue.Any(s => SameSong(s, song)) ||
+                                PlaylistQueue.Any(s => SameSong(s, song)) ||
+                                AutoplayQueue.Any(s => SameSong(s, song)))
+                                continue;
+
+                            AutoplayQueue.Add(song);
+                            if (AutoplayQueue.Count >= AutoplayLookahead) break;
+                        }
+
+                        if (AutoplayQueue.Count == before)
+                            _autoplayRetryAfterUtc = DateTime.UtcNow.AddSeconds(3);
+                    }
+
+                    if (_autoplayStartPending && !IsPlaybackActive && Queue.Count == 0 &&
+                        AutoplayQueue.Count > 0)
+                    {
+                        _autoplayStartPending = false;
+                        PlayAutoplayImmediate();
+                    }
+                }
+                finally
+                {
+                    System.Threading.Interlocked.Exchange(ref _autoplayRefillBusy, 0);
+                }
+            });
+        });
+    }
+
+    private bool HasAutoplayNext => AutoplayEnabled && AutoplayQueue.Count > 0 &&
+                                    PlaylistQueue.Count == 0 && Queue.Count <= 1;
+
+    private void PlayAutoplayImmediate()
+    {
+        if (!HasAutoplayNext) return;
+        RunOnUiThread(() =>
+        {
+            if (!HasAutoplayNext) return;
+            var next = AutoplayQueue[0];
+            AutoplayQueue.RemoveAt(0);
+
+            // Replace the finished now-playing row with the recommendation so the
+            // queue keeps a single, truthful current track.
+            if (Queue.Count > 0) Queue[0] = next;
+            else Queue.Add(next);
+
+            PlaySong(next);
+            RefillAutoplayIfNeeded();
+        });
+    }
+
+    private async System.Threading.Tasks.Task BeginCrossfadeToAutoplay(double fadeSeconds)
+    {
+        if (!HasAutoplayNext || IsCrossfading) return;
+        var next = AutoplayQueue[0];
+        IsCrossfading = true;
+        try
+        {
+            if (!await CrossfadeToSong(next, fadeSeconds).ConfigureAwait(false)) return;
+            RunOnUiThread(() =>
+            {
+                if (AutoplayQueue.Count > 0 && SameSong(AutoplayQueue[0], next))
+                    AutoplayQueue.RemoveAt(0);
+                if (Queue.Count > 0) Queue[0] = next;
+                else Queue.Add(next);
+                NowPlayingChanged?.Invoke(next);
+                QueueChanged?.Invoke(this, EventArgs.Empty);
+                RefillAutoplayIfNeeded();
+            });
+        }
+        catch { }
+        finally
+        {
+            IsCrossfading = false;
+        }
+    }
+
 
     // ──────────────────────────────────────────────────────────────
     //  Queue management (WPF-free)
@@ -1386,7 +1836,44 @@ public sealed class MusicEngine
 
     public void RemoveQueueItem(int index)
     {
-        if (index >= 0 && index < Queue.Count) Queue.RemoveAt(index);
+        if (index < 0 || index >= Queue.Count) return;
+
+        // Removing the playing row must also move playback. Keeping the audio on
+        // a song that is no longer in the queue is the classic "queue is stuck"
+        // state the UI used to allow.
+        if (index == 0 && IsPlaybackActive)
+        {
+            bool wasPlaying = IsPlaying;
+            Queue.RemoveAt(0);
+
+            if (!wasPlaying)
+            {
+                StopPlayback();
+                return;
+            }
+
+            if (Queue.Count > 0 && System.IO.File.Exists(Queue[0].songPath))
+            {
+                PlaySong(Queue[0]);
+            }
+            else if (PlaylistQueue.Count > 0)
+            {
+                AdvanceFromPlaylistQueue();
+            }
+            else if (AutoplayEnabled && AutoplayQueue.Count > 0)
+            {
+                PlayAutoplayImmediate();
+            }
+            else
+            {
+                StopPlayback();
+                QueueEmptied?.Invoke();
+            }
+
+            return;
+        }
+
+        Queue.RemoveAt(index);
     }
 
     public void MoveQueueItem(int fromIndex, int toIndex)
@@ -1394,6 +1881,9 @@ public sealed class MusicEngine
         if (fromIndex < 0 || fromIndex >= Queue.Count) return;
         if (toIndex < 0 || toIndex >= Queue.Count) return;
         if (fromIndex == toIndex) return;
+        // The first row is the audio that is currently loaded. Moving it would
+        // leave the queue metadata and the audible track out of sync.
+        if (fromIndex == 0 && IsPlaybackActive) return;
         if (toIndex == 0) return; // never move into now-playing slot
         Queue.Move(fromIndex, toIndex);
     }
@@ -1413,8 +1903,19 @@ public sealed class MusicEngine
         }
     }
 
-    public void ClearQueue()
+    /// <summary>
+    /// Clears the queue. By default the audible track stays in the now-playing
+    /// slot (the user cleared the upcoming rows); play-now callers pass false to
+    /// replace the current track as well.
+    /// </summary>
+    public void ClearQueue(bool keepCurrent = true)
     {
+        if (keepCurrent && IsPlaybackActive && Queue.Count > 0)
+        {
+            while (Queue.Count > 1) Queue.RemoveAt(Queue.Count - 1);
+            return;
+        }
+
         Queue.Clear();
     }
 

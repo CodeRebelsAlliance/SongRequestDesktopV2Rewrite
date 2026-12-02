@@ -41,7 +41,9 @@ public sealed class MobileShell : IUiShell
 
     public void CloseMusicPlayerWindow()
     {
-        // Tabs cannot be closed on mobile; leaving the tab is the user's choice.
+        // The player is a hidden full-screen page now; closing it means returning
+        // to the tab the mini player came from.
+        _page.ClosePlayer();
     }
 
     public Action<string>? MusicPlayerSendMessage { get; set; }

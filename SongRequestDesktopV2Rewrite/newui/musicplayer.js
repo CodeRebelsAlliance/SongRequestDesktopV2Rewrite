@@ -88,6 +88,20 @@
     if (a3) playerBar.style.setProperty('--accent-3', a3);
   }
 
+  function collapsedRect() {
+    return _savedCollapsedRect || {
+      top: window.innerHeight - 68,
+      left: 5,
+      right: window.innerWidth - 5,
+      bottom: window.innerHeight - 5,
+      width: Math.max(1, window.innerWidth - 10),
+      height: 63
+    };
+  }
+
+  // Expands/collapses with a composited transform (FLIP). The old version
+  // transitioned top/left/right/bottom, which forces layout every frame and was
+  // the reason the player visually stuttered while expanding.
   function setExpanded(expanded) {
     if (_animating) return;
 
@@ -96,88 +110,69 @@
       _savedCollapsedRect = rect;
       _animating = true;
 
-      // Hide sidebars/topbar immediately
       leftSidebar.classList.add('collapsed');
       rightSidebar.classList.add('collapsed');
       topbar.style.display = 'none';
       bodyEl.style.display = 'none';
-
-      // Start fade-out of collapsed sections + pin to current position
-      playerBar.classList.add('animating');
-      playerBar.style.position = 'fixed';
-      playerBar.style.top = rect.top + 'px';
-      playerBar.style.left = rect.left + 'px';
-      playerBar.style.right = (window.innerWidth - rect.right) + 'px';
-      playerBar.style.bottom = (window.innerHeight - rect.bottom) + 'px';
-      playerBar.style.margin = '0';
-      playerBar.style.zIndex = '100';
       expandBtn.innerHTML = '<i class="fas fa-chevron-down"></i>';
 
-      // Force reflow for start position
-      playerBar.offsetHeight;
+      playerBar.classList.add('expanded');
+      playerBar.style.transition = 'none';
+      playerBar.style.animation = 'none';
+      playerBar.style.transformOrigin = 'top left';
+      playerBar.style.transform =
+        'translate(' + rect.left + 'px,' + rect.top + 'px) scale(' +
+        (rect.width / Math.max(1, window.innerWidth)) + ',' +
+        (rect.height / Math.max(1, window.innerHeight)) + ')';
+      playerBar.style.willChange = 'transform';
 
-      // After collapsed sections fade out, add .expanded to remove from layout
-      setTimeout(function() {
-        playerBar.classList.add('expanded');
-        playerBar.style.top = '0';
-        playerBar.style.left = '0';
-        playerBar.style.right = '0';
-        playerBar.style.bottom = '0';
-        playerBar.style.borderRadius = '0';
-        playerBar.style.padding = '0';
+      // Commit the start transform before animating to identity.
+      void playerBar.offsetWidth;
+      requestAnimationFrame(function () {
+        playerBar.style.transition = 'transform 0.38s cubic-bezier(0.2, 0.8, 0.2, 1)';
+        playerBar.style.transform = 'translate(0px,0px) scale(1,1)';
 
-        playerBar.addEventListener('transitionend', function onEnd(e) {
-          if (e.propertyName !== 'top') return;
-          playerBar.removeEventListener('transitionend', onEnd);
-          playerBar.classList.remove('animating');
-          clearPlayerBarInlineStyles();
+        setTimeout(function () {
+          playerBar.style.transition = '';
+          playerBar.style.transform = '';
+          playerBar.style.willChange = '';
+          playerBar.style.animation = '';
           _animating = false;
-          requestAnimationFrame(function() {
-            updateLyricFontSizes();
-            if (lastCurrentTime >= 0) updateLyricHighlighting(lastCurrentTime);
-          });
-        });
-      }, 200);
+          updateLyricFontSizes();
+          if (lastCurrentTime >= 0) updateLyricHighlighting(lastCurrentTime);
+        }, 400);
+      });
+      return;
+    }
 
-    } else {
-      var target = _savedCollapsedRect || { top: window.innerHeight - 68, left: 5, right: window.innerWidth - 5, bottom: window.innerHeight - 5 };
+    _animating = true;
+    var target = collapsedRect();
+    playerBar.style.transition = 'none';
+    playerBar.style.animation = 'none';
+    playerBar.style.transformOrigin = 'top left';
+    playerBar.style.transform = 'translate(0px,0px) scale(1,1)';
+    playerBar.style.willChange = 'transform';
+    void playerBar.offsetWidth;
 
-      _animating = true;
+    requestAnimationFrame(function () {
+      playerBar.style.transition = 'transform 0.36s cubic-bezier(0.2, 0.8, 0.2, 1)';
+      playerBar.style.transform =
+        'translate(' + target.left + 'px,' + target.top + 'px) scale(' +
+        (target.width / Math.max(1, window.innerWidth)) + ',' +
+        (target.height / Math.max(1, window.innerHeight)) + ')';
 
-      // Remove .expanded — collapsed sections fade in (opacity:1), expanded content fades out
-      playerBar.classList.remove('expanded');
-
-      // Re-pin to fullscreen so top transitions from 0 to target (auto→pixel doesn't animate)
-      playerBar.classList.add('collapsing');
-      playerBar.style.position = 'fixed';
-      playerBar.style.top = '0';
-      playerBar.style.left = '0';
-      playerBar.style.right = '0';
-      playerBar.style.bottom = '0';
-      playerBar.offsetHeight;
-
-      // Animate to collapsed position
-      playerBar.style.top = target.top + 'px';
-      playerBar.style.left = target.left + 'px';
-      playerBar.style.right = (window.innerWidth - target.right) + 'px';
-      playerBar.style.bottom = (window.innerHeight - target.bottom) + 'px';
-      playerBar.style.borderRadius = '0 0 15px 15px';
-      playerBar.style.margin = '0 5px 5px';
-      playerBar.style.padding = '8px 15px';
-      expandBtn.innerHTML = '<i class="fas fa-chevron-up"></i>';
-
-      playerBar.addEventListener('transitionend', function onEnd(e) {
-        if (e.propertyName !== 'top') return;
-        playerBar.removeEventListener('transitionend', onEnd);
-        playerBar.classList.remove('collapsing');
+      setTimeout(function () {
+        playerBar.classList.remove('expanded');
         clearPlayerBarInlineStyles();
         leftSidebar.classList.remove('collapsed');
         rightSidebar.classList.remove('collapsed');
         topbar.style.display = '';
         bodyEl.style.display = '';
+        expandBtn.innerHTML = '<i class="fas fa-chevron-up"></i>';
         _animating = false;
-      });
-    }
+        updateLyricFontSizes();
+      }, 380);
+    });
   }
 
   var _lyricResizeTimer = null;
@@ -1107,11 +1102,29 @@
         updateQueue(data);
         if (data && data.repeatEnabled != null) setRepeatState(!!data.repeatEnabled);
         break;
+      case 'playbackStateChanged':
+        if (data) {
+          if (data.isPlaying != null) syncPlayButtons(!!data.isPlaying);
+          if (data.isPlaybackActive != null) updateQueueFromPlayback(!!data.isPlaybackActive);
+        }
+        break;
       case 'queueThumbnails':
         applyQueueThumbnails(data && data.items);
         break;
       case 'lyricsUpdate':
         renderLyrics(data);
+        break;
+      case 'albumMetadataUpdate':
+        if (currentAlbumId && data && data.id === currentAlbumId &&
+            document.getElementById('view-album-detail')?.classList.contains('active')) {
+          renderAlbumDetail(data);
+        }
+        break;
+      case 'artistMetadataUpdate':
+        if (currentArtistId && data && data.id === currentArtistId &&
+            document.getElementById('view-artist-detail')?.classList.contains('active')) {
+          renderArtistDetail(data);
+        }
         break;
       case 'refresh':
         // Sent when this page becomes visible again (Android pauses JS in a
@@ -1295,7 +1308,8 @@
       queueScrollPending = true;
       updateLibraryPlayingState();
     }
-    renderQueue(data.queue || [], data.playlistQueue || [], lastPlaybackActive, data.history || []);
+    renderQueue(data.queue || [], data.playlistQueue || [], lastPlaybackActive, data.history || [],
+      data.autoplayQueue || [], !!data.autoplayEnabled);
   }
 
   function updateLibraryPlayingState() {
@@ -1343,12 +1357,14 @@
     }
   }
 
-  function renderQueue(items, playlistItems, isPlaying, history) {
+  function renderQueue(items, playlistItems, isPlaying, history, autoplayItems, autoplayOn) {
     history = history || [];
+    autoplayItems = autoplayItems || [];
     var hasQueue = items.length > 0;
     var hasPlaylist = playlistItems.length > 0;
+    var hasAutoplay = !!autoplayOn;
 
-    if (!hasQueue && !hasPlaylist) {
+    if (!hasQueue && !hasPlaylist && !hasAutoplay) {
       queueList.innerHTML = '<div class="queue-empty">Queue is empty</div>';
       return;
     }
@@ -1390,6 +1406,20 @@
       }
     }
 
+    // Autoplay recommendations (separate, after the playlist: the two explicit
+    // queues always play first)
+    if (hasAutoplay) {
+      html += '<div class="queue-separator queue-separator-autoplay"></div>';
+      html += '<div class="queue-autoplay-header"><i class="fas fa-wand-magic-sparkles"></i> Autoplay</div>';
+      if (autoplayItems.length === 0) {
+        html += '<div class="queue-autoplay-empty">Recommendations are prepared when the queue runs low.</div>';
+      } else {
+        for (let i = 0; i < autoplayItems.length; i++) {
+          html += renderQueueItem(autoplayItems[i], false, false, false, true);
+        }
+      }
+    }
+
     queueList.innerHTML = html;
 
     if (queueScrollPending) {
@@ -1419,13 +1449,22 @@
       });
     });
 
+    // Delegate remove clicks for autoplay suggestions
+    queueList.querySelectorAll('.queue-autoplay-remove').forEach(btn => {
+      btn.addEventListener('click', function(e) {
+        e.stopPropagation();
+        const idx = parseInt(this.dataset.index);
+        if (!isNaN(idx)) hostSend('removeAutoplayItem', { index: idx });
+      });
+    });
+
     // Drag-and-drop reordering (regular queue upcoming items)
     let dragSrcIdx = null;
     let dragSource = null; // 'queue' or 'playlist'
     queueList.querySelectorAll('.queue-item[draggable]').forEach(el => {
       el.addEventListener('dragstart', function(e) {
         dragSrcIdx = parseInt(this.dataset.index);
-        dragSource = 'queue';
+        dragSource = this.classList.contains('queue-autoplay-item') ? 'autoplay' : 'queue';
         this.classList.add('dragging');
         e.dataTransfer.effectAllowed = 'move';
         e.dataTransfer.setData('text/plain', String(dragSrcIdx));
@@ -1457,8 +1496,10 @@
       if (!target || !target.hasAttribute('draggable')) return;
       // Only allow drops within the same source type
       const targetIsPlaylist = target.classList.contains('queue-playlist-item');
+      const targetIsAutoplay = target.classList.contains('queue-autoplay-item');
       if (dragSource === 'playlist' && !targetIsPlaylist) return;
-      if (dragSource === 'queue' && targetIsPlaylist) return;
+      if (dragSource === 'autoplay' && !targetIsAutoplay) return;
+      if (dragSource === 'queue' && (targetIsPlaylist || targetIsAutoplay)) return;
       if (parseInt(target.dataset.index) === dragSrcIdx) return;
       target.classList.add('drag-over');
     });
@@ -1478,6 +1519,8 @@
       if (!isNaN(dragSrcIdx)) {
         if (dragSource === 'playlist') {
           hostSend('movePlaylistQueueItem', { fromIndex: dragSrcIdx, toIndex: toIdx });
+        } else if (dragSource === 'autoplay') {
+          hostSend('moveAutoplayItem', { fromIndex: dragSrcIdx, toIndex: toIdx });
         } else {
           if (toIdx === 0) return; // never move into now-playing slot
           hostSend('moveQueueItem', { fromIndex: dragSrcIdx, toIndex: toIdx });
@@ -1488,24 +1531,25 @@
     });
   }
 
-  function renderQueueItem(item, isNowPlaying, isPlaylistItem, isHistory) {
+  function renderQueueItem(item, isNowPlaying, isPlaylistItem, isHistory, isAutoplayItem) {
     const thumbHtml = item.thumbnail
       ? `<div class="queue-item-thumb"><img src="${item.thumbnail}" alt=""></div>`
       : `<div class="queue-item-thumb"><i class="fas fa-music"></i></div>`;
     const draggable = (!isNowPlaying && !isHistory) ? ' draggable="true"' : '';
-    const removeClass = isPlaylistItem ? 'queue-playlist-remove' : 'queue-item-remove';
+    const removeClass = isAutoplayItem ? 'queue-autoplay-remove'
+      : isPlaylistItem ? 'queue-playlist-remove' : 'queue-item-remove';
 
     var pills = '';
     if (item.isMissing) pills += '<span class="pill pill-missing"><i class="fas fa-exclamation-triangle"></i> Missing</span>';
     if (item.isHashDuplicate) pills += '<span class="pill pill-dup"><i class="fas fa-clone"></i> Hash Dup</span>';
 
     return `
-      <div class="queue-item${isNowPlaying ? ' queue-now-playing' : ''}${isPlaylistItem ? ' queue-playlist-item' : ''}${isHistory ? ' queue-item-history' : ''}" data-index="${isHistory ? '' : item.index}" data-song-path="${escHtml(item.songPath)}"${draggable}>
+      <div class="queue-item${isNowPlaying ? ' queue-now-playing' : ''}${isPlaylistItem ? ' queue-playlist-item' : ''}${isAutoplayItem ? ' queue-autoplay-item' : ''}${isHistory ? ' queue-item-history' : ''}" data-index="${isHistory ? '' : item.index}" data-song-path="${escHtml(item.songPath)}"${draggable}>
         ${thumbHtml}
         <div class="queue-item-info">
           <div class="queue-item-title">${escHtml(item.title)}</div>
           <div class="queue-item-meta">
-            <span class="queue-item-artist">${escHtml(item.artist)}</span>
+            <span class="queue-item-artist">${escHtml(isAutoplayItem && item.reason ? item.reason : item.artist)}</span>
             <span class="queue-item-sep">·</span>
             <span class="queue-item-duration">${item.duration}</span>
             ${item.estimatedStart ? `<span class="queue-item-sep">·</span><span class="queue-item-start">~${item.estimatedStart}</span>` : ''}
@@ -1520,7 +1564,8 @@
   function updateQueueFromPlayback(isPlaybackActive) {
     if (lastQueueData && isPlaybackActive !== lastPlaybackActive) {
       lastPlaybackActive = isPlaybackActive;
-      renderQueue(lastQueueData.queue || [], lastQueueData.playlistQueue || [], isPlaybackActive, lastQueueData.history || []);
+      renderQueue(lastQueueData.queue || [], lastQueueData.playlistQueue || [], isPlaybackActive,
+        lastQueueData.history || [], lastQueueData.autoplayQueue || [], !!lastQueueData.autoplayEnabled);
     }
   }
 
@@ -1798,8 +1843,8 @@
     lines.forEach(function(line, i) {
       if (i === domIndex) {
         line.className = 'lyrics-line active';
-        if (playerBar.classList.contains('expanded')) {
-          line.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (playerBar.classList.contains('expanded') && window.SongRequestKaraoke) {
+          window.SongRequestKaraoke.scrollToElement(lyricsContainer, line, false);
         }
       } else if (i === domIndex - 1) {
         line.className = 'lyrics-line prev';
@@ -2957,6 +3002,7 @@
 
   var allPlaylists = [];
   var currentPlaylistId = null;
+  var playlistDetailToken = 0;
   var currentPlaylistDynamic = false;
 
   function plIconName(name) {
@@ -3041,7 +3087,9 @@
   }
 
   function loadPlaylistDetail(playlistId) {
+    var token = ++playlistDetailToken;
     hostRequest('getPlaylist', { playlistId: playlistId }).then(function(result) {
+      if (token !== playlistDetailToken) return;
       if (!result || result.error) return;
       currentPlaylistDynamic = !!result.isDynamic;
       document.getElementById('playlist-detail-title').innerHTML = plIconHtml(result.icon) + ' ' + escHtml(result.name);
@@ -3059,12 +3107,30 @@
         return;
       }
       if (emptyEl) emptyEl.style.display = 'none';
-      for (var i = 0; i < result.songs.length; i++) {
-        listEl.appendChild(renderPlaylistSong(result.songs[i], i));
+
+      // Build in chunks so a very large playlist paints quickly and the window
+      // stays responsive while the rest of the rows are appended.
+      var index = 0;
+      function appendChunk() {
+        if (token !== playlistDetailToken) return;
+        var end = Math.min(index + 120, result.songs.length);
+        var fragment = document.createDocumentFragment();
+        for (var i = index; i < end; i++) {
+          fragment.appendChild(renderPlaylistSong(result.songs[i], i));
+        }
+        listEl.appendChild(fragment);
+        index = end;
+        if (currentPlaylistDynamic) {
+          listEl.querySelectorAll('.playlist-song-remove, .playlist-song-drag').forEach(function(el) { el.style.display = 'none'; });
+        }
+        if (index <= 120) patchThumbnails(listEl, 0);
+        if (index < result.songs.length) {
+          requestAnimationFrame(appendChunk);
+        } else {
+          patchThumbnails(listEl, 0);
+        }
       }
-      if (currentPlaylistDynamic) {
-        listEl.querySelectorAll('.playlist-song-remove, .playlist-song-drag').forEach(function(el) { el.style.display = 'none'; });
-      }
+      requestAnimationFrame(appendChunk);
     }).catch(function() {});
   }
 
@@ -3422,8 +3488,9 @@
     div.dataset.entryid = song.entryId;
     div.dataset.songid = song.songId;
     div.dataset.index = index;
-    var thumbHtml = song.thumbnail ? '<img src="' + song.thumbnail + '" alt="" style="width:40px;height:40px;border-radius:4px;object-fit:cover">' :
-      '<div class="library-song-thumb" style="width:40px;height:40px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#2a2a2a;border-radius:4px;font-size:14px;color:#555"><i class="fas fa-music"></i></div>';
+    var thumbHtml = song.thumbnail
+      ? '<img src="' + song.thumbnail + '" alt="" style="width:40px;height:40px;border-radius:4px;object-fit:cover">'
+      : '<div class="library-song-thumb thumb-pending" data-songid="' + escHtml(song.songId || '') + '" style="width:40px;height:40px;flex-shrink:0;display:flex;align-items:center;justify-content:center;background:#2a2a2a;border-radius:4px;font-size:14px;color:#555"><i class="fas fa-music"></i></div>';
     div.innerHTML = '<div class="playlist-song-drag"><i class="fas fa-grip-vertical"></i></div>' +
       thumbHtml +
       '<div class="library-song-info">' +
@@ -3561,6 +3628,7 @@
   if (plBackBtn) {
     plBackBtn.addEventListener('click', function() {
       currentPlaylistId = null;
+      playlistDetailToken++;
       document.querySelectorAll('.sidebar-tab').forEach(function(t) { t.classList.remove('active'); });
       var plTab = document.querySelector('[data-view="playlists"]');
       if (plTab) plTab.classList.add('active');
@@ -3724,7 +3792,13 @@
   }
 
   // ── Init playlists on load ────────────────────────────
-  loadPlaylists();
+  // Defer the playlist query/render until the player shell has painted; on a
+  // large library the sidebar/grid used to compete with the first paint.
+  if (window.requestIdleCallback) {
+    requestIdleCallback(function () { loadPlaylists(); }, { timeout: 1200 });
+  } else {
+    setTimeout(loadPlaylists, 200);
+  }
 
   // ── Presentation window ───────────────────────────────
   var btnPresentation = document.getElementById('btn-presentation');

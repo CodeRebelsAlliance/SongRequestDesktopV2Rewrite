@@ -125,21 +125,26 @@
   var settingsReturnTab = 'home';
   var mobilePlayerSettings = null;
 
-  var now = { title: '', artist: '', art: '', playing: false, time: 0, total: 0, quality: null, lyricsSource: '' };
+  var now = { title: '', artist: '', art: '', playing: false, time: 0, total: 0, quality: null, lyricsSource: '', analysis: null, karaokeReady: false, karaokeMode: false };
   var seekDragging = false;
 
   var queue = [];
   var playlistQueue = [];
+  var autoplayQueue = [];
+  var autoplayEnabled = false;
   var queueHistory = [];
   var queueScrollPending = true;
   var queueCurrentPath = null;
   var currentPlaylist = null;
   var playlistReturnTab = 'library';
   var playlistIconSelection = 'fa-list';
+  var playlistRenderToken = 0;
   var currentAlbum = null;
   var albumReturnTab = 'home';
   var currentArtist = null;
   var artistReturnTab = 'home';
+  var playerReturnTab = 'home';
+  var playerOpenedLocally = false;
   // The queue sheet is usually closed. Rendering it on every host update was a
   // large part of the input lag while queuing; only build it when visible.
   var queueDirty = true;
@@ -256,7 +261,24 @@
   var queueScrim = $('mm-queue-scrim');
   var queueListEl = $('mm-queue-list');
 
-  // ── Views ────────────────────────────────────────────────
+  // Mini player -> full player. When the music page is already the visible
+  // native page this is a local view switch, so album/artist/playlist detail
+  // views (which are not native tabs) can be returned to on swipe-down.
+  function openPlayerFromMini() {
+    if (currentTab !== 'player') playerReturnTab = currentTab;
+    playerOpenedLocally = true;
+    setTab('player');
+  }
+
+  function closePlayerView() {
+    if (playerOpenedLocally) {
+      playerOpenedLocally = false;
+      setTab(playerReturnTab || 'home');
+      return;
+    }
+    send('mobileClosePlayer');
+  }
+
   // A short transform/opacity enter keeps tab changes feeling connected without
   // animating layout (which is what made the old player stutter).
   function animateView(tab) {
@@ -342,6 +364,8 @@
     }
 
     if (!views[tab]) tab = 'home';
+    if (tab !== 'playlist') playlistRenderToken++;
+    if (tab !== 'player') playerOpenedLocally = false;
     if (libSelecting && tab !== 'library') setLibrarySelecting(false);
     currentTab = tab;
     activateBoot();
@@ -374,7 +398,13 @@
 
   function openPlayerSettingsTab(returnToPrevious) {
     if (returnToPrevious !== false && currentTab !== 'settings') settingsReturnTab = currentTab;
-    if (currentTab !== 'settings') { setTab('settings'); return; }
+    if (currentTab !== 'settings') {
+      var wasLocalPlayer = playerOpenedLocally;
+      setTab('settings');
+      playerOpenedLocally = wasLocalPlayer;
+      return;
+    }
+    renderSettingsBadges();
     if (!mobilePlayerSettings && window.SongRequestPlayerSettings) {
       mobilePlayerSettings = window.SongRequestPlayerSettings.mount({
         container: $('mm-player-settings'),
@@ -838,6 +868,7 @@
       currentTab = 'playlist';
       updateLyricsScreenAwake();
       for (var name in views) views[name].hidden = name !== 'playlist';
+      animateView('playlist');
       closeQueue(false);
       updateMini();
       renderPlaylist();
@@ -854,13 +885,38 @@
 
     var songs = currentPlaylist.songs || [];
     var editable = !currentPlaylist.isDynamic;
+    var list = $('mm-playlist-list');
+    var token = ++playlistRenderToken;
     markBootReady();
-    $('mm-playlist-list').innerHTML = songs.length
-      ? songs.map(function (entry, index) { return playlistSongRow(entry, index, songs.length, editable); }).join('')
-      : '<div class="mm-empty"><i class="fas fa-list"></i><span>This playlist is empty</span>' +
+
+    if (!songs.length) {
+      list.innerHTML = '<div class="mm-empty"><i class="fas fa-list"></i><span>This playlist is empty</span>' +
         (editable ? '<button class="mm-btn" data-playlist-action="add"><i class="fas fa-plus"></i> Add songs</button>' : '') +
         '</div>';
-    patchThumbnails($('mm-playlist-list'), 0);
+      return;
+    }
+
+    // Large playlists are appended in frames instead of building thousands of
+    // rows in one blocking innerHTML call.
+    list.innerHTML = '<div class="mm-playlist-chunk-anchor"></div>';
+    var index = 0;
+    function appendChunk() {
+      if (token !== playlistRenderToken) return;
+      var end = Math.min(index + 120, songs.length);
+      var anchor = list.querySelector('.mm-playlist-chunk-anchor');
+      var html = '';
+      for (var i = index; i < end; i++) html += playlistSongRow(songs[i], i, songs.length, editable);
+      if (anchor) anchor.insertAdjacentHTML('beforebegin', html);
+      else list.insertAdjacentHTML('beforeend', html);
+      index = end;
+      if (index <= 120 || index >= songs.length) patchThumbnails(list, 0);
+      if (index < songs.length) {
+        requestAnimationFrame(appendChunk);
+      } else if (anchor) {
+        anchor.remove();
+      }
+    }
+    requestAnimationFrame(appendChunk);
   }
 
   function playlistSongRow(entry, index, total, editable) {
@@ -890,6 +946,7 @@
   }
 
   function closePlaylist() {
+    playlistRenderToken++;
     currentPlaylist = null;
     setTab(playlistReturnTab || 'library');
   }
@@ -911,8 +968,7 @@
   function openAlbum(id, refresh) {
     if (!id) return;
     var query = { albumId: id };
-    if (refresh) query.refresh = true;
-    if (!currentAlbum || currentAlbum.id !== id) toast('Loading album…', 'info');
+    if (refresh) { query.refresh = true; toast('Refreshing album metadata…', 'info'); }
     request('getAlbum', query, 60000).then(function (data) {
       if (!data || data.error) { toast((data && data.error) || 'Album not found', 'error'); return; }
       showAlbum(data);
@@ -921,7 +977,6 @@
 
   function openAlbumForSong(songId) {
     if (!songId) return;
-    toast('Loading album…', 'info');
     request('getAlbum', { songId: songId }, 60000).then(function (data) {
       if (!data || data.error) { toast((data && data.error) || 'Album not found', 'error'); return; }
       showAlbum(data);
@@ -935,6 +990,7 @@
     currentTab = 'album';
     updateLyricsScreenAwake();
     for (var name in views) views[name].hidden = name !== 'album';
+    animateView('album');
     closeQueue(false);
     updateMini();
     renderAlbum();
@@ -1017,8 +1073,7 @@
   function openArtist(id, refresh) {
     if (!id) return;
     var query = { artistId: id };
-    if (refresh) query.refresh = true;
-    if (!currentArtist || currentArtist.id !== id) toast('Loading artist…', 'info');
+    if (refresh) { query.refresh = true; toast('Refreshing artist metadata…', 'info'); }
     request('getArtist', query, 60000).then(function (data) {
       if (!data || data.error) { toast((data && data.error) || 'Artist not found', 'error'); return; }
       showArtist(data);
@@ -1027,7 +1082,6 @@
 
   function openArtistForSong(songId) {
     if (!songId) return;
-    toast('Loading artist…', 'info');
     request('getArtist', { songId: songId }, 60000).then(function (data) {
       if (!data || data.error) { toast((data && data.error) || 'Artist not found', 'error'); return; }
       showArtist(data);
@@ -1041,6 +1095,7 @@
     currentTab = 'artist';
     updateLyricsScreenAwake();
     for (var name in views) views[name].hidden = name !== 'artist';
+    animateView('artist');
     closeQueue(false);
     updateMini();
     renderArtist();
@@ -1289,13 +1344,51 @@
     return html || '<div class="mm-sheet-empty">No audio metadata available yet.</div>';
   }
 
+  function settingsBadgesHtml() {
+    var analysis = now.analysis;
+    var parts = [];
+
+    parts.push(qualityBadgeHtml() ||
+      '<span class="mm-badge mm-quality is-unknown is-muted"><i class="fas fa-signal"></i><span>Audio</span></span>');
+
+    parts.push(lyricsBadgeHtml() ||
+      '<span class="mm-badge is-muted"><i class="fas fa-align-left"></i><span>No lyrics</span></span>');
+
+    parts.push('<span class="mm-badge ' + (now.karaokeReady ? 'is-on' : 'is-muted') + '">' +
+      '<i class="fas fa-microphone-lines"></i><span>' +
+      (now.karaokeReady ? 'Karaoke' + (now.karaokeMode ? ' · On' : ' · Ready') : 'Karaoke') +
+      '</span></span>');
+
+    var analysisText = 'Analysis';
+    var analysisClass = 'is-muted';
+    if (analysis) {
+      var bpm = Number(analysis.bpm);
+      var count = (analysis.parts || []).length;
+      analysisText = isFinite(bpm) && bpm > 0 ? 'BPM ' + Math.round(bpm) : 'Analysed';
+      if (count > 0) analysisText += ' · ' + count + ' parts';
+      analysisClass = 'is-on';
+    }
+    parts.push('<span class="mm-badge ' + analysisClass + '"><i class="fas fa-chart-simple"></i><span>' +
+      esc(analysisText) + '</span></span>');
+
+    return parts.join('');
+  }
+
+  function renderSettingsBadges() {
+    var host = $('mm-settings-badges');
+    if (host) host.innerHTML = settingsBadgesHtml();
+  }
+
   function refreshOptionsMeta() {
     var host = $('mm-options-meta');
     if (host) host.innerHTML = optionsMetaHtml();
+    renderSettingsBadges();
   }
 
   function updateMini() {
-    var show = !!(now.title && (currentTab === 'home' || currentTab === 'library' || currentTab === 'playlist'));
+    var show = !!(now.title && (currentTab === 'home' || currentTab === 'library' ||
+      currentTab === 'playlist' || currentTab === 'album' || currentTab === 'artist' ||
+      currentTab === 'share'));
     if (show && miniEl.hidden) {
       miniEl.classList.remove('is-entering');
       void miniEl.offsetWidth;
@@ -1502,6 +1595,9 @@
     }
     lyrics.active = -1;
     setLyricsSource(data && data.provider ? data.provider : '');
+    now.karaokeReady = !!(data && data.karaoke && data.karaoke.lines && data.karaoke.lines.length);
+    now.karaokeMode = !!(data && data.karaokeMode === true);
+    refreshOptionsMeta();
 
     if (window.SongRequestKaraoke) {
       // The karaokechange listener must not force a second render while we are
@@ -1644,20 +1740,17 @@
     var active = index >= 0 ? lyricLineEls[index] : null;
     if (!active) return;
     if (!active.classList.contains('is-active')) active.classList.add('is-active');
-
-    // Measure against the scroll container instead of assuming it is the
-    // offsetParent (it is not: the view is absolutely positioned).
-    var lineBox = active.getBoundingClientRect();
-    var lyricsBox = lyricsEl.getBoundingClientRect();
-    var target = lyricsEl.scrollTop + (lineBox.top - lyricsBox.top) -
-      lyricsBox.height / 2 + lineBox.height / 2;
-    lyricsEl.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+    if (window.SongRequestKaraoke) {
+      window.SongRequestKaraoke.scrollToElement(lyricsEl, active, !!force);
+    }
   }
 
   // ── Queue ────────────────────────────────────────────────
   function onQueue(data) {
     queue = (data && data.queue) || [];
     playlistQueue = (data && data.playlistQueue) || [];
+    autoplayQueue = (data && data.autoplayQueue) || [];
+    autoplayEnabled = !!(data && data.autoplayEnabled);
     queueHistory = (data && data.history) || [];
     var currentPath = (data && data.currentSongPath) || null;
     if (currentPath !== queueCurrentPath) {
@@ -1670,6 +1763,7 @@
     }
     if (data && data.repeatEnabled != null) setRepeatState(data.repeatEnabled);
     var signature = queueSignatureOf(queue) + '\u0003' + queueSignatureOf(playlistQueue) +
+      '\u0003' + queueSignatureOf(autoplayQueue) + '\u0003' + (autoplayEnabled ? '1' : '0') +
       '\u0003' + queueSignatureOf(queueHistory);
     // Queue indexes shift when the host changes the queue; keeping stale
     // selected indexes would remove the wrong song.
@@ -1693,6 +1787,7 @@
 
   function renderQueue(force) {
     var signature = queueSignatureOf(queue) + '\u0003' + queueSignatureOf(playlistQueue) +
+      '\u0003' + queueSignatureOf(autoplayQueue) + '\u0003' + (autoplayEnabled ? '1' : '0') +
       '\u0003' + queueSignatureOf(queueHistory);
     if (!force && signature === queueSignature && !queueDirty) return;
     queueSignature = signature;
@@ -1719,6 +1814,17 @@
       html += playlistQueue.map(function (item, index) {
         return queueRow(item, index, false, 'playlist');
       }).join('');
+    }
+
+    if (autoplayEnabled) {
+      html += '<div class="mm-row mm-autoplay-head" style="margin:12px 0 2px"><h3><i class="fas fa-wand-magic-sparkles"></i> Autoplay</h3></div>';
+      if (autoplayQueue.length) {
+        html += autoplayQueue.map(function (item, index) {
+          return queueRow(item, index, false, 'autoplay');
+        }).join('');
+      } else {
+        html += '<div class="mm-queue-autoplay-empty">Recommendations are prepared when the queue runs low.</div>';
+      }
     }
 
     if (!html) {
@@ -1765,7 +1871,7 @@
       '<div class="mm-thumb">' + (item.thumbnail ? '<img src="' + esc(item.thumbnail) + '" alt="" loading="lazy" decoding="async">' : '<i class="fas fa-music"></i>') + '</div>' +
       '<div class="mm-queue-text">' +
         '<div class="mm-queue-title">' + esc(item.title || 'Unknown') + '</div>' +
-        '<div class="mm-queue-sub">' + esc(item.artist || item.estimatedStart || '—') + '</div>' +
+        '<div class="mm-queue-sub">' + esc(moveSource === 'autoplay' && item.reason ? item.reason : (item.artist || item.estimatedStart || '—')) + '</div>' +
       '</div>' +
       '</div>';
   }
@@ -1829,39 +1935,57 @@
   function removeSelectedQueueItems() {
     var queueIndexes = [];
     var playlistIndexes = [];
+    var autoplayIndexes = [];
     Object.keys(queueSelection).forEach(function (key) {
       var split = key.split(':');
       var index = parseInt(split[1], 10);
       if (!isFinite(index)) return;
       if (split[0] === 'playlist') playlistIndexes.push(index);
+      else if (split[0] === 'autoplay') autoplayIndexes.push(index);
       else queueIndexes.push(index);
     });
 
     queueIndexes.sort(function (a, b) { return b - a; });
     playlistIndexes.sort(function (a, b) { return b - a; });
-    var total = queueIndexes.length + playlistIndexes.length;
+    autoplayIndexes.sort(function (a, b) { return b - a; });
+    var total = queueIndexes.length + playlistIndexes.length + autoplayIndexes.length;
     if (!total) return;
 
     queueIndexes.forEach(function (index) { send('removeQueueItem', { index: index }); });
     playlistIndexes.forEach(function (index) { send('removePlaylistQueueItem', { index: index }); });
+    autoplayIndexes.forEach(function (index) { send('removeAutoplayItem', { index: index }); });
 
     toast('Removed ' + total + (total === 1 ? ' item' : ' items') + ' from the queue', 'success');
     setQueueSelecting(false);
   }
 
   function openQueueItemActions(source, index) {
-    var list = source === 'playlist' ? playlistQueue : queue;
+    var list = source === 'playlist' ? playlistQueue : source === 'autoplay' ? autoplayQueue : queue;
     var item = list[index];
     if (!item) return;
-    var canUp = source === 'playlist' ? index > 0 : index > 1;
-    var canDown = index < list.length - 1;
+    var canUp = source === 'playlist' || source === 'autoplay' ? index > 0 : index > 1;
+    var canDown = source === 'autoplay' || source === 'playlist'
+      ? index < list.length - 1
+      : index > 0 && index < list.length - 1;
 
-    openSheet(
-      '<h3>' + esc(item.title || 'Queue item') + '</h3>' +
-      '<button class="mm-sheet-action" data-queue-action="up"' + (canUp ? '' : ' disabled') + '><i class="fas fa-chevron-up"></i> Move up</button>' +
-      '<button class="mm-sheet-action" data-queue-action="down"' + (canDown ? '' : ' disabled') + '><i class="fas fa-chevron-down"></i> Move down</button>' +
-      '<button class="mm-sheet-action is-danger" data-queue-action="remove"><i class="fas fa-trash-alt"></i> Remove from queue</button>'
-    );
+    if (source === 'autoplay') {
+      openSheet(
+        '<h3>' + esc(item.title || 'Recommendation') + '</h3>' +
+        (item.reason ? '<div class="mm-sheet-note">' + esc(item.reason) + '</div>' : '') +
+        '<button class="mm-sheet-action" data-queue-action="play"><i class="fas fa-play"></i> Play now</button>' +
+        '<button class="mm-sheet-action" data-queue-action="queue"><i class="fas fa-list"></i> Add to queue</button>' +
+        '<button class="mm-sheet-action" data-queue-action="up"' + (canUp ? '' : ' disabled') + '><i class="fas fa-chevron-up"></i> Move up</button>' +
+        '<button class="mm-sheet-action" data-queue-action="down"' + (canDown ? '' : ' disabled') + '><i class="fas fa-chevron-down"></i> Move down</button>' +
+        '<button class="mm-sheet-action is-danger" data-queue-action="remove"><i class="fas fa-trash-alt"></i> Remove from autoplay</button>'
+      );
+    } else {
+      openSheet(
+        '<h3>' + esc(item.title || 'Queue item') + '</h3>' +
+        '<button class="mm-sheet-action" data-queue-action="up"' + (canUp ? '' : ' disabled') + '><i class="fas fa-chevron-up"></i> Move up</button>' +
+        '<button class="mm-sheet-action" data-queue-action="down"' + (canDown ? '' : ' disabled') + '><i class="fas fa-chevron-down"></i> Move down</button>' +
+        '<button class="mm-sheet-action is-danger" data-queue-action="remove"><i class="fas fa-trash-alt"></i> Remove from queue</button>'
+      );
+    }
     sheetBody.dataset.queueSource = source;
     sheetBody.dataset.queueIndex = String(index);
   }
@@ -1871,19 +1995,34 @@
     var index = parseInt(sheetBody.dataset.queueIndex, 10);
     if (!isFinite(index)) return;
     var action = button.dataset.queueAction;
-    var list = source === 'playlist' ? playlistQueue : queue;
+    var list = source === 'playlist' ? playlistQueue : source === 'autoplay' ? autoplayQueue : queue;
 
     if (action === 'remove') {
-      send(source === 'playlist' ? 'removePlaylistQueueItem' : 'removeQueueItem', { index: index });
+      send(source === 'playlist' ? 'removePlaylistQueueItem'
+        : source === 'autoplay' ? 'removeAutoplayItem' : 'removeQueueItem', { index: index });
+      closeSheet();
+      return;
+    }
+
+    if (source === 'autoplay' && action === 'play') {
+      send('playAutoplayItem', { index: index });
+      closeSheet();
+      return;
+    }
+
+    if (source === 'autoplay' && action === 'queue') {
+      send('queueAutoplayItem', { index: index });
       closeSheet();
       return;
     }
 
     var target = action === 'up' ? index - 1 : index + 1;
-    var minIndex = source === 'playlist' ? 0 : 1;
+    var minIndex = source === 'playlist' || source === 'autoplay' ? 0 : 1;
     if (target < minIndex || target >= list.length) { closeSheet(); return; }
 
-    send(source === 'playlist' ? 'movePlaylistQueueItem' : 'moveQueueItem', { fromIndex: index, toIndex: target });
+    send(source === 'playlist' ? 'movePlaylistQueueItem'
+      : source === 'autoplay' ? 'moveAutoplayItem' : 'moveQueueItem',
+      { fromIndex: index, toIndex: target });
     closeSheet();
   }
 
@@ -2058,6 +2197,13 @@
         onNowPlaying(data);
         break;
 
+      case 'playbackStateChanged':
+        if (data && data.isPlaying != null) {
+          now.playing = !!data.isPlaying;
+          setPlayingUi(now.playing);
+        }
+        break;
+
       case 'queueUpdate':
         onQueue(data);
         break;
@@ -2082,6 +2228,41 @@
 
       case 'lyricsUpdate':
         onLyrics(data);
+        break;
+
+      case 'songAnalysisUpdate':
+        now.analysis = data || null;
+        refreshOptionsMeta();
+        break;
+
+      case 'songAnalysisUnavailable':
+        now.analysis = null;
+        refreshOptionsMeta();
+        break;
+
+      case 'albumMetadataUpdate':
+        if (currentAlbum && data && data.id === currentAlbum.id && currentTab === 'album') {
+          var albumScroll = views.album.querySelector('.mm-scroll');
+          var top = albumScroll ? albumScroll.scrollTop : 0;
+          currentAlbum = data;
+          renderAlbum();
+          if (albumScroll) albumScroll.scrollTop = top;
+        }
+        break;
+
+      case 'artistMetadataUpdate':
+        if (currentArtist && data && data.id === currentArtist.id && currentTab === 'artist') {
+          var artistScroll = views.artist.querySelector('.mm-scroll');
+          var artistTop = artistScroll ? artistScroll.scrollTop : 0;
+          currentArtist = data;
+          renderArtist();
+          if (artistScroll) artistScroll.scrollTop = artistTop;
+        }
+        break;
+
+      case 'karaokechange':
+        now.karaokeMode = data && data.enabled === true;
+        refreshOptionsMeta();
         break;
 
       case 'musicShareStatus':
@@ -2147,6 +2328,8 @@
 
       now.quality = null;
       now.lyricsSource = '';
+      now.analysis = null;
+      now.karaokeReady = false;
       refreshOptionsMeta();
 
       lyrics.synced = [];
@@ -2240,6 +2423,9 @@
     else if (kind === 'artist') openArtist(id);
     else openPlaylist(id);
   });
+  // Search results live inside #mm-home-scroll, so the delegate above already
+  // handles them. Binding the same rows again fired playLibrarySong twice per
+  // tap, which started two decoders and crashed the mobile app.
   bindTapList($('mm-lib-songs'), function (kind, id) { if (kind === 'song') playSong(id); }, true);
   bindTapList($('mm-lib-recent'), function (kind, id) { if (kind === 'song') playSong(id); }, true);
   bindTapList($('mm-lib-playlists'), function (kind, id) { if (kind === 'playlist') openPlaylist(id); });
@@ -2325,12 +2511,6 @@
     runHomeSearch();
     homeSearch.focus();
   });
-  bindTapList(homeResults, function (kind, id) {
-    if (kind === 'song') playSong(id);
-    else if (kind === 'album') openAlbum(id);
-    else if (kind === 'artist') openArtist(id);
-    else if (kind === 'playlist') openPlaylist(id);
-  });
 
   // Library
   document.querySelectorAll('.mm-chip').forEach(function (chip) {
@@ -2393,7 +2573,9 @@
     if (!document.hidden) showBoot();
   });
 
-  document.addEventListener('karaokechange', function () {
+  document.addEventListener('karaokechange', function (event) {
+    now.karaokeMode = !!(event && event.detail && event.detail.enabled);
+    refreshOptionsMeta();
     if (karaokeSettingFromPayload || !lyricData) return;
     lyricsDirty = true;
     if (lyricsOpen) renderLyricsNow();
@@ -2436,10 +2618,75 @@
   // Mini player
   miniEl.addEventListener('click', function (event) {
     if (event.target.closest('button')) return;
-    send('mobileOpenPlayer');
+    openPlayerFromMini();
   });
   miniPlay.addEventListener('click', togglePlay);
   $('mm-mini-next').addEventListener('click', function () { send('skipNext'); });
+
+  // Swipe down on the full player returns to the tab the mini player came from.
+  // In lyrics mode the gesture belongs to the lyrics scroller, so it is ignored.
+  (function wirePlayerSwipe() {
+    var startX = 0, startY = 0, deltaY = 0, dragging = false, startedAt = 0;
+
+    function reset(animate) {
+      playerView.classList.remove('is-dragging');
+      playerView.style.transition = animate ? 'transform 220ms cubic-bezier(0.2,0.8,0.2,1), opacity 220ms ease' : 'none';
+      playerView.style.transform = '';
+      playerView.style.opacity = '';
+      if (animate) {
+        setTimeout(function () { playerView.style.transition = ''; }, 240);
+      }
+    }
+
+    playerView.addEventListener('touchstart', function (event) {
+      if (lyricsOpen || event.touches.length !== 1) return;
+      var touched = event.target.closest('input, button, .mm-lyrics, #mm-queue');
+      if (touched) return;
+      startX = event.touches[0].clientX;
+      startY = event.touches[0].clientY;
+      deltaY = 0;
+      startedAt = Date.now();
+      dragging = true;
+    }, { passive: true });
+
+    playerView.addEventListener('touchmove', function (event) {
+      if (!dragging || event.touches.length !== 1) return;
+      var dx = event.touches[0].clientX - startX;
+      var dy = event.touches[0].clientY - startY;
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) return;
+      deltaY = dy;
+      if (dy > 6) {
+        playerView.classList.add('is-dragging');
+        playerView.style.transition = 'none';
+        playerView.style.transform = 'translate3d(0,' + Math.min(dy, window.innerHeight * 0.6) + 'px,0)';
+        playerView.style.opacity = String(Math.max(0.55, 1 - dy / (window.innerHeight * 1.4)));
+        event.preventDefault();
+      }
+    }, { passive: false });
+
+    function end() {
+      if (!dragging) return;
+      dragging = false;
+      var elapsed = Math.max(1, Date.now() - startedAt);
+      var velocity = deltaY / elapsed;
+      if (deltaY > 96 || (deltaY > 40 && velocity > 0.55)) {
+        playerView.style.transition = 'transform 200ms ease, opacity 200ms ease';
+        playerView.style.transform = 'translate3d(0,' + Math.max(window.innerHeight, deltaY + 80) + 'px,0)';
+        playerView.style.opacity = '0';
+        setTimeout(function () {
+          closePlayerView();
+          reset(false);
+        }, 190);
+        deltaY = 0;
+        return;
+      }
+      reset(true);
+      deltaY = 0;
+    }
+
+    playerView.addEventListener('touchend', end);
+    playerView.addEventListener('touchcancel', end);
+  })();
 
   // Queue sidebar
   $('mm-queue-close').addEventListener('click', function () { closeQueue(true); });

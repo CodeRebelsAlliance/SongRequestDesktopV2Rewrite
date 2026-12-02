@@ -38,8 +38,9 @@ public sealed class AppHost : IDisposable
         Host = new HeadlessHost { NewUiRef = Shell };
         Host.Music.InvokeOnUi = RunOnUi;
         Host.Music.OutputDeviceNumber = ConfigService.Instance.Current?.AudioOutputDeviceNumber ?? -1;
+        Host.Music.NowPlayingChanged += song => UpdateNativeMini(song, Host.Music.IsPlayingOrPreparing);
+        Host.Music.PlayStateChanged += playing => UpdateNativeMini(Host.Music.CurrentSong, playing);
         PlayerSession = new PlayerSessionService(Host.Music);
-        _ = PlayerSession.RestoreAsync();
 
         Interop = new YoutubeFormInterop(Host, Host.YoutubeService)
         {
@@ -57,6 +58,10 @@ public sealed class AppHost : IDisposable
         // Each page gets its own response channel — the desktop does the same with
         // a per-window response target, and the pages rely on it (request ids).
         page.HostMessageReceived += OnHostMessage;
+
+        // Restore after the interop exists: the native mini player receives the
+        // restored track immediately, even when it starts paused.
+        _ = PlayerSession.RestoreAsync();
 
 #if ANDROID
         // In-app YouTube sign-in: the app hosts the login and harvests its cookies
@@ -98,6 +103,11 @@ public sealed class AppHost : IDisposable
         RemoteControlService.Instance.RegisterMusicEngine(Host.Music);
         AppBootstrap.Initialize();
         RegisterCarMediaBridge();
+
+        // Native mini player for tabs that do not host the music web page.
+        Host.Music.NowPlayingTick += OnMiniPlayerTick;
+        _page.MiniPlayerTapped += () => _page.Select("player");
+        _page.MiniPlayTapped += () => MainThread.BeginInvokeOnMainThread(() => Host.Music.TogglePlayPause());
 
         if (CarModeState.IsCarMode) ApplyCarMode();
 
@@ -146,6 +156,46 @@ public sealed class AppHost : IDisposable
     }
 
     private string? _modeBeforeCar;
+
+    private string? _miniSongPath;
+    private string? _miniThumbnail;
+    private string? _miniThumbnailTriedPath;
+
+    private void OnMiniPlayerTick(object? sender, NowPlayingEventArgs args)
+        => UpdateNativeMini(args.Current ?? Host.Music.CurrentSong, Host.Music.IsPlayingOrPreparing);
+
+    private void UpdateNativeMini(Song? song, bool playing)
+    {
+        if (song == null)
+        {
+            _page.UpdateMiniPlayer(null, null, false, null);
+            return;
+        }
+
+        var pathChanged = !string.Equals(_miniSongPath, song.songPath, StringComparison.OrdinalIgnoreCase);
+        if (pathChanged)
+        {
+            _miniSongPath = song.songPath;
+            _miniThumbnail = null;
+            _miniThumbnailTriedPath = null;
+        }
+
+        var thumbnail = _miniThumbnail;
+        _page.UpdateMiniPlayer(song.Title, song.Artist, playing, thumbnail);
+
+        if (!string.Equals(_miniThumbnailTriedPath, song.songPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _miniThumbnailTriedPath = song.songPath;
+            var path = song.songPath;
+            _ = Task.Run(() =>
+            {
+                var url = Interop.GetThumbnailDataUrl(path);
+                if (!string.Equals(_miniSongPath, path, StringComparison.OrdinalIgnoreCase)) return;
+                _miniThumbnail = url;
+                _page.UpdateMiniPlayer(song.Title, song.Artist, Host.Music.IsPlayingOrPreparing, url);
+            });
+        }
+    }
 
     private volatile IReadOnlyList<CarMediaEntry> _carQueueCache = Array.Empty<CarMediaEntry>();
 
@@ -290,7 +340,7 @@ public sealed class AppHost : IDisposable
                     var lib = Interop.LibraryService.Data.FindSong(id);
                     if (lib == null || !File.Exists(lib.FilePath)) return;
                     var song = new Song(lib.Title, lib.Artist, lib.ThumbnailPath, lib.Duration, lib.FilePath);
-                    Host.Music.ClearQueue();
+                    Host.Music.ClearQueue(keepCurrent: false);
                     Host.Music.Queue.Add(song);
                     Host.Music.ComputeQueueTimings();
                     Host.Music.PlaySong(song);
@@ -408,6 +458,11 @@ public sealed class AppHost : IDisposable
 
             case "mobileOpenPlayer":
                 _page.Select("player");
+                result = new { success = true };
+                break;
+
+            case "mobileClosePlayer":
+                _page.ClosePlayer();
                 result = new { success = true };
                 break;
 

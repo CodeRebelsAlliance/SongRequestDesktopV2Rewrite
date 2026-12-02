@@ -227,3 +227,69 @@ public class KaraokeLyricsTests
         Assert.False(config.KaraokeMode);
     }
 }
+
+public class KaraokeTimingReliabilityTests
+{
+    [Fact]
+    public void Build_ExtendsAWipeThatWouldFinishWhileTheSingerIsStillGoing()
+    {
+        var lines = new List<(TimeSpan Time, string Text)>
+        {
+            (TimeSpan.FromSeconds(1), "short"),
+            (TimeSpan.FromSeconds(7), "next")
+        };
+
+        var analysis = new SongAnalysis { SongPath = "/music/long.mp3", DurationSeconds = 10 };
+        for (int i = 0; i <= 90; i++)
+        {
+            double t = i * 0.1;
+            bool active = t >= 1.0 && t <= 5.0;
+            analysis.Timeline.Add(new SongAnalysisFrame
+            {
+                Time = t,
+                RmsDb = active ? -18 : -55,
+                MidEnergy = active ? 0.7 : 0.05,
+                HighEnergy = active ? 0.3 : 0.02,
+                Novelty = active ? 0.2 : 0.01
+            });
+        }
+
+        var line = KaraokeLyrics.Build(lines, analysis, 10).Lines[0];
+
+        // A one-word line's duration estimate is far shorter than the real vocal;
+        // the end must follow the audio, not the estimate.
+        Assert.True(line.End > 4.8, $"line end {line.End} should follow the vocal tail");
+        Assert.True(line.End <= 6.96);
+        Assert.True(line.Words[^1].End <= line.End + 0.05);
+    }
+
+    [Fact]
+    public void Build_DoesNotTreatABassOnlyTailAsVocals()
+    {
+        var lines = new List<(TimeSpan Time, string Text)>
+        {
+            (TimeSpan.FromSeconds(1), "one line"),
+            (TimeSpan.FromSeconds(8), "next")
+        };
+
+        var analysis = new SongAnalysis { SongPath = "/music/bass.mp3", DurationSeconds = 12 };
+        for (int i = 0; i <= 110; i++)
+        {
+            double t = i * 0.1;
+            bool voice = t >= 1.0 && t <= 2.0;
+            bool bassTail = t > 2.0 && t <= 5.5;
+            analysis.Timeline.Add(new SongAnalysisFrame
+            {
+                Time = t,
+                RmsDb = voice ? -18 : bassTail ? -20 : -55,
+                LowEnergy = bassTail ? 0.9 : 0.3,
+                MidEnergy = voice ? 0.7 : 0.02,
+                HighEnergy = voice ? 0.25 : 0.01
+            });
+        }
+
+        var line = KaraokeLyrics.Build(lines, analysis, 12).Lines[0];
+
+        Assert.True(line.End < 3.0, $"a bass tail must not extend the lyric ({line.End})");
+    }
+}

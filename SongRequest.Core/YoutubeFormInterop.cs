@@ -178,6 +178,17 @@ public class YoutubeFormInterop
     private readonly LibraryAnalysisService _libraryAnalysis;
     private readonly KaraokeVersionService _karaoke = KaraokeVersionService.Instance;
 
+    // Autoplay uses the recommendation engine; keep the last batch briefly so a
+    // queue refill does not recompute the whole library for every tick.
+    private readonly object _autoplayCacheLock = new();
+    private List<RecommendationEngine.ScoredSong> _autoplayCache = new();
+    private DateTime _autoplayCacheAt = DateTime.MinValue;
+    private string _autoplayCacheSignature = string.Empty;
+
+    private readonly object _playRequestGate = new();
+    private string? _lastPlayRequestSongId;
+    private long _lastPlayRequestTicks;
+
     public LibraryAnalysisService LibraryAnalysis => _libraryAnalysis;
     public KaraokeVersionService KaraokeVersions => _karaoke;
 
@@ -295,16 +306,23 @@ public class YoutubeFormInterop
                 mp.SleepTimer.StateChanged += state =>
                     MusicPlayerSendEvent("sleepTimerUpdate", CamelCase(state));
                 mp.Equalizer.Changed += state =>
-                    MusicPlayerSendEvent("equalizerUpdate", CamelCase(state));
+                {
+                    var payload = CamelCase(state);
+                    MusicPlayerSendEvent("equalizerUpdate", payload);
+                    VisualizationSendEvent("equalizerUpdate", payload);
+                };
 
                 // Auto-analysis must not depend on the player page being open or
                 // subscribed: track changes drive it directly from the engine.
-                mp.NowPlayingChanged = song =>
+                mp.NowPlayingChanged += song =>
                 {
                     if (song != null) SendOrStartSongAnalysis(song);
                 };
 
                 mp.PreparePlaybackPathAsync = PrepareKaraokePlaybackAsync;
+                mp.AutoplayProvider = BuildAutoplaySuggestions;
+                mp.SetAutoplayEnabled(ConfigService.Instance.Current?.AutoplayEnabled == true &&
+                                      ConfigService.Instance.Current?.LibraryRecommendationsEnabled != false);
                 _analysis.Progress += progress =>
                     MusicPlayerSendEvent("songAnalysisProgress", new
                     {
@@ -587,6 +605,7 @@ public class YoutubeFormInterop
                     // frames. Starting/refreshing here also covers a page that was
                     // constructed hidden before playback started.
                     EnsureVisualization();
+                    VisualizationSendEvent("equalizerUpdate", CamelCase(_ytForm.Music.Equalizer.GetState()));
                     SendResponse(id, new { success = true, capturing = _ytForm.Music.CapturingProvider != null });
                     return;
                 case "closeVisualization":
@@ -818,6 +837,44 @@ public class YoutubeFormInterop
                         PostToUi(() => _ytForm.Music.MoveQueueItem(fromIdx, toIdx));
                     SendResponse(id, new { success = true });
                     return;
+                case "removeAutoplayItem":
+                {
+                    var apIdx = msg["index"]?.ToObject<int>() ?? -1;
+                    if (apIdx >= 0) PostToUi(() => _ytForm.Music.RemoveAutoplayItem(apIdx));
+                    SendResponse(id, new { success = true });
+                    return;
+                }
+                case "moveAutoplayItem":
+                {
+                    var apFrom = msg["fromIndex"]?.ToObject<int>() ?? -1;
+                    var apTo = msg["toIndex"]?.ToObject<int>() ?? -1;
+                    if (apFrom >= 0 && apTo >= 0) PostToUi(() => _ytForm.Music.MoveAutoplayItem(apFrom, apTo));
+                    SendResponse(id, new { success = true });
+                    return;
+                }
+                case "queueAutoplayItem":
+                {
+                    var apQueue = msg["index"]?.ToObject<int>() ?? -1;
+                    if (apQueue >= 0) PostToUi(() => _ytForm.Music.QueueAutoplayItem(apQueue));
+                    SendResponse(id, new { success = true });
+                    return;
+                }
+                case "playAutoplayItem":
+                {
+                    var apPlay = msg["index"]?.ToObject<int>() ?? -1;
+                    if (apPlay >= 0) PostToUi(() => _ytForm.Music.PlayAutoplayItem(apPlay));
+                    SendResponse(id, new { success = true });
+                    return;
+                }
+                case "setAutoplayEnabled":
+                {
+                    var enabled = msg["enabled"]?.ToObject<bool>() ?? false;
+                    ConfigService.Instance.Update(cfg => cfg.AutoplayEnabled = enabled);
+                    PostToUi(() => _ytForm.Music.SetAutoplayEnabled(enabled &&
+                        (ConfigService.Instance.Current?.LibraryRecommendationsEnabled ?? true)));
+                    SendResponse(id, new { success = true, enabled });
+                    return;
+                }
                 case "requestLyrics":
                 {
                     PostToUi(() => _ = FetchAndSendLyricsForSongAsync());
@@ -2101,7 +2158,7 @@ public class YoutubeFormInterop
                     {
                         var mp = _ytForm.Music;
                         if (mp == null) return;
-                        mp.ClearQueue();
+                        mp.ClearQueue(keepCurrent: false);
                         mp.Queue.Add(song);
                         mp.PlaySong(song);
                     });
@@ -2205,9 +2262,22 @@ public class YoutubeFormInterop
         if (mp == null) return;
         _musicPlayerSubscribed = true;
         mp.NowPlayingTick += OnNowPlayingTick;
+        mp.PlayStateChanged += playing =>
+        {
+            try
+            {
+                MusicPlayerSendEvent("playbackStateChanged", new
+                {
+                    isPlaying = playing || _ytForm.Music.IsPreparingPlayback,
+                    isPlaybackActive = _ytForm.Music.IsPlaybackActive || _ytForm.Music.IsPreparingPlayback
+                });
+            }
+            catch { }
+        };
         mp.QueueChanged += OnQueueChanged;
         mp.PlaylistQueueChanged += OnQueueChanged;
         mp.QueuesChanged += OnQueueChanged;
+        mp.AutoplayQueueChanged += OnQueueChanged;
         mp.HistoryChanged += OnQueueChanged;
     }
 
@@ -2222,8 +2292,8 @@ public class YoutubeFormInterop
             {
                 ["currentTime"] = args.CurrentTime.TotalSeconds,
                 ["totalTime"] = args.TotalTime.TotalSeconds,
-                ["isPlaying"] = _ytForm.Music.IsPlaying,
-                ["isPlaybackActive"] = _ytForm.Music.IsPlaybackActive
+                ["isPlaying"] = _ytForm.Music.IsPlayingOrPreparing,
+                ["isPlaybackActive"] = _ytForm.Music.IsPlaybackActive || _ytForm.Music.IsPreparingPlayback
             };
 
             var current = args.Current;
@@ -2318,8 +2388,8 @@ public class YoutubeFormInterop
                 ["title"] = current.Title ?? "",
                 ["artist"] = current.Artist ?? "",
                 ["duration"] = current.length ?? "",
-                ["isPlaying"] = mp.IsPlaying,
-                ["isPlaybackActive"] = mp.IsPlaybackActive
+                ["isPlaying"] = mp.IsPlayingOrPreparing,
+                ["isPlaybackActive"] = mp.IsPlaybackActive || mp.IsPreparingPlayback
             };
 
             try
@@ -2403,6 +2473,8 @@ public class YoutubeFormInterop
             var mp = _ytForm.Music;
             if (mp == null) return;
 
+            Thumbnails.BeginRequest(0);
+
             // Build a path→library lookup for enriching queue items
             var libByPath = BuildLibraryLookupByPath();
 
@@ -2414,7 +2486,7 @@ public class YoutubeFormInterop
                 if (!string.IsNullOrEmpty(song.songPath))
                     libByPath.TryGetValue(song.songPath, out lib);
 
-                var thumb = GetThumbnailForSongPath(song.songPath, lib);
+                var thumb = GetFastThumbnailForSongPath(song.songPath, lib);
                 if (thumb == null) anyThumbnailMissing = true;
                 else RememberQueueThumbnail(song.songPath, thumb);
 
@@ -2446,7 +2518,7 @@ public class YoutubeFormInterop
                 LibrarySong? lib = null;
                 if (!string.IsNullOrEmpty(song.songPath))
                     libByPath.TryGetValue(song.songPath, out lib);
-                var thumb = GetThumbnailForSongPath(song.songPath, lib);
+                var thumb = GetFastThumbnailForSongPath(song.songPath, lib);
                 var ext = !string.IsNullOrEmpty(song.songPath)
                     ? System.IO.Path.GetExtension(song.songPath).TrimStart('.').ToUpperInvariant()
                     : null;
@@ -2471,7 +2543,7 @@ public class YoutubeFormInterop
                 if (!string.IsNullOrEmpty(song.songPath))
                     libByPath.TryGetValue(song.songPath, out lib);
 
-                var thumb = GetThumbnailForSongPath(song.songPath, lib);
+                var thumb = GetFastThumbnailForSongPath(song.songPath, lib);
                 if (thumb == null) anyThumbnailMissing = true;
                 else RememberQueueThumbnail(song.songPath, thumb);
 
@@ -2493,6 +2565,33 @@ public class YoutubeFormInterop
                 };
             }).ToList();
 
+            var autoplayData = mp.AutoplayQueue.Select((song, i) =>
+            {
+                LibrarySong? lib = null;
+                if (!string.IsNullOrEmpty(song.songPath))
+                    libByPath.TryGetValue(song.songPath, out lib);
+
+                var thumb = GetFastThumbnailForSongPath(song.songPath, lib);
+                if (thumb == null) anyThumbnailMissing = true;
+
+                var ext = !string.IsNullOrEmpty(song.songPath)
+                    ? System.IO.Path.GetExtension(song.songPath).TrimStart('.').ToUpperInvariant()
+                    : null;
+
+                return new
+                {
+                    title = song.Title ?? "",
+                    artist = song.Artist ?? "",
+                    duration = song.length ?? "",
+                    songPath = song.songPath ?? "",
+                    index = i,
+                    thumbnail = thumb,
+                    reason = song.AutoplayReason ?? "",
+                    fileType = ext,
+                    bitrateKbps = lib?.BitrateKbps ?? 0
+                };
+            }).ToList();
+
             var json = JsonConvert.SerializeObject(new
             {
                 type = "event",
@@ -2501,9 +2600,11 @@ public class YoutubeFormInterop
                 {
                     queue = queueData,
                     playlistQueue = playlistQueueData,
+                    autoplayQueue = autoplayData,
+                    autoplayEnabled = mp.AutoplayEnabled,
                     history = historyData,
                     currentSongPath = _currentSongPath,
-                    isPlaying = mp.IsPlaybackActive,
+                    isPlaying = mp.IsPlaybackActive || mp.IsPreparingPlayback,
                     repeatEnabled = mp.RepeatEnabled
                 }
             });
@@ -2592,6 +2693,7 @@ public class YoutubeFormInterop
         {
             var libByPath = BuildLibraryLookupByPath();
             var items = new List<object>();
+            var slow = new List<(string Path, LibrarySong? Lib)>();
             bool anyMissing = false;
 
             void Add(Song song)
@@ -2605,10 +2707,11 @@ public class YoutubeFormInterop
                 LibrarySong? lib = null;
                 libByPath.TryGetValue(path, out lib);
 
-                var thumb = GetThumbnailForSongPath(path, lib);
+                var thumb = GetFastThumbnailForSongPath(path, lib);
                 if (thumb == null)
                 {
                     anyMissing = true;
+                    if (slow.Count < 8) slow.Add((path, lib));
                     return;
                 }
 
@@ -2618,6 +2721,7 @@ public class YoutubeFormInterop
 
             foreach (var song in mp.Queue) Add(song);
             foreach (var song in mp.PlaylistQueue) Add(song);
+            foreach (var song in mp.AutoplayQueue) Add(song);
 
             if (items.Count > 0)
             {
@@ -2628,6 +2732,40 @@ public class YoutubeFormInterop
                     data = new { items }
                 });
                 mpSend(json);
+            }
+
+            // Embedded artwork needs a TagLib read. Do a small batch off the UI
+            // thread instead of freezing the queue render for every local file.
+            if (slow.Count > 0)
+            {
+                _ = System.Threading.Tasks.Task.Run(() =>
+                {
+                    var resolved = new List<object>();
+                    foreach (var (path, lib) in slow)
+                    {
+                        try
+                        {
+                            var thumb = GetThumbnailForSongPath(path, lib);
+                            if (thumb == null) continue;
+                            lock (_queueThumbnailSync)
+                            {
+                                if (!_queueThumbnailsSent.ContainsKey(path))
+                                    _queueThumbnailsSent[path] = thumb;
+                            }
+                            resolved.Add(new { songPath = path, thumbnail = thumb });
+                        }
+                        catch { }
+                    }
+
+                    if (resolved.Count == 0) return;
+                    var json = JsonConvert.SerializeObject(new
+                    {
+                        type = "event",
+                        eventName = "queueThumbnails",
+                        data = new { items = resolved }
+                    });
+                    RunOnUi(() => mpSend(json));
+                });
             }
 
             if (anyMissing && Thumbnails.PendingCount > 0)
@@ -2666,7 +2804,7 @@ public class YoutubeFormInterop
                     var song = queue[i];
                     string? thumb = null;
                     if (!string.IsNullOrEmpty(song.songPath))
-                        thumb = GetThumbnailForSongPath(song.songPath);
+                        thumb = GetFastThumbnailForSongPath(song.songPath, null);
 
                     upcoming.Add(new
                     {
@@ -2757,6 +2895,36 @@ public class YoutubeFormInterop
         return null;
     }
 
+    /// <summary>
+    /// Cheap artwork lookup for bulk payloads: only already-saved/cached artwork,
+    /// never a TagLib file open. The queue/home pages fill gaps later through
+    /// <c>getThumbnails</c>, so a 500-song queue no longer blocks on 500 tag reads.
+    /// </summary>
+    private string? GetFastThumbnailForSongPath(string? songPath, LibrarySong? libSong)
+    {
+        try
+        {
+            if (libSong != null && !string.IsNullOrEmpty(libSong.ThumbnailPath) &&
+                File.Exists(libSong.ThumbnailPath))
+            {
+                return Thumbnails.GetDataUrl(libSong.ThumbnailPath);
+            }
+
+            if (string.IsNullOrEmpty(songPath)) return null;
+            var videoId = System.IO.Path.GetFileNameWithoutExtension(songPath);
+            if (string.IsNullOrEmpty(videoId)) return null;
+
+            var cacheDir = AppPaths.ThumbnailCachePath;
+            foreach (var extension in new[] { ".jpg", ".png" })
+            {
+                var cachePath = System.IO.Path.Combine(cacheDir, videoId + extension);
+                if (File.Exists(cachePath)) return Thumbnails.GetDataUrl(cachePath);
+            }
+        }
+        catch { }
+        return null;
+    }
+
     private void ShowSoundboard()
     {
         _ = EnsureSoundboard();
@@ -2817,7 +2985,7 @@ public class YoutubeFormInterop
         _ytForm.NewUiRef?.ShowVisualizationWindow();
     }
 
-    /// <summary>Starts the 30 fps audio feed once the visualization window is ready.</summary>
+    /// <summary>Starts the ~40 fps audio feed once the visualization window is ready.</summary>
     public void StartVisualizationStreaming() => EnsureVisualization();
 
     private VisualizationStreamer? EnsureVisualization()
@@ -3452,6 +3620,7 @@ public class YoutubeFormInterop
             presentationZoom = Math.Clamp(cfg.PresentationZoom, 0.5, 2.0),
             libraryRemoveMissingOnScan = cfg.LibraryRemoveMissingOnScan,
             libraryRecommendationsEnabled = cfg.LibraryRecommendationsEnabled,
+            autoplayEnabled = cfg.AutoplayEnabled,
             lyricsFontScale = (double)cfg.LyricsFontScale,
             lyricsHidden = cfg.LyricsHidden,
             metadataProviderMusicBrainz = cfg.MetadataProviderMusicBrainz,
@@ -3820,7 +3989,16 @@ public class YoutubeFormInterop
                 if (settings.TryGetValue("libraryAutoScanOnStartup", out var las)) cfg.LibraryAutoScanOnStartup = las.ToObject<bool>();
                 if (settings.TryGetValue("libraryAutoAddDownloads", out var lad)) cfg.LibraryAutoAddDownloads = lad.ToObject<bool>();
                 if (settings.TryGetValue("libraryRemoveMissingOnScan", out var lrm)) cfg.LibraryRemoveMissingOnScan = lrm.ToObject<bool>();
-                if (settings.TryGetValue("libraryRecommendationsEnabled", out var lre)) cfg.LibraryRecommendationsEnabled = lre.ToObject<bool>();
+                if (settings.TryGetValue("libraryRecommendationsEnabled", out var lre))
+                {
+                    cfg.LibraryRecommendationsEnabled = lre.ToObject<bool>();
+                    _ytForm.Music?.SetAutoplayEnabled(cfg.AutoplayEnabled && cfg.LibraryRecommendationsEnabled);
+                }
+                if (settings.TryGetValue("autoplayEnabled", out var autoplay))
+                {
+                    cfg.AutoplayEnabled = autoplay.ToObject<bool>();
+                    try { _ytForm.Music?.SetAutoplayEnabled(cfg.AutoplayEnabled && cfg.LibraryRecommendationsEnabled); } catch { }
+                }
                 if (settings.TryGetValue("metadataProviderMusicBrainz", out var mpMb)) cfg.MetadataProviderMusicBrainz = mpMb.ToObject<bool>();
                 if (settings.TryGetValue("metadataProviderITunes", out var mpIt)) cfg.MetadataProviderITunes = mpIt.ToObject<bool>();
                 if (settings.TryGetValue("metadataProviderDeezer", out var mpDz)) cfg.MetadataProviderDeezer = mpDz.ToObject<bool>();
@@ -5378,6 +5556,21 @@ public class YoutubeFormInterop
         var songId = msg["songId"]?.ToString();
         var refresh = msg["refresh"]?.ToObject<bool>() ?? false;
 
+        // Local-first: opening a detail page must be instant. Provider metadata is
+        // fetched in the background and pushed when it arrives.
+        if (!refresh)
+        {
+            var local = !string.IsNullOrWhiteSpace(songId)
+                ? _albums.GetAlbumForSongLocal(songId!)
+                : _albums.GetAlbumLocal(albumId ?? string.Empty);
+            if (local != null)
+            {
+                if (local.CachedUtc == null)
+                    ScheduleAlbumMetadataRefresh(local.Id, songId);
+                return AlbumPayload(local);
+            }
+        }
+
         AlbumInfo? album = !string.IsNullOrWhiteSpace(songId)
             ? await _albums.GetAlbumForSongAsync(songId!, refresh).ConfigureAwait(false)
             : await _albums.GetAlbumAsync(albumId ?? string.Empty, refresh).ConfigureAwait(false);
@@ -5386,11 +5579,74 @@ public class YoutubeFormInterop
         return AlbumPayload(album);
     }
 
+    private readonly object _metadataRefreshLock = new();
+    private readonly HashSet<string> _albumRefreshing = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _artistRefreshing = new(StringComparer.OrdinalIgnoreCase);
+
+    private void ScheduleAlbumMetadataRefresh(string albumId, string? songId)
+    {
+        lock (_metadataRefreshLock)
+            if (!_albumRefreshing.Add(albumId)) return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var updated = !string.IsNullOrWhiteSpace(songId)
+                    ? await _albums.GetAlbumForSongAsync(songId!, refresh: false).ConfigureAwait(false)
+                    : await _albums.GetAlbumAsync(albumId, refresh: false).ConfigureAwait(false);
+                if (updated != null)
+                    MusicPlayerSendEvent("albumMetadataUpdate", AlbumPayload(updated));
+            }
+            catch { }
+            finally
+            {
+                lock (_metadataRefreshLock) _albumRefreshing.Remove(albumId);
+            }
+        });
+    }
+
+    private void ScheduleArtistMetadataRefresh(string artistId, string? songId)
+    {
+        lock (_metadataRefreshLock)
+            if (!_artistRefreshing.Add(artistId)) return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var updated = !string.IsNullOrWhiteSpace(songId)
+                    ? await _artists.GetArtistForSongAsync(songId!, refresh: false).ConfigureAwait(false)
+                    : await _artists.GetArtistAsync(artistId, refresh: false).ConfigureAwait(false);
+                if (updated != null)
+                    MusicPlayerSendEvent("artistMetadataUpdate", ArtistPayload(updated));
+            }
+            catch { }
+            finally
+            {
+                lock (_metadataRefreshLock) _artistRefreshing.Remove(artistId);
+            }
+        });
+    }
+
     private async Task<object> GetArtistAsync(JObject msg)
     {
         var artistId = msg["artistId"]?.ToString();
         var songId = msg["songId"]?.ToString();
         var refresh = msg["refresh"]?.ToObject<bool>() ?? false;
+
+        if (!refresh)
+        {
+            var local = !string.IsNullOrWhiteSpace(songId)
+                ? _artists.GetArtistForSongLocal(songId!)
+                : _artists.GetArtistLocal(artistId ?? string.Empty);
+            if (local != null)
+            {
+                if (local.CachedUtc == null)
+                    ScheduleArtistMetadataRefresh(local.Id, songId);
+                return ArtistPayload(local);
+            }
+        }
 
         ArtistInfo? artist = !string.IsNullOrWhiteSpace(songId)
             ? await _artists.GetArtistForSongAsync(songId!, refresh).ConfigureAwait(false)
@@ -6162,7 +6418,7 @@ public class YoutubeFormInterop
                 artist = entry.TryGetValue("artist", out var artistObj) ? artistObj?.ToString() : "",
                 durationDisplay = entry.TryGetValue("durationDisplay", out var durObj) ? durObj?.ToString() : "",
                 playedUtc = entry.TryGetValue("playedUtc", out var playedObj) ? playedObj : null,
-                thumbnail = GetThumbnailForSongPath(filePath)
+                thumbnail = GetFastThumbnailForSongPath(filePath, null)
             });
 
             if (recentlyPlayed.Count >= count) break;
@@ -6255,12 +6511,20 @@ public class YoutubeFormInterop
         Thumbnails.BeginRequest();
         var data = _libraryService.Data;
         var result = new Dictionary<string, string>();
+        int slowBudget = 6;
         foreach (var id in wanted)
         {
             var song = data.FindSong(id);
-            if (song == null || string.IsNullOrEmpty(song.ThumbnailPath) || !File.Exists(song.ThumbnailPath)) continue;
+            if (song == null || string.IsNullOrEmpty(song.FilePath)) continue;
 
-            var url = Thumbnails.GetDataUrl(song.ThumbnailPath);
+            // Fast path first; embedded artwork is resolved for a small number of
+            // visible cards per call so a large playlist cannot block the bridge.
+            var url = GetFastThumbnailForSongPath(song.FilePath, song);
+            if (url == null && slowBudget > 0)
+            {
+                slowBudget--;
+                url = GetThumbnailForSongPath(song.FilePath, song);
+            }
             if (url != null) result[id] = url;
         }
 
@@ -6311,7 +6575,7 @@ public class YoutubeFormInterop
         foreach (var entry in history)
         {
             var filePath = entry.TryGetValue("filePath", out var fpObj) ? fpObj?.ToString() : null;
-            var thumb = GetThumbnailForSongPath(filePath);
+            var thumb = GetFastThumbnailForSongPath(filePath, null);
             if (thumb != null)
                 entry["thumbnail"] = thumb;
         }
@@ -6355,10 +6619,90 @@ public class YoutubeFormInterop
         return new Song(title, artist, null, duration, libSong.FilePath);
     }
 
+    /// <summary>
+    /// Supplies a batch of recommendations to the engine's autoplay queue. Runs
+    /// off the UI thread; the library is snapshotted so a scan cannot mutate the
+    /// candidates while they are being scored.
+    /// </summary>
+    private IReadOnlyList<Song> BuildAutoplaySuggestions(IReadOnlyCollection<string> excludedPaths)
+    {
+        try
+        {
+            var data = _libraryService.Data;
+            LibraryData snapshot;
+            string signature;
+            lock (data)
+            {
+                snapshot = new LibraryData
+                {
+                    Songs = data.Songs.ToList(),
+                    PlayHistory = data.PlayHistory.ToList()
+                };
+                long playTicks = data.PlayHistory.Count == 0
+                    ? 0
+                    : data.PlayHistory.Max(h => h.PlayedUtc.Ticks);
+                signature = $"{data.Songs.Count}:{data.PlayHistory.Count}:{playTicks}:{data.LastScanUtc.Ticks}";
+            }
+
+            List<RecommendationEngine.ScoredSong> scored;
+            lock (_autoplayCacheLock)
+            {
+                if (_autoplayCache.Count > 0 &&
+                    _autoplayCacheSignature == signature &&
+                    (DateTime.UtcNow - _autoplayCacheAt).TotalSeconds < 20)
+                {
+                    scored = _autoplayCache;
+                }
+                else
+                {
+                    scored = RecommendationEngine.Recommend(
+                        snapshot,
+                        count: 32,
+                        excludeIds: excludedPaths,
+                        seedSongPath: _ytForm.Music?.CurrentSong?.songPath);
+                    _autoplayCache = scored;
+                    _autoplayCacheAt = DateTime.UtcNow;
+                    _autoplayCacheSignature = signature;
+                }
+            }
+
+            var excluded = new HashSet<string>(excludedPaths, StringComparer.OrdinalIgnoreCase);
+            return scored
+                .Where(r => !excluded.Contains(r.Song.Id) && !excluded.Contains(r.Song.FilePath))
+                .Take(12)
+                .Select(r =>
+                {
+                    var song = CreateSongFromLibrary(r.Song);
+                    song.AutoplayReason = r.Reason;
+                    return song;
+                })
+                .ToList();
+        }
+        catch
+        {
+            return Array.Empty<Song>();
+        }
+    }
+
     private object PlayLibrarySong(JObject msg)
     {
         var songId = msg["songId"]?.ToString();
         if (string.IsNullOrEmpty(songId)) return new { error = "No songId" };
+
+        // A double-wired row (or an impatient double tap) used to start two
+        // decoders for the same track, which is fatal on mobile. Collapse
+        // identical requests that arrive within a short window.
+        lock (_playRequestGate)
+        {
+            var now = Environment.TickCount64;
+            if (string.Equals(_lastPlayRequestSongId, songId, StringComparison.Ordinal) &&
+                now - _lastPlayRequestTicks < 350)
+            {
+                return new { success = true, duplicate = true };
+            }
+            _lastPlayRequestSongId = songId;
+            _lastPlayRequestTicks = now;
+        }
 
         LibrarySong? libSong;
         lock (_libraryService.Data)
@@ -6374,7 +6718,7 @@ public class YoutubeFormInterop
             {
                 var mp = _ytForm.Music;
                 if (mp == null) { System.Diagnostics.Debug.WriteLine("PlayLibrarySong: MusicPlayer is null"); return; }
-                mp.ClearQueue();
+                mp.ClearQueue(keepCurrent: false);
                 var song = CreateSongFromLibrary(libSong);
                 mp.Queue.Add(song);
                 mp.ComputeQueueTimings();
@@ -6652,6 +6996,7 @@ public class YoutubeFormInterop
     private object BuildDynamicPlaylist(string id)
     {
         var definition = DynamicPlaylists.First(p => p.Id == id);
+        Thumbnails.BeginRequest(0);
         var songs = new List<object>();
         foreach (var song in SelectDynamicSongs(id, shuffle: false))
         {
@@ -6663,7 +7008,7 @@ public class YoutubeFormInterop
                 artist = song.Artist,
                 duration = song.Duration.TotalSeconds,
                 durationDisplay = song.DurationDisplay,
-                thumbnail = GetThumbnailForSongPath(song.FilePath),
+                thumbnail = GetFastThumbnailForSongPath(song.FilePath, song),
                 filePath = song.FilePath,
                 isMissing = song.IsMissing
             });
@@ -6810,7 +7155,7 @@ public class YoutubeFormInterop
 
                 using (mp.BeginBulkUpdate())
                 {
-                    mp.ClearQueue();
+                    mp.ClearQueue(keepCurrent: false);
                     mp.LoadPlaylist(songs, false);
 
                     // Drop the songs before the chosen one; the rest stays in the
@@ -6844,12 +7189,13 @@ public class YoutubeFormInterop
         var pl = _libraryService.GetPlaylist(playlistId);
         if (pl == null) return new { error = "Playlist not found" };
 
+        Thumbnails.BeginRequest(0);
         var songs = new List<object>();
         foreach (var entry in pl.Entries.OrderBy(e => e.SortOrder))
         {
             var song = _libraryService.Data.FindSong(entry.SongId);
             if (song == null) continue;
-            var thumb = GetThumbnailForSongPath(song.FilePath);
+            var thumb = GetFastThumbnailForSongPath(song.FilePath, song);
             songs.Add(new
             {
                 entryId = entry.Id,
@@ -6992,7 +7338,7 @@ public class YoutubeFormInterop
             // before that update is serialized.
             using (mp.BeginBulkUpdate())
             {
-                mp.ClearQueue();
+                mp.ClearQueue(keepCurrent: false);
                 mp.LoadPlaylist(songs, false);
                 // "Play playlist" means start now, not just append to the playlist
                 // buffer. Move the first track into the queue and begin playback.
@@ -7018,7 +7364,7 @@ public class YoutubeFormInterop
             if (mp == null) return;
             using (mp.BeginBulkUpdate())
             {
-                mp.ClearQueue();
+                mp.ClearQueue(keepCurrent: false);
                 mp.LoadPlaylist(songs, false);
                 mp.AdvanceFromPlaylistQueue();
             }
@@ -7039,7 +7385,7 @@ public class YoutubeFormInterop
             if (mp == null) return;
             using (mp.BeginBulkUpdate())
             {
-                mp.ClearQueue();
+                mp.ClearQueue(keepCurrent: false);
                 mp.LoadPlaylist(songs, true);
                 mp.AdvanceFromPlaylistQueue();
             }
@@ -7063,7 +7409,7 @@ public class YoutubeFormInterop
             if (mp == null) return;
             using (mp.BeginBulkUpdate())
             {
-                mp.ClearQueue();
+                mp.ClearQueue(keepCurrent: false);
                 mp.LoadPlaylist(songs, false);
                 mp.AdvanceFromPlaylistQueue();
             }
@@ -7084,7 +7430,7 @@ public class YoutubeFormInterop
             if (mp == null) return;
             using (mp.BeginBulkUpdate())
             {
-                mp.ClearQueue();
+                mp.ClearQueue(keepCurrent: false);
                 mp.LoadPlaylist(songs, true);
                 mp.AdvanceFromPlaylistQueue();
             }
@@ -7179,7 +7525,7 @@ public class YoutubeFormInterop
             var mp = _ytForm.Music;
             using (mp.BeginBulkUpdate())
             {
-                mp.ClearQueue();
+                mp.ClearQueue(keepCurrent: false);
                 mp.LoadPlaylist(songs, true);
                 mp.AdvanceFromPlaylistQueue();
             }

@@ -127,6 +127,16 @@ public sealed class ArtistCatalogService
     }
 
     /// <summary>
+    /// Reads one artist from the local library cache without waiting for a provider.
+    /// </summary>
+    public ArtistInfo? GetArtistLocal(string artistId)
+    {
+        var group = GroupLocalArtists().FirstOrDefault(g => g.Id == artistId);
+        if (group == null) return null;
+        return BuildInfo(group, CachedEntry(artistId), includeDetails: true);
+    }
+
+    /// <summary>
     /// Reads one artist, fetching and caching provider metadata/artwork the first
     /// time it is requested. <paramref name="refresh"/> forces a fresh lookup.
     /// </summary>
@@ -159,6 +169,18 @@ public sealed class ArtistCatalogService
         var artist = EffectiveArtist(song);
         if (string.IsNullOrWhiteSpace(artist)) return null;
         return await GetArtistAsync(ArtistId(artist), refresh).ConfigureAwait(false);
+    }
+
+    /// <summary>Like <see cref="GetArtistForSongAsync"/> but never waits for a provider.</summary>
+    public ArtistInfo? GetArtistForSongLocal(string songId)
+    {
+        LibrarySong? song;
+        lock (_library.Data) song = _library.Data.FindSong(songId);
+        if (song == null) return null;
+
+        var artist = EffectiveArtist(song);
+        if (string.IsNullOrWhiteSpace(artist)) return null;
+        return GetArtistLocal(ArtistId(artist));
     }
 
     /// <summary>

@@ -28,6 +28,8 @@ public sealed class SongAnalysisService
     private readonly Func<string, IAudioSource> _open;
     private readonly string? _cachePath;
     private bool _loaded;
+    private int _bulkSaveDepth;
+    private bool _savePending;
 
     public SongAnalysisService(Func<string, IAudioSource>? open = null, string? cachePath = null)
     {
@@ -107,6 +109,49 @@ public sealed class SongAnalysisService
             _cache.Clear();
             SaveLocked();
             return count;
+        }
+    }
+
+    /// <summary>
+    /// Batches cache writes for a library pass. Each analysis updated the whole
+    /// JSON document on disk; a 500-song pass rewrote it 500 times. The scope
+    /// defers the write until the pass ends (with optional periodic flushes).
+    /// </summary>
+    public IDisposable BeginBulkSave()
+    {
+        lock (_sync) _bulkSaveDepth++;
+        return new BulkSaveScope(this);
+    }
+
+    private sealed class BulkSaveScope : IDisposable
+    {
+        private SongAnalysisService? _owner;
+        public BulkSaveScope(SongAnalysisService owner) => _owner = owner;
+        public void Dispose()
+        {
+            var owner = _owner;
+            if (owner == null) return;
+            _owner = null;
+            lock (owner._sync)
+            {
+                if (owner._bulkSaveDepth > 0) owner._bulkSaveDepth--;
+                if (owner._bulkSaveDepth == 0 && owner._savePending)
+                {
+                    owner._savePending = false;
+                    owner.WriteCacheLocked();
+                }
+            }
+        }
+    }
+
+    /// <summary>Writes a deferred cache update early (keeps long passes crash-safe).</summary>
+    public void FlushPendingSave()
+    {
+        lock (_sync)
+        {
+            if (!_savePending) return;
+            _savePending = false;
+            WriteCacheLocked();
         }
     }
 
@@ -286,6 +331,17 @@ public sealed class SongAnalysisService
     }
 
     private void SaveLocked()
+    {
+        if (_bulkSaveDepth > 0)
+        {
+            _savePending = true;
+            return;
+        }
+        _savePending = false;
+        WriteCacheLocked();
+    }
+
+    private void WriteCacheLocked()
     {
         try
         {

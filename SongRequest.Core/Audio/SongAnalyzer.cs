@@ -85,6 +85,28 @@ public sealed class SongAnalyzer
         for (int i = 0; i < FftSize; i++)
             hann[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (FftSize - 1));
 
+        // Per-bin constants are the same for every frame; recomputing the MIDI
+        // pitch class and Hz conversion inside the FFT loop was a large share of
+        // the analysis time for long songs.
+        int binCount = FftSize / 2;
+        var binHz = new double[binCount];
+        var binPitchClass = new int[binCount];
+        for (int k = 1; k < binCount; k++)
+        {
+            double hz = k * sampleRate / (double)FftSize;
+            binHz[k] = hz;
+            if (hz >= 30 && hz <= 8000)
+            {
+                double midi = 69 + 12 * Math.Log(hz / 440.0, 2);
+                binPitchClass[k] = ((int)Math.Round(midi) % 12 + 12) % 12;
+            }
+            else
+            {
+                binPitchClass[k] = -1;
+            }
+        }
+        var chroma = new double[12];
+
         int read;
         long frameIndex = 0;
         while ((read = source.Read(block, 0, block.Length)) > 0)
@@ -110,7 +132,7 @@ public sealed class SongAnalyzer
                 window[windowFill++] = mono;
                 if (windowFill == FftSize)
                 {
-                    var frame = ComputeFrame(window, hann, re, im, previousMagnitudes, sampleRate, frameIndex);
+                    var frame = ComputeFrame(window, hann, re, im, previousMagnitudes, binHz, binPitchClass, chroma, frameIndex);
                     frames.Add(frame);
                     Array.Copy(window, HopSize, window, 0, FftSize - HopSize);
                     windowFill = FftSize - HopSize;
@@ -144,10 +166,13 @@ public sealed class SongAnalyzer
         result.PeakDb = Round(peakDb, 2);
         result.AverageRmsDb = Round(averageRmsDb, 2);
         result.IntegratedLoudnessLufs = Round(LoudnessFromRms(rms), 2);
-        result.DynamicRangeDb = Round(Percentile(frames.Select(f => f.RmsDb).ToList(), 0.95) -
-                                       Percentile(frames.Select(f => f.RmsDb).ToList(), 0.10), 2);
-        result.LoudnessRangeLu = Round(Percentile(frames.Select(f => f.RmsDb).ToList(), 0.95) -
-                                       Percentile(frames.Select(f => f.RmsDb).ToList(), 0.10), 2);
+
+        var frameDb = new double[frames.Count];
+        for (int i = 0; i < frames.Count; i++) frameDb[i] = frames[i].RmsDb;
+        double p95 = Percentile(frameDb, 0.95);
+        double p10 = Percentile(frameDb, 0.10);
+        result.DynamicRangeDb = Round(p95 - p10, 2);
+        result.LoudnessRangeLu = Round(p95 - p10, 2);
 
         Report(path, 0.93, "Detecting tempo and drops");
         var (bpm, confidence, beatOffset, beats) = DetectTempo(frames, HopSize / (double)sampleRate);
@@ -179,7 +204,9 @@ public sealed class SongAnalyzer
         double[] re,
         double[] im,
         double[] previousMagnitudes,
-        int sampleRate,
+        double[] binHz,
+        int[] binPitchClass,
+        double[] chroma,
         long frameIndex)
     {
         double sumSquares = 0;
@@ -197,16 +224,18 @@ public sealed class SongAnalyzer
         AnalysisFft.Forward(re, im);
 
         int bins = FftSize / 2;
-        var chroma = new double[12];
+        Array.Clear(chroma, 0, chroma.Length);
         double low = 0, mid = 0, high = 0, flux = 0;
         double sub = 0, bass = 0, lowMid = 0, presence = 0, brilliance = 0, air = 0;
         double centroidWeighted = 0, centroidPower = 0;
         for (int k = 1; k < bins; k++)
         {
-            double mag = Math.Sqrt(re[k] * re[k] + im[k] * im[k]) / FftSize;
+            double real = re[k];
+            double imaginary = im[k];
+            double mag = Math.Sqrt(real * real + imaginary * imaginary) / FftSize;
             double logMag = Math.Log(1.0 + mag * 120.0);
             double power = mag * mag;
-            double hz = k * sampleRate / (double)FftSize;
+            double hz = binHz[k];
 
             if (hz < 250) low += power;
             else if (hz < 4000) mid += power;
@@ -220,12 +249,8 @@ public sealed class SongAnalyzer
             else if (hz >= 5000 && hz < 12000) brilliance += power;
             else if (hz >= 12000) air += power;
 
-            if (hz >= 30 && hz <= 8000)
-            {
-                double midi = 69 + 12 * Math.Log(hz / 440.0, 2);
-                int pitchClass = ((int)Math.Round(midi) % 12 + 12) % 12;
-                chroma[pitchClass] += power;
-            }
+            int pitchClass = binPitchClass[k];
+            if (pitchClass >= 0) chroma[pitchClass] += power;
 
             centroidWeighted += hz * power;
             centroidPower += power;
@@ -239,7 +264,8 @@ public sealed class SongAnalyzer
         if (totalBand <= 1e-12) totalBand = 1;
         double totalC = sub + bass + lowMid + presence + brilliance + air;
         if (totalC <= 1e-12) totalC = 1;
-        double totalChroma = chroma.Sum();
+        double totalChroma = 0;
+        for (int i = 0; i < chroma.Length; i++) totalChroma += chroma[i];
         if (totalChroma > 1e-12)
         {
             for (int i = 0; i < chroma.Length; i++) chroma[i] /= totalChroma;
@@ -262,7 +288,7 @@ public sealed class SongAnalyzer
             Presence = presence / totalC,
             Brilliance = brilliance / totalC,
             Air = air / totalC,
-            Chroma = chroma,
+            Chroma = (double[])chroma.Clone(),
             Centroid = centroidPower > 0 ? centroidWeighted / centroidPower : 0
         };
     }
@@ -1391,16 +1417,29 @@ public sealed class SongAnalyzer
         var result = new List<SongAnalysisFrame>(Math.Min(frames.Count, MaxTimelinePoints));
         for (int i = 0; i < frames.Count; i += stride)
         {
-            var slice = frames.Skip(i).Take(stride).ToList();
+            int end = Math.Min(frames.Count, i + stride);
+            double rmsDb = 0, peakDb = double.MinValue, low = 0, mid = 0, high = 0, novelty = 0;
+            for (int f = i; f < end; f++)
+            {
+                var frame = frames[f];
+                rmsDb += frame.RmsDb;
+                if (frame.PeakDb > peakDb) peakDb = frame.PeakDb;
+                low += frame.Low;
+                mid += frame.Mid;
+                high += frame.High;
+                novelty += frame.Flux;
+            }
+
+            int count = Math.Max(1, end - i);
             result.Add(new SongAnalysisFrame
             {
                 Time = Math.Round(i * hopSeconds, 2),
-                RmsDb = Round(slice.Average(f => f.RmsDb), 2),
-                PeakDb = Round(slice.Max(f => f.PeakDb), 2),
-                LowEnergy = Round(slice.Average(f => f.Low), 4),
-                MidEnergy = Round(slice.Average(f => f.Mid), 4),
-                HighEnergy = Round(slice.Average(f => f.High), 4),
-                Novelty = Round(slice.Average(f => f.Flux), 4)
+                RmsDb = Round(rmsDb / count, 2),
+                PeakDb = Round(peakDb == double.MinValue ? -96 : peakDb, 2),
+                LowEnergy = Round(low / count, 4),
+                MidEnergy = Round(mid / count, 4),
+                HighEnergy = Round(high / count, 4),
+                Novelty = Round(novelty / count, 4)
             });
         }
         return result;
@@ -1418,10 +1457,17 @@ public sealed class SongAnalyzer
     private static double Percentile(List<double> values, double percentile)
     {
         if (values.Count == 0) return 0;
-        var sorted = values.OrderBy(v => v).ToList();
-        double position = Math.Clamp(percentile, 0, 1) * (sorted.Count - 1);
+        return Percentile(values.ToArray(), percentile);
+    }
+
+    private static double Percentile(double[] values, double percentile)
+    {
+        if (values.Length == 0) return 0;
+        var sorted = (double[])values.Clone();
+        Array.Sort(sorted);
+        double position = Math.Clamp(percentile, 0, 1) * (sorted.Length - 1);
         int lower = (int)Math.Floor(position);
-        int upper = Math.Min(sorted.Count - 1, lower + 1);
+        int upper = Math.Min(sorted.Length - 1, lower + 1);
         double fraction = position - lower;
         return sorted[lower] + (sorted[upper] - sorted[lower]) * fraction;
     }

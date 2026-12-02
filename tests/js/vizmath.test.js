@@ -172,3 +172,46 @@ test('fft finds the frequency of a pure tone', () => {
   for (let k = 1; k < mag.length; k++) if (mag[k] > mag[peak]) peak = k;
   assert.strictEqual(peak, bin);
 });
+
+test('third-octave edges are strictly increasing and cover the audio range', () => {
+  const edges = viz.octaveEdges(44100, 2048, 25, 16000, 3);
+  assert.ok(edges.length >= 28 && edges.length <= 32, `expected ~30 edges, got ${edges.length}`);
+  for (let i = 1; i < edges.length; i++) {
+    assert.ok(edges[i] > edges[i - 1], `edge ${i} must increase`);
+  }
+});
+
+test('band levels read a 1 kHz tone on the matching RTA band', () => {
+  const n = 2048;
+  const bin = Math.round(1000 * n / 44100);
+  const re = new Float32Array(n);
+  const im = new Float32Array(n);
+  // Hann-windowed full-scale sine
+  for (let i = 0; i < n; i++) {
+    const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1));
+    re[i] = Math.sin(2 * Math.PI * bin * i / n) * w;
+  }
+  viz.fft(re, im);
+  const mag = viz.magnitudes(re, im, n / 2);
+  const edges = viz.octaveEdges(44100, n, 25, 16000, 3);
+  const levels = viz.bandLevels(mag, edges);
+
+  let best = 0;
+  for (let i = 1; i < levels.length; i++) if (levels[i] > levels[best]) best = i;
+  const hz = (edges[best] + edges[best + 1]) / 2 * (44100 / n);
+
+  assert.ok(hz > 850 && hz < 1200, `peak band at ${hz} Hz`);
+  const db = viz.dbFromLevel(levels[best]);
+  assert.ok(db > -14 && db < 3, `1 kHz full-scale should be near 0 dBFS, got ${db}`);
+});
+
+test('dB mapping and meter smoothing behave like a real analyser', () => {
+  assert.strictEqual(viz.dbToNormalized(-72, -72, 0), 0);
+  assert.strictEqual(viz.dbToNormalized(0, -72, 0), 1);
+  assert.ok(Math.abs(viz.dbToNormalized(-36, -72, 0) - 0.5) < 0.001);
+
+  const attack = viz.smoothLevel(0, 1, 0.6, 0.1);
+  const release = viz.smoothLevel(1, 0, 0.6, 0.1);
+  assert.ok(attack > 0.5, 'fast attack');
+  assert.ok(release > 0.85, 'slow release');
+});

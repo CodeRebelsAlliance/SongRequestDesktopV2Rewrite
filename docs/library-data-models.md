@@ -354,7 +354,9 @@ weigh more than skips, the engine's own suggestions weigh less), normalised so t
 listener's current favourite artist/genre is 1.0. `fresh_discovery` scales with how
 complete the metadata is (title/artist/album/genre/duration); a thumbnail is a bonus.
 `recently_enjoyed` is a cosine similarity over artist/genre/album/tag features against
-the last 15 played tracks.
+the last 20 played tracks, combined with tempo continuity (a nearby BPM keeps a set
+flowing). Album affinity is folded into the artist signal, and well-liked tracks that
+have not been heard in a long time are surfaced as rediscoveries.
 
 Implementation notes (they refine the rules above):
 
@@ -362,8 +364,13 @@ Implementation notes (they refine the rules above):
   unreadable file is never recommended.
 - The **3 most recently played songs are excluded** so the home row does not just repeat
   what is already on screen.
-- `PlayHistoryEntry.Trigger == "recommendation"` discounts the score (halved when the
-  suggestion was skipped) to avoid an echo chamber. `collaborative` is still 0.
+- Explicit feedback is applied: repeated skips lower a track's weight, completed listens
+  raise it. `PlayHistoryEntry.Trigger == "recommendation"` discounts the score (halved
+  when every suggestion was skipped) to avoid an echo chamber. `collaborative` is still 0.
+- Batches are diversified (at most two tracks per artist before the remaining slots are
+  filled), so one artist cannot fill the whole row.
+- `RecommendationEngine.Recommend` accepts exclusions (the current queue/playlist) and a
+  seed path; autoplay uses both to recommend a few tracks in advance.
 
 Each suggestion also carries a `Reason` (shown as the card badge, e.g. *"More from Dua
 Lipa"*, *"New in your library"*, *"Because you played …"*) and the dominant `Signal`.
@@ -380,6 +387,21 @@ Lipa"*, *"New in your library"*, *"Because you played …"*) and the dominant `S
 | New in your library | `LibraryData.Songs` (present files) | `DateAddedUtc` desc |
 
 The response also includes `stats` (songs/playlists/plays) for the home header.
+
+### Autoplay
+
+`Config.AutoplayEnabled` (off by default) continues with recommendations when the main
+queue and the playlist queue run out. The engine keeps the next five suggestions in a
+separate `AutoplayQueue`:
+
+- queue items and playlist items always play first; autoplay is only consumed when both
+  are empty;
+- suggestions are fetched in a batch (never one by one) and excluded from the current
+  queue, playlist and suggestion list;
+- the queue panel shows it as its own **Autoplay** section, with remove/reorder (and on
+  mobile, play-now/add-to-queue) actions;
+- the setting lives in the player settings panel; enabling it never changes an explicit
+  queue or playlist.
 
 ### Fast searching
 

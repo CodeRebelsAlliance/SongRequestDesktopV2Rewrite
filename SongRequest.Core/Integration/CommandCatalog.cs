@@ -83,6 +83,11 @@ public static class CommandCatalog
         Add("moveQueueItem", "Queue", "Move a play-queue item.", new[] { "fromIndex", "toIndex" });
         Add("removePlaylistQueueItem", "Queue", "Remove one playlist-queue item by index.", new[] { "index" });
         Add("movePlaylistQueueItem", "Queue", "Move a playlist-queue item.", new[] { "fromIndex", "toIndex" });
+        Add("removeAutoplayItem", "Queue", "Remove one autoplay recommendation by index.", new[] { "index" });
+        Add("moveAutoplayItem", "Queue", "Move an autoplay recommendation.", new[] { "fromIndex", "toIndex" });
+        Add("queueAutoplayItem", "Queue", "Add an autoplay recommendation to the play queue.", new[] { "index" });
+        Add("playAutoplayItem", "Queue", "Play an autoplay recommendation now.", new[] { "index" });
+        Add("setAutoplayEnabled", "Queue", "Enable or disable autoplay recommendations.", new[] { "enabled" });
         Add("clearPlaylistQueue", "Playlist", "Clear the playlist queue.", null);
         Add("queueSong", "Queue", "Queue a downloaded song by YouTube id.", new[] { "ytid" });
         Add("playNext", "Queue", "Insert a downloaded song after the current one.", new[] { "ytid" });

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.Maui.ApplicationModel;
 using Microsoft.Maui.Controls;
 using Microsoft.Maui.Controls.Shapes;
@@ -13,12 +15,13 @@ namespace SongRequest.Mobile;
 /// bar, and the host side of the JSON bridge the web UI already speaks.
 ///
 /// The tabs depend on the <b>operating mode</b> chosen at startup (see
-/// <see cref="ConfigureMode"/>): music mode gets Home/Library/Player/Queue, the
-/// request and soundboard modes keep the request-oriented pages.
+/// <see cref="ConfigureMode"/>): music mode gets Home/Library/Stage, the
+/// request and soundboard modes keep the request-oriented pages. The player is
+/// a hidden page opened from the mini player, not a bottom-navigation tab.
 /// </summary>
 public sealed class MainPage : ContentPage
 {
-    /// <summary>The touch-first music page used by every player tab on mobile.</summary>
+    /// <summary>The touch-first music page used by every music tab on mobile.</summary>
     public const string MobileMusicFile = "mobilemusic.html";
 
     /// <summary>The touch-first song-request/moderation page.</summary>
@@ -53,6 +56,15 @@ public sealed class MainPage : ContentPage
 
     private readonly Grid _content = new();
     private readonly Grid _tabBar = new();
+    private readonly Border _miniPlayer;
+    private readonly Image _miniArt;
+    private readonly Label _miniTitle;
+    private readonly Label _miniArtist;
+    private readonly ImageButton _miniPlay;
+    private readonly FontImageSource _miniPlayIcon;
+    private string? _miniThumbnailKey;
+    private bool _miniHasSong;
+    private bool _immersive;
     private readonly Dictionary<string, TabItem> _tabs = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HybridWebView> _views = new(StringComparer.Ordinal);
     private readonly LinkedList<string> _recent = new();
@@ -63,6 +75,7 @@ public sealed class MainPage : ContentPage
     private string _baseKey = "requests";
     private string _currentFile = MobileRequestsFile;
     private string? _metadataReturnKey;
+    private string? _playerReturnKey;
     private bool _suppressNextPlayerOpen;
     private bool _navigationVisible;
 
@@ -78,6 +91,12 @@ public sealed class MainPage : ContentPage
 
     /// <summary>Raised for every message a page sends to the host (page file, raw JSON).</summary>
     public event Action<string, string>? HostMessageReceived;
+
+    /// <summary>The native mini player (shown on tabs other than the music page).</summary>
+    public event Action? MiniPlayerTapped;
+
+    /// <summary>Play/pause button of the native mini player.</summary>
+    public event Action? MiniPlayTapped;
 
     public MainPage()
     {
@@ -96,10 +115,95 @@ public sealed class MainPage : ContentPage
             {
                 new RowDefinition(GridLength.Star),
                 new RowDefinition(GridLength.Auto),
+                new RowDefinition(GridLength.Auto),
             },
         };
+
+        _miniPlayIcon = new FontImageSource
+        {
+            FontFamily = "FaSolid",
+            Glyph = "\uf04b",
+            Size = 18,
+            Color = Colors.White,
+        };
+        _miniPlay = new ImageButton
+        {
+            Source = _miniPlayIcon,
+            BackgroundColor = Colors.Transparent,
+            WidthRequest = 42,
+            HeightRequest = 42,
+            Padding = 0,
+            Aspect = Aspect.AspectFit,
+        };
+        _miniPlay.Clicked += (_, _) => MiniPlayTapped?.Invoke();
+
+        _miniArt = new Image
+        {
+            Aspect = Aspect.AspectFill,
+            WidthRequest = 40,
+            HeightRequest = 40,
+            BackgroundColor = Color.FromArgb("#1A181D"),
+        };
+        var miniArtFrame = new Border
+        {
+            WidthRequest = 40,
+            HeightRequest = 40,
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 9 },
+            BackgroundColor = Color.FromArgb("#1A181D"),
+            Content = _miniArt,
+        };
+
+        _miniTitle = new Label
+        {
+            FontSize = 13.5,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = Color.FromArgb("#ECE7F0"),
+            LineBreakMode = LineBreakMode.TailTruncation,
+        };
+        _miniArtist = new Label
+        {
+            FontSize = 11.5,
+            TextColor = Color.FromArgb("#A9A4B3"),
+            LineBreakMode = LineBreakMode.TailTruncation,
+        };
+
+        var miniGrid = new Grid
+        {
+            ColumnSpacing = 10,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(GridLength.Auto),
+                new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto),
+            },
+        };
+        miniGrid.Add(miniArtFrame, 0, 0);
+        miniGrid.Add(new VerticalStackLayout
+        {
+            Spacing = 1,
+            VerticalOptions = LayoutOptions.Center,
+            Children = { _miniTitle, _miniArtist },
+        }, 1, 0);
+        miniGrid.Add(_miniPlay, 2, 0);
+
+        _miniPlayer = new Border
+        {
+            IsVisible = false,
+            Margin = new Thickness(8, 4, 8, 5),
+            Padding = new Thickness(8, 5, 5, 5),
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 14 },
+            BackgroundColor = Color.FromArgb("#2B2930"),
+            Content = miniGrid,
+        };
+        var miniTap = new TapGestureRecognizer();
+        miniTap.Tapped += (_, _) => MiniPlayerTapped?.Invoke();
+        _miniPlayer.GestureRecognizers.Add(miniTap);
+
         root.Add(_content, 0, 0);
-        root.Add(_tabBar, 0, 1);
+        root.Add(_miniPlayer, 0, 1);
+        root.Add(_tabBar, 0, 2);
         Content = root;
 
         _tabBar.ColumnSpacing = 0;
@@ -145,7 +249,7 @@ public sealed class MainPage : ContentPage
                 }
             }
         };
-        _carWaiting.SetValue(Grid.RowSpanProperty, 2);
+        _carWaiting.SetValue(Grid.RowSpanProperty, 3);
         root.Add(_carWaiting, 0, 0);
 
         // The tabs are rebuilt from the operating mode; this shows the default
@@ -168,7 +272,7 @@ public sealed class MainPage : ContentPage
 
     /// <summary>
     /// Rebuilds the navigation for an operating mode. Music mode gets the
-    /// touch-first pages (Home, Library, Player, Queue); the other modes keep the
+    /// touch-first pages (Home, Library, Stage); the other modes keep the
     /// request workflow.
     /// </summary>
     public void ConfigureMode(StartupMode mode)
@@ -194,6 +298,11 @@ public sealed class MainPage : ContentPage
         _destinationFile.Clear();
         foreach (var def in defs)
             _destinationFile[def.Key] = def.File;
+
+        // The player is no longer a bottom-navigation tab: it opens from the mini
+        // player and returns when the view is swiped down. It still needs a
+        // destination so the shell can show it without a native tab.
+        _destinationFile["player"] = MobileMusicFile;
 
         _tabs.Clear();
         _tabBar.Children.Clear();
@@ -396,6 +505,16 @@ public sealed class MainPage : ContentPage
 
             _baseKey = _activeKey;
         }
+        else if (key == "player")
+        {
+            // Hidden destination: remember the tab the mini player was tapped on.
+            if (_activeKey != "player")
+                _playerReturnKey = _activeKey == "queue" ? _baseKey : _activeKey;
+            _activeKey = key;
+            ShowFile(_destinationFile[key]);
+            UpdateTabBar();
+            return;
+        }
         else
         {
             _baseKey = key;
@@ -417,6 +536,32 @@ public sealed class MainPage : ContentPage
 
         if (_activeKey != "queue") return;
         Select(_baseKey);
+    }
+
+    /// <summary>
+    /// Returns from the full-screen player to the tab the mini player was opened
+    /// from (the web player calls this when swiped down).
+    /// </summary>
+    public void ClosePlayer()
+    {
+        if (!MainThread.IsMainThread)
+        {
+            MainThread.BeginInvokeOnMainThread(ClosePlayer);
+            return;
+        }
+
+        if (_activeKey != "player") return;
+
+        var key = _playerReturnKey;
+        if (string.IsNullOrEmpty(key) ||
+            !_tabs.ContainsKey(key))
+            key = _tabs.Keys.FirstOrDefault() ?? "home";
+
+        _playerReturnKey = null;
+        _activeKey = key;
+        _baseKey = key;
+        ShowFile(_destinationFile[key]);
+        UpdateTabBar();
     }
 
     /// <summary>Shows a page file, mapping it onto a tab (used for the stage views).</summary>
@@ -513,8 +658,69 @@ public sealed class MainPage : ContentPage
 
         _navigationVisible = visible;
         _tabBar.IsVisible = visible;
+        UpdateMiniPlayerVisibility();
         if (visible) ScheduleWarmTabViews();
         else _warmGeneration++;
+    }
+
+    /// <summary>
+    /// Updates the native mini player shown on tabs that have no web mini player
+    /// (requests, soundboard, stage). The music page keeps its in-page mini player.
+    /// </summary>
+    public void UpdateMiniPlayer(string? title, string? artist, bool playing, string? thumbnailDataUrl)
+    {
+        if (!MainThread.IsMainThread)
+        {
+            MainThread.BeginInvokeOnMainThread(() => UpdateMiniPlayer(title, artist, playing, thumbnailDataUrl));
+            return;
+        }
+
+        _miniHasSong = !string.IsNullOrWhiteSpace(title);
+        if (!_miniHasSong)
+        {
+            _miniPlayer.IsVisible = false;
+            _miniThumbnailKey = null;
+            _miniArt.Source = null;
+            return;
+        }
+
+        if (_miniTitle.Text != title) _miniTitle.Text = title;
+        var artistText = string.IsNullOrWhiteSpace(artist) ? "—" : artist;
+        if (_miniArtist.Text != artistText) _miniArtist.Text = artistText;
+        var glyph = playing ? "\uf04c" : "\uf04b";
+        if (_miniPlayIcon.Glyph != glyph)
+        {
+            _miniPlayIcon.Glyph = glyph;
+            SemanticProperties.SetDescription(_miniPlay, playing ? "Pause" : "Play");
+        }
+        if (!string.Equals(_miniThumbnailKey, thumbnailDataUrl, StringComparison.Ordinal))
+        {
+            _miniThumbnailKey = thumbnailDataUrl;
+            _miniArt.Source = string.IsNullOrEmpty(thumbnailDataUrl)
+                ? null
+                : ImageSource.FromStream(() => DecodeDataUrl(thumbnailDataUrl));
+        }
+
+        UpdateMiniPlayerVisibility();
+    }
+
+    private void UpdateMiniPlayerVisibility()
+    {
+        var visible = _navigationVisible && !_immersive && _miniHasSong &&
+                      !string.Equals(_currentFile, MobileMusicFile, StringComparison.Ordinal);
+        if (_miniPlayer.IsVisible != visible) _miniPlayer.IsVisible = visible;
+    }
+
+    private static Stream? DecodeDataUrl(string? dataUrl)
+    {
+        if (string.IsNullOrWhiteSpace(dataUrl)) return null;
+        try
+        {
+            int comma = dataUrl.IndexOf(',');
+            var payload = comma >= 0 ? dataUrl[(comma + 1)..] : dataUrl;
+            return new MemoryStream(Convert.FromBase64String(payload), writable: false);
+        }
+        catch { return null; }
     }
 
     /// <summary>Hides the native tab bar for fullscreen sub-windows (stage/visualization).</summary>
@@ -526,7 +732,9 @@ public sealed class MainPage : ContentPage
             return;
         }
 
+        _immersive = immersive;
         _tabBar.IsVisible = _navigationVisible && !immersive;
+        UpdateMiniPlayerVisibility();
     }
 
     /// <summary>
@@ -566,6 +774,7 @@ public sealed class MainPage : ContentPage
         var fromPill = _pillColor;
         var fromIcon = _iconColor;
         var fromLabel = _labelColor;
+        var highlightedKey = _activeKey == "player" ? (_playerReturnKey ?? _baseKey) : _activeKey;
 
         this.AbortAnimation("navcolors");
         new Animation(t =>
@@ -578,7 +787,7 @@ public sealed class MainPage : ContentPage
             _tabBar.BackgroundColor = _barColor;
             foreach (var (key, tab) in _tabs)
             {
-                var active = key == _activeKey;
+                var active = key == highlightedKey;
                 tab.Indicator.BackgroundColor = active ? _pillColor : Colors.Transparent;
                 tab.Icon.Color = active ? _iconColor : InactiveIcon;
                 tab.Label.TextColor = active ? _labelColor : InactiveLabel;
@@ -623,13 +832,13 @@ public sealed class MainPage : ContentPage
     {
         if (_carMode)
         {
-            // Car screens get the music-only layout with Playlists as the default
-            // destination, then the searchable library, the player, and the queue.
+            // Car screens get the music-only layout: Playlists, the searchable
+            // library and the queue. The player itself opens from the now-playing
+            // mini player.
             return new[]
             {
                 new TabDef("playlists", "Playlists", MobileMusicFile, "\uf03a"), // fa-list
                 new TabDef("library", "Library", MobileMusicFile, "\uf51f"),     // fa-compact-disc
-                new TabDef("player", "Player", MobileMusicFile, "\uf025"),       // fa-headphones
                 new TabDef("queue", "Queue", MobileMusicFile, "\uf0ca"),         // fa-list-ul
             };
         }
@@ -643,25 +852,21 @@ public sealed class MainPage : ContentPage
         {
             new TabDef("home", "Home", MobileMusicFile, "\uf015"),       // fa-house
             new TabDef("library", "Library", MobileMusicFile, "\uf51f"), // fa-compact-disc
-            new TabDef("player", "Player", MobileMusicFile, "\uf025"),   // fa-headphones
             new TabDef("stage", "Stage", MobileStageFile, "\uf26c"),     // fa-tv
         },
         StartupMode.MusicShare => new[]
         {
             new TabDef("share", "Share", MobileMusicFile, "\uf519"),     // fa-tower-broadcast
-            new TabDef("player", "Player", MobileMusicFile, "\uf025"),   // fa-headphones
             new TabDef("stage", "Stage", MobileStageFile, "\uf26c"),     // fa-tv
         },
         StartupMode.Soundboard => new[]
         {
             new TabDef("board", "Board", MobileSoundboardFile, "\uf569"),          // fa-drum
-            new TabDef("player", "Player", MobileMusicFile, "\uf025"),            // fa-headphones
             new TabDef("stage", "Stage", MobileStageFile, "\uf26c"),              // fa-tv
         },
         _ => new[]
         {
             new TabDef("requests", "Requests", MobileRequestsFile, "\uf0ca"),     // fa-list-ul
-            new TabDef("player", "Player", MobileMusicFile, "\uf025"),            // fa-headphones
             new TabDef("board", "Board", MobileSoundboardFile, "\uf569"),          // fa-drum
             new TabDef("stage", "Stage", MobileStageFile, "\uf26c"),              // fa-tv
         },
@@ -748,9 +953,10 @@ public sealed class MainPage : ContentPage
 
     private void UpdateTabBar()
     {
+        var highlighted = _activeKey == "player" ? (_playerReturnKey ?? _baseKey) : _activeKey;
         foreach (var (key, tab) in _tabs)
         {
-            var active = key == _activeKey;
+            var active = key == highlighted;
             tab.Indicator.BackgroundColor = active ? _pillColor : Colors.Transparent;
             tab.Icon.Color = active ? _iconColor : InactiveIcon;
             tab.Label.TextColor = active ? _labelColor : InactiveLabel;
@@ -761,7 +967,7 @@ public sealed class MainPage : ContentPage
 
     private void ShowFile(string file)
     {
-        // Music tabs (Home/Library/Player/Queue) share one web view. Telling that
+        // Music tabs (Home/Library/Stage) share one web view. Telling that
         // page to "refresh" on every tab switch made it re-request the full player
         // state (queue, lyrics, artwork) even though it was never paused; that
         // interop round-trip was the multi-second hang on slower phones.
@@ -773,6 +979,7 @@ public sealed class MainPage : ContentPage
 
         view.IsVisible = true;
         _currentFile = file;
+        UpdateMiniPlayerVisibility();
 
         // The music page has several views in one file; tell it which one this tab
         // shows. (On its first load the page asks with mobileTabReady.)
@@ -850,7 +1057,13 @@ public sealed class MainPage : ContentPage
             try
             {
                 if (view.Handler?.PlatformView is Android.Webkit.WebView web)
+                {
                     web.Settings.MixedContentMode = Android.Webkit.MixedContentHandling.AlwaysAllow;
+                    // HybridWebView is a full-screen HTML canvas; the hardware layer
+                    // avoids WebView's software compositing path (much smoother
+                    // scrolling and animations, especially on cheaper phones).
+                    web.SetLayerType(Android.Views.LayerType.Hardware, null);
+                }
             }
             catch { }
         };

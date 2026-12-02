@@ -436,9 +436,9 @@ select:disabled { opacity: 0.55; cursor: default; }
 .cine-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(8px);
   opacity: 0.55;
   will-change: transform;
+  transform: translateZ(0);
 }
 .cine-orb-1 {
   width: 62vmax; height: 62vmax; left: -22vmax; top: -26vmax;
@@ -533,8 +533,7 @@ select:disabled { opacity: 0.55; cursor: default; }
   width: min(88vw, 760px);
   aspect-ratio: 2300 / 600;
   margin: 6vh 0 3vh;
-  filter: drop-shadow(0 22px 44px rgba(0, 0, 0, 0.55))
-          drop-shadow(0 0 28px rgba(208, 188, 255, 0.22));
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.45));
 }
 
 /* Each slice is a full copy of LargeSR.png clipped to a vertical band; they
@@ -546,7 +545,6 @@ select:disabled { opacity: 0.55; cursor: default; }
   height: 100%;
   object-fit: contain;
   opacity: 0;
-  filter: blur(7px);
   transform: translate3d(var(--dx, 0), var(--dy, 0), 0) rotate(var(--rot, 0deg)) scale(0.82);
   will-change: transform, opacity;
 }
@@ -554,9 +552,9 @@ select:disabled { opacity: 0.55; cursor: default; }
   animation: cineAssemble 1.05s cubic-bezier(0.16, 0.84, 0.24, 1) both;
 }
 @keyframes cineAssemble {
-  0%   { opacity: 0; filter: blur(8px); transform: translate3d(var(--dx, 0), var(--dy, 0), 0) rotate(var(--rot, 0deg)) scale(0.80); }
+  0%   { opacity: 0; transform: translate3d(var(--dx, 0), var(--dy, 0), 0) rotate(var(--rot, 0deg)) scale(0.80); }
   55%  { opacity: 1; }
-  100% { opacity: 1; filter: blur(0); transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
 }
 
 .cine-sweep {
@@ -567,7 +565,6 @@ select:disabled { opacity: 0.55; cursor: default; }
   height: 22%;
   transform: translateX(-130%) skewX(-18deg);
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
-  mix-blend-mode: screen;
   opacity: 0;
   pointer-events: none;
 }

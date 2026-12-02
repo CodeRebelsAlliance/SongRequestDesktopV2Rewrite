@@ -152,6 +152,18 @@ public sealed class AlbumCatalogService
     }
 
     /// <summary>
+    /// Reads one album from the local library cache without waiting for a provider.
+    /// The library is always authoritative for tracks; provider metadata enriches
+    /// the header when it is already cached.
+    /// </summary>
+    public AlbumInfo? GetAlbumLocal(string albumId)
+    {
+        var group = GroupLocalAlbums().FirstOrDefault(g => g.Id == albumId);
+        if (group == null) return null;
+        return BuildInfo(group, CachedEntry(albumId));
+    }
+
+    /// <summary>
     /// Reads one album, fetching and caching provider metadata/tracks the first time
     /// it is requested. <paramref name="refresh"/> forces a fresh provider lookup.
     /// </summary>
@@ -183,6 +195,15 @@ public sealed class AlbumCatalogService
         lock (_library.Data) song = _library.Data.FindSong(songId);
         if (song == null || string.IsNullOrWhiteSpace(song.Album)) return null;
         return await GetAlbumAsync(AlbumId(song.Album, song.AlbumArtist, song.Artist), refresh).ConfigureAwait(false);
+    }
+
+    /// <summary>Like <see cref="GetAlbumForSongAsync"/> but never waits for a provider.</summary>
+    public AlbumInfo? GetAlbumForSongLocal(string songId)
+    {
+        LibrarySong? song;
+        lock (_library.Data) song = _library.Data.FindSong(songId);
+        if (song == null || string.IsNullOrWhiteSpace(song.Album)) return null;
+        return GetAlbumLocal(AlbumId(song.Album, song.AlbumArtist, song.Artist));
     }
 
     /// <summary>

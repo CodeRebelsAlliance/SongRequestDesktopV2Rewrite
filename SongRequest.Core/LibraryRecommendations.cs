@@ -5,22 +5,16 @@ using System.Linq;
 namespace SongRequestDesktopV2Rewrite;
 
 /// <summary>
-/// The library recommendation engine described in <c>docs/library-data-models.md</c>.
+/// Library recommendation engine described in <c>docs/library-data-models.md</c>.
 ///
-/// It scores every playable library song with five signals and returns the best ones
-/// with a human-readable reason:
+/// Candidates are scored from several signals that share the documented weights:
+/// artist/album affinity, genre affinity, fresh discovery, similarity to the recent
+/// listening (including tempo/energy) and collaborative data when a server provides
+/// it. Explicit feedback (completed plays, skips) and the engine's own past
+/// suggestions modulate the score so it does not keep pushing the same tracks.
 ///
-/// <list type="table">
-///   <item><term>artist_affinity (30%)</term><description>How much the listener likes that artist, from the play history.</description></item>
-///   <item><term>genre_affinity (20%)</term><description>Same, per genre.</description></item>
-///   <item><term>fresh_discovery (25%)</term><description>Never played + good metadata.</description></item>
-///   <item><term>recently_enjoyed (15%)</term><description>Similarity to what was played recently.</description></item>
-///   <item><term>collaborative (10%)</term><description>Reserved for server-side similar-listener data; always 0 for now.</description></item>
-/// </list>
-///
-/// Plays the engine itself suggested (<see cref="PlayHistoryEntry.Trigger"/> =
-/// <c>"recommendation"</c>) are discounted so it does not keep pushing the same songs.
-/// Only library-indexed songs with a playable file are ever suggested.
+/// Selection is diversified: a batch is not filled with one artist. The caller can
+/// exclude the current queue/playlist, which is what autoplay uses.
 /// </summary>
 public static class RecommendationEngine
 {
@@ -35,13 +29,19 @@ public static class RecommendationEngine
     private const double AffinityHalfLifeDays = 14.0;
 
     /// <summary>How many recent plays feed the "recently enjoyed" similarity.</summary>
-    private const int RecentSeedCount = 15;
+    private const int RecentSeedCount = 20;
 
     /// <summary>How many of the most recently played songs are kept out of the suggestions.</summary>
     private const int ExcludeRecentlyPlayedCount = 3;
 
     /// <summary>Discount applied to songs the engine suggested and the listener skipped.</summary>
     private const double EchoChamberDiscount = 0.5;
+
+    /// <summary>Default diversity cap: how many tracks from one artist in a batch.</summary>
+    public const int DefaultMaxPerArtist = 2;
+
+    /// <summary>Days after which a well-liked, unplayed-recently track is a rediscovery.</summary>
+    private const double RediscoveryDays = 45;
 
     public sealed record ScoredSong(LibrarySong Song, double Score, string Reason, string Signal);
 
@@ -52,16 +52,37 @@ public static class RecommendationEngine
     /// <param name="data">The library (songs + play history).</param>
     /// <param name="count">Maximum number of suggestions.</param>
     /// <param name="nowUtc">"Now" — injectable so the affinity decay is testable.</param>
-    public static List<ScoredSong> Recommend(LibraryData data, int count = 20, DateTime? nowUtc = null)
+    /// <param name="excludeIds">Song IDs or file paths that must not be suggested (queue).</param>
+    /// <param name="seedSongPath">The track that is playing; its tempo is used as a continuity hint.</param>
+    /// <param name="maxPerArtist">Diversity cap per artist in one batch (0 disables it).</param>
+    public static List<ScoredSong> Recommend(
+        LibraryData data,
+        int count = 20,
+        DateTime? nowUtc = null,
+        IReadOnlyCollection<string>? excludeIds = null,
+        string? seedSongPath = null,
+        int maxPerArtist = DefaultMaxPerArtist)
     {
         var result = new List<ScoredSong>();
         if (data == null || count <= 0) return result;
 
         var now = nowUtc ?? DateTime.UtcNow;
+        var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (excludeIds != null)
+        {
+            foreach (var value in excludeIds)
+            {
+                if (!string.IsNullOrWhiteSpace(value)) excluded.Add(value);
+            }
+        }
 
         // Only library-indexed, playable songs can be suggested.
         var candidates = data.Songs
-            .Where(s => s != null && s.FileStatus == FileStatus.Present && !string.IsNullOrEmpty(s.FilePath))
+            .Where(s => s != null &&
+                        s.FileStatus == FileStatus.Present &&
+                        !string.IsNullOrEmpty(s.FilePath) &&
+                        !excluded.Contains(s.Id) &&
+                        !excluded.Contains(s.FilePath))
             .ToList();
         if (candidates.Count == 0) return result;
 
@@ -70,8 +91,9 @@ public static class RecommendationEngine
 
         var artistAffinity = BuildAffinity(history, byId, now, s => Normalize(s.Artist));
         var genreAffinity = BuildAffinity(history, byId, now, s => Normalize(s.Genre));
+        var albumAffinity = BuildAffinity(history, byId, now, s => Normalize(s.Album));
 
-        // Seed songs for the similarity signal: what was played recently.
+        // Seed songs for the similarity signal: what was played recently, newest first.
         var recentSeeds = history
             .OrderByDescending(e => e.PlayedUtc)
             .Select(e => byId.TryGetValue(e.SongId, out var s) ? s : null)
@@ -79,6 +101,10 @@ public static class RecommendationEngine
             .Take(RecentSeedCount)
             .Select(s => s!)
             .ToList();
+        var seedVectors = recentSeeds.Select(s => (Song: s, Vector: Features(s))).ToList();
+
+        var seedSong = FindByPath(candidates, seedSongPath) ?? recentSeeds.FirstOrDefault();
+        var seedBpm = seedSong?.Bpm ?? 0;
 
         var recentlyPlayedIds = new HashSet<string>(
             candidates
@@ -94,19 +120,26 @@ public static class RecommendationEngine
             StringComparer.OrdinalIgnoreCase);
         var skippedSuggestedIds = new HashSet<string>(
             history.Where(e => IsRecommendationTrigger(e.Trigger) && !e.Completed)
-                   .GroupBy(e => e.SongId, StringComparer.OrdinalIgnoreCase)
-                   .Where(g => g.All(e => !e.Completed))
-                   .Select(g => g.Key),
+                    .GroupBy(e => e.SongId, StringComparer.OrdinalIgnoreCase)
+                    .Where(g => g.All(e => !e.Completed))
+                    .Select(g => g.Key),
             StringComparer.OrdinalIgnoreCase);
+
+        // Explicit feedback per song: a listener who repeatedly skipped a track is
+        // telling the engine more than a raw play count does.
+        var feedback = BuildFeedback(history, byId);
 
         foreach (var song in candidates)
         {
             if (recentlyPlayedIds.Contains(song.Id)) continue;
 
-            double artist = Lookup(artistAffinity, Normalize(song.Artist));
+            double artist = Math.Max(
+                Lookup(artistAffinity, Normalize(song.Artist)),
+                Lookup(albumAffinity, Normalize(song.Album)) * 0.92);
             double genre = Lookup(genreAffinity, Normalize(song.Genre));
             double fresh = Freshness(song);
-            var (recent, seed) = RecentlyEnjoyed(song, recentSeeds);
+            var songVector = Features(song);
+            var (recent, seed, rediscovery) = RecentlyEnjoyed(song, songVector, seedVectors, seedBpm, now);
             const double collaborative = 0.0;   // reserved for server-side data
 
             double score =
@@ -116,21 +149,65 @@ public static class RecommendationEngine
                 RecentlyEnjoyedWeight * recent +
                 CollaborativeWeight * collaborative;
 
+            if (feedback.TryGetValue(song.Id, out var reaction))
+            {
+                // Completed plays validate the track; skipped ones pull it down.
+                score *= reaction.Weight;
+            }
+
             if (skippedSuggestedIds.Contains(song.Id)) score *= EchoChamberDiscount;
             else if (suggestedIds.Contains(song.Id)) score *= (EchoChamberDiscount + 1) / 2;
 
             if (score <= 0) continue;
 
-            var (signal, reason) = Explain(song, artist, genre, fresh, recent, seed);
+            var (signal, reason) = rediscovery
+                ? ("recently_enjoyed", "A favourite you haven't heard in a while")
+                : Explain(song, artist, genre, fresh, recent, seed);
             result.Add(new ScoredSong(song, Clamp01(score), reason, signal));
         }
 
-        return result
+        var ordered = result
             .OrderByDescending(r => r.Score)
             .ThenByDescending(r => r.Song.DateAddedUtc)
             .ThenBy(r => r.Song.Title, StringComparer.OrdinalIgnoreCase)
-            .Take(count)
             .ToList();
+
+        return Diversify(ordered, count, Math.Max(0, maxPerArtist));
+    }
+
+    /// <summary>
+    /// Greedy diversity pass: prefer a varied batch, then fill any remaining slots
+    /// (so a large library still returns the requested count).
+    /// </summary>
+    private static List<ScoredSong> Diversify(List<ScoredSong> ordered, int count, int maxPerArtist)
+    {
+        if (maxPerArtist <= 0 || ordered.Count <= count) return ordered.Take(count).ToList();
+
+        var picked = new List<ScoredSong>(count);
+        var perArtist = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var deferred = new List<ScoredSong>();
+
+        foreach (var item in ordered)
+        {
+            if (picked.Count >= count) break;
+            var artist = Normalize(item.Song.Artist);
+            if (string.IsNullOrEmpty(artist)) artist = "?";
+
+            perArtist.TryGetValue(artist, out int used);
+            if (used >= maxPerArtist)
+            {
+                deferred.Add(item);
+                continue;
+            }
+
+            perArtist[artist] = used + 1;
+            picked.Add(item);
+        }
+
+        for (int i = 0; i < deferred.Count && picked.Count < count; i++)
+            picked.Add(deferred[i]);
+
+        return picked;
     }
 
     // ──────────────────────────────────────────────────────────────
@@ -175,6 +252,49 @@ public static class RecommendationEngine
     }
 
     /// <summary>
+    /// Explicit reaction to a track. Repeated skips cost more than a single one;
+    /// completed listens give a small, bounded boost.
+    /// </summary>
+    private static Dictionary<string, (double Weight, bool Completed)> BuildFeedback(
+        List<PlayHistoryEntry> history,
+        Dictionary<string, LibrarySong> byId)
+    {
+        var feedback = new Dictionary<string, (int Played, int Completed, int Skipped)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in history)
+        {
+            if (entry == null || !byId.ContainsKey(entry.SongId)) continue;
+
+            feedback.TryGetValue(entry.SongId, out var counts);
+            if (entry.Completed)
+            {
+                counts.Played++;
+                counts.Completed++;
+            }
+            else
+            {
+                counts.Played++;
+                counts.Skipped++;
+            }
+            feedback[entry.SongId] = counts;
+        }
+
+        var result = new Dictionary<string, (double Weight, bool Completed)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (songId, counts) in feedback)
+        {
+            if (counts.Played == 0) continue;
+            double completionRate = counts.Completed / (double)counts.Played;
+
+            // One early skip while browsing is normal; two or more are a pattern.
+            double weight = counts.Skipped >= 2
+                ? 0.55 + completionRate * 0.30
+                : 0.80 + completionRate * 0.20;
+            weight = Math.Clamp(weight, 0.45, 1.08);
+            result[songId] = (weight, completionRate >= 0.5);
+        }
+        return result;
+    }
+
+    /// <summary>
     /// "Fresh discovery": never played, with complete metadata. A song with a title,
     /// artist, album, genre and duration is worth the full 25%.
     /// </summary>
@@ -197,41 +317,73 @@ public static class RecommendationEngine
 
     /// <summary>
     /// Cosine similarity between the song and the recently played tracks, over the
-    /// artist/genre/album/tag feature space. Returns the best match and its seed song.
+    /// artist/genre/album/tag feature space, plus tempo continuity for the track
+    /// currently playing. Returns the best match, its seed and whether the song is
+    /// a rediscovery (well liked but not heard in a while).
     /// </summary>
-    private static (double Score, LibrarySong? Seed) RecentlyEnjoyed(LibrarySong song, List<LibrarySong> seeds)
+    private static (double Score, LibrarySong? Seed, bool Rediscovery) RecentlyEnjoyed(
+        LibrarySong song,
+        Dictionary<string, double> songVector,
+        List<(LibrarySong Song, Dictionary<string, double> Vector)> seeds,
+        uint seedBpm,
+        DateTime now)
     {
-        if (seeds.Count == 0) return (0, null);
-
-        var songVector = Features(song);
         double best = 0;
         LibrarySong? bestSeed = null;
 
-        foreach (var seed in seeds)
+        if (seeds.Count > 0)
         {
-            if (string.Equals(seed.Id, song.Id, StringComparison.OrdinalIgnoreCase)) continue;
+            double a = 0;
+            foreach (var value in songVector.Values) a += value * value;
+            double songNorm = Math.Sqrt(a);
 
-            var seedVector = Features(seed);
-            double dot = 0, a = 0, b = 0;
-            foreach (var kv in songVector)
+            if (songNorm > 0)
             {
-                a += kv.Value * kv.Value;
-                if (seedVector.TryGetValue(kv.Key, out double other)) dot += kv.Value * other;
-            }
-            foreach (var kv in seedVector) b += kv.Value * kv.Value;
+                foreach (var (seed, seedVector) in seeds)
+                {
+                    if (string.Equals(seed.Id, song.Id, StringComparison.OrdinalIgnoreCase)) continue;
 
-            double denom = Math.Sqrt(a) * Math.Sqrt(b);
-            if (denom <= 0) continue;
+                    double dot = 0, b = 0;
+                    foreach (var kv in songVector)
+                    {
+                        if (seedVector.TryGetValue(kv.Key, out double other)) dot += kv.Value * other;
+                    }
+                    foreach (var value in seedVector.Values) b += value * value;
 
-            double similarity = dot / denom;
-            if (similarity > best)
-            {
-                best = similarity;
-                bestSeed = seed;
+                    double denom = songNorm * Math.Sqrt(b);
+                    if (denom <= 0) continue;
+
+                    double similarity = dot / denom;
+                    if (similarity > best)
+                    {
+                        best = similarity;
+                        bestSeed = seed;
+                    }
+                }
             }
         }
 
-        return (Clamp01(best), bestSeed);
+        // Tempo continuity: mixing into a similar BPM keeps a set flowing.
+        if (seedBpm > 0 && song.Bpm > 0)
+        {
+            double diff = Math.Abs((double)song.Bpm - seedBpm);
+            double tempo = Math.Exp(-(diff * diff) / (2 * 18.0 * 18.0));
+            best = best * 0.82 + tempo * 0.18;
+        }
+
+        bool rediscovery = false;
+        if (song.PlayCount >= 3 && song.LastPlayedUtc.HasValue)
+        {
+            double days = Math.Max(0, (now - song.LastPlayedUtc.Value).TotalDays);
+            if (days >= RediscoveryDays && best < 0.55)
+            {
+                double forgotten = Math.Clamp((days - RediscoveryDays) / 120.0, 0, 1) * 0.55 + 0.35;
+                best = Math.Max(best, forgotten);
+                rediscovery = true;
+            }
+        }
+
+        return (Clamp01(best), bestSeed, rediscovery);
     }
 
     /// <summary>Sparse feature vector: artist, genre, album and tags.</summary>
@@ -280,6 +432,12 @@ public static class RecommendationEngine
     // ──────────────────────────────────────────────────────────────
     //  Helpers
     // ──────────────────────────────────────────────────────────────
+
+    private static LibrarySong? FindByPath(IEnumerable<LibrarySong> songs, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        return songs.FirstOrDefault(s => string.Equals(s.FilePath, path, StringComparison.OrdinalIgnoreCase));
+    }
 
     private static bool IsRecommendationTrigger(string? trigger)
         => string.Equals(trigger, "recommendation", StringComparison.OrdinalIgnoreCase);

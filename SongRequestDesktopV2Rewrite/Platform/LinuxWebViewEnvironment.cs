@@ -43,12 +43,14 @@ public sealed record WebViewEnvironmentReport(
 /// <c>Failed to create GBM buffer of size …: Invalid argument</c>.
 ///
 /// These are the well-known mitigations for WebKitGTK apps (the same ones Tauri
-/// documents), applied automatically so users do not have to export them by hand:
+/// documents). The accelerated path is the default because the web UI is the
+/// performance bottleneck on large libraries; a repeated startup failure falls
+/// back to safe mode automatically:
 /// <list type="bullet">
-///   <item><c>WEBKIT_DISABLE_DMABUF_RENDERER=1</c> — render through shared memory
-///   instead of DMA-BUF (fixes the blank window and the Wayland startup crash);</item>
 ///   <item><c>__NV_DISABLE_EXPLICIT_SYNC=1</c> — on NVIDIA, the cheapest fix for
 ///   the Wayland <c>Error 71</c> crash, and it keeps the GPU path;</item>
+///   <item><c>WEBKIT_DISABLE_DMABUF_RENDERER=1</c> — safe mode, render through
+///   shared memory instead of DMA-BUF (fixes the blank window/crash);</item>
 ///   <item><c>GDK_BACKEND=x11</c> — in safe mode, since <c>Error 71</c> is specific
 ///   to the Wayland backend;</item>
 ///   <item><c>WEBKIT_DISABLE_COMPOSITING_MODE=1</c> — deepest fallback, safe mode
@@ -109,10 +111,11 @@ public static class LinuxWebViewEnvironment
 
         if (input.PreferGpu) return variables;
 
-        // Default: avoid the DMA-BUF renderer. A needlessly disabled renderer only
-        // costs some CPU, whereas leaving it on breaks the app completely on the
-        // affected setups.
-        Set(DmabufVariable, "1");
+        // Default: keep WebKitGTK's accelerated DMA-BUF renderer. The common startup
+        // crashes on NVIDIA are handled by the explicit-sync switch above, and a
+        // genuinely broken driver/compositor is caught by StartupGuard, which
+        // persists safe mode (and disables DMA-BUF) on the next start. Disabling the
+        // GPU path by default made every Linux render software-composited.
         return variables;
     }
 

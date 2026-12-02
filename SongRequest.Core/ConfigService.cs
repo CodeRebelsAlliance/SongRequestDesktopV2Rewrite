@@ -35,6 +35,7 @@ namespace SongRequestDesktopV2Rewrite
         private bool _libraryAutoAddDownloads = true;
         private bool _libraryRemoveMissingOnScan = false;
         private bool _libraryRecommendationsEnabled = true;
+        private bool _autoplayEnabled = false;
         // Online metadata/artwork sources. Editable per provider from the metadata
         // editor and the player settings tab.
         private bool _metadataProviderMusicBrainz = true;
@@ -245,6 +246,16 @@ namespace SongRequestDesktopV2Rewrite
         {
             get => _libraryRecommendationsEnabled;
             set => SetField(ref _libraryRecommendationsEnabled, value);
+        }
+
+        /// <summary>
+        /// Continue with recommended library songs when the queue, playlist queue
+        /// and autoplay suggestions run out. Off by default.
+        /// </summary>
+        public bool AutoplayEnabled
+        {
+            get => _autoplayEnabled;
+            set => SetField(ref _autoplayEnabled, value);
         }
 
         public bool MetadataProviderMusicBrainz

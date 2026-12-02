@@ -13,6 +13,8 @@
       const msg = JSON.parse(json);
       if (msg.type === 'event' && msg.eventName === 'audioSamples') {
         decodeFrame(msg.data);
+      } else if (msg.type === 'event' && msg.eventName === 'equalizerUpdate') {
+        setEqualizer(msg.data || {});
       } else if (msg.type === 'event' && msg.eventName === 'mobileThemeColors') {
         if (window.SongRequestTheme) window.SongRequestTheme.apply(msg.data || {}, 'vz', '#1d1b20', '#26232c');
         resize();
@@ -31,12 +33,14 @@
   SongRequestHost.registerHostMessageHandler(handleIncoming);
 
   // ── State ──────────────────────────────────────────────────────
-  let mode = 'Spectrum';
+  let mode = 'RTA';
   let _samples = new Float32Array(0);   // interleaved, -1..1
   let _mono = new Float32Array(0);
   let _channels = 2;
   let _sampleRate = 44100;
   let _lastFrameTime = 0;
+  let _analysisDirty = false;
+  let _eq = { enabled: false, preampDb: 0, preset: 'Flat', gains: [0,0,0,0,0,0,0,0,0,0] };
 
   function decodeFrame(evt) {
     if (!evt || !evt.data) return;
@@ -54,6 +58,7 @@
       _sampleRate = evt.sampleRate || 44100;
       buildMono();
       _lastFrameTime = performance.now();
+      _analysisDirty = true;
     } catch (e) { /* ignore malformed frame */ }
   }
 
@@ -102,11 +107,36 @@
   const fft = viz.fft;
 
   const BAR_COUNT = 64;
-  const FFT_SIZE = 512;
-  // 1..(binCount-1) of a 512-point FFT: ~86 Hz .. ~22 kHz, log-spaced.
+  const FFT_SIZE = 2048;
+  // 1..(binCount-1) of a 2048-point FFT, log-spaced for the circular view.
   const bandEdges = viz.spectrumEdges(BAR_COUNT, FFT_SIZE / 2, 1, FFT_SIZE / 2 - 1);
   const smoothed = new Float32Array(BAR_COUNT);
   let autoGain = 1.0;
+
+  // ── RTA ────────────────────────────────────────────────────────
+  // Third-octave analyser with a calibrated dBFS scale, peak hold and the live
+  // equalizer curve overlaid, so the display shows what the EQ is doing.
+  const RTA_BANDS = 30;
+  const rtaTargets = new Float32Array(RTA_BANDS);
+  const rtaLevels = new Float32Array(RTA_BANDS);
+  const rtaPeaks = new Float32Array(RTA_BANDS);
+  let _rtaEdges = null;
+  let _rtaEdgeRate = 0;
+  const EQ_FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+  function setEqualizer(data) {
+    const bands = (data && data.bands) || [];
+    _eq = {
+      enabled: !!(data && data.enabled),
+      preampDb: Number(data && data.preampDb) || 0,
+      preset: (data && data.preset) || 'Flat',
+      gains: EQ_FREQS.map(function (_, i) {
+        const band = bands[i];
+        return Number(band && band.gainDb) || 0;
+      })
+    };
+    if (mode === 'RTA') _analysisDirty = true;
+  }
 
   function computeSpectrum() {
     const N = FFT_SIZE;
@@ -141,6 +171,34 @@
       if (v > 1) v = 1;
       smoothed[b] = smoothed[b] * 0.7 + v * 0.3;
     }
+    return mag;
+  }
+
+  function computeRta() {
+    if (!_analysisDirty && _mono.length > 0) return;
+    _analysisDirty = false;
+
+    const N = FFT_SIZE;
+    const re = new Float32Array(N);
+    const im = new Float32Array(N);
+    const mono = _mono;
+    const start = Math.max(0, mono.length - N);
+    for (let i = 0; i < N; i++) {
+      const s = (start + i < mono.length) ? mono[start + i] : 0;
+      const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+      re[i] = s * w;
+    }
+    fft(re, im);
+    const mag = viz.magnitudes(re, im, N / 2);
+    if (!_rtaEdges || _rtaEdgeRate !== _sampleRate) {
+      _rtaEdges = viz.octaveEdges(_sampleRate, N, 20, 20000, 3);
+      _rtaEdgeRate = _sampleRate;
+    }
+    const levels = viz.bandLevels(mag, _rtaEdges);
+    for (let b = 0; b < RTA_BANDS; b++) {
+      const db = viz.dbFromLevel(b > 0 && b < levels.length ? levels[b] : 0);
+      rtaTargets[b] = viz.dbToNormalized(db, -72, 0);
+    }
   }
 
   function spectrumColor(mag) {
@@ -159,15 +217,120 @@
     return count > 0 ? Math.sqrt(sum / count) : 0;
   }
 
-  function renderSpectrum(w, h) {
-    computeSpectrum();
-    const barW = w / BAR_COUNT;
-    const spacing = Math.max(1, barW * 0.15);
-    for (let i = 0; i < BAR_COUNT; i++) {
-      const mag = smoothed[i];
-      const barH = Math.min(mag * h * 1.6, h);
-      ctx.fillStyle = spectrumColor(mag);
-      ctx.fillRect(i * barW + spacing / 2, h - barH, barW - spacing, barH);
+  function rtaColor(band, level) {
+    const t = RTA_BANDS > 1 ? band / (RTA_BANDS - 1) : 0;
+    const hue = 196 + 148 * t;           // blue -> violet -> pink
+    const light = 42 + level * 30;
+    return 'hsl(' + hue.toFixed(1) + ', 88%, ' + light.toFixed(1) + '%)';
+  }
+
+  function eqResponseAt(hz) {
+    if (!_eq.enabled) return 0;
+    let sum = _eq.preampDb;
+    for (let b = 0; b < EQ_FREQS.length; b++) {
+      const octaves = Math.log(Math.max(hz, 10) / EQ_FREQS[b]) / Math.LN2;
+      sum += _eq.gains[b] * Math.exp(-(octaves * octaves) / (2 * 0.8 * 0.8));
+    }
+    return sum;
+  }
+
+  function renderRta(w, h) {
+    computeRta();
+
+    const left = w >= 520 ? 46 : 8;
+    const right = 10;
+    const top = 18;
+    const bottom = 22;
+    const plotW = Math.max(10, w - left - right);
+    const plotH = Math.max(10, h - top - bottom);
+
+    // dB grid
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 1;
+    for (let db = 0; db >= -66; db -= 12) {
+      const y = top + (1 - viz.dbToNormalized(db, -72, 0)) * plotH;
+      ctx.strokeStyle = db === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.07)';
+      ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + plotW, y); ctx.stroke();
+      if (w >= 520) {
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.fillText(db + ' dB', left - 6, y);
+      }
+    }
+
+    const gap = Math.max(1, plotW / RTA_BANDS * 0.22);
+    const barW = Math.max(2, plotW / RTA_BANDS - gap);
+
+    for (let b = 0; b < RTA_BANDS; b++) {
+      const target = rtaTargets[b];
+      rtaLevels[b] = viz.smoothLevel(rtaLevels[b], target, 0.62, 0.16);
+      let peak = rtaPeaks[b];
+      if (rtaLevels[b] >= peak) peak = rtaLevels[b];
+      else peak = Math.max(rtaLevels[b], peak - 0.0045);
+      rtaPeaks[b] = peak;
+
+      const x = left + b * (plotW / RTA_BANDS) + gap / 2;
+      const barH = Math.max(1, rtaLevels[b] * plotH);
+      const y = top + plotH - barH;
+
+      // Solid per-band colour (a gradient per bar per frame was costly on phone
+      // GPUs); the hue walks the spectrum so the meter stays colourful.
+      ctx.fillStyle = rtaColor(b, 0.45 + rtaLevels[b] * 0.55);
+      ctx.fillRect(x, y, barW, barH);
+
+      // peak cap
+      const peakY = top + plotH - Math.max(1, peak * plotH);
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.fillRect(x, peakY, barW, Math.max(1, h * 0.003));
+    }
+
+    // Equalizer curve (log-frequency, ±18 dB display range around the current preamp)
+    const curvePoints = [];
+    const steps = Math.max(60, Math.round(plotW / 4));
+    for (let s = 0; s <= steps; s++) {
+      const x = left + plotW * (s / steps);
+      const hz = 20 * Math.pow(1000, s / steps); // 20 Hz .. 20 kHz
+      const gain = eqResponseAt(hz);
+      const y = top + plotH * 0.5 - (gain / 18) * (plotH * 0.42);
+      curvePoints.push([x, Math.max(top + 2, Math.min(top + plotH - 2, y))]);
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(curvePoints[0][0], curvePoints[0][1]);
+    for (let i = 1; i < curvePoints.length; i++) ctx.lineTo(curvePoints[i][0], curvePoints[i][1]);
+    ctx.strokeStyle = _eq.enabled ? 'rgba(255, 214, 120, 0.92)' : 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    if (_eq.enabled) {
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText('EQ · ' + _eq.preset + (Math.abs(_eq.preampDb) > 0.05
+        ? ' · pre ' + (_eq.preampDb > 0 ? '+' : '') + _eq.preampDb.toFixed(1) + ' dB' : ''),
+        left + 8, top + 4);
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText('EQ off', left + 8, top + 4);
+    }
+
+    // frequency labels
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.font = '9px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    const labels = [31, 125, 500, 2000, 8000, 16000];
+    for (let i = 0; i < labels.length; i++) {
+      const norm = Math.log(labels[i] / 20) / Math.log(1000);
+      const x = left + plotW * norm;
+      if (x > left + 8 && x < left + plotW - 8) {
+        ctx.fillText(labels[i] >= 1000 ? (labels[i] / 1000) + 'k' : String(labels[i]), x, top + plotH + 4);
+      }
     }
   }
 
@@ -342,7 +505,7 @@
     if (idle) return;
 
     switch (mode) {
-      case 'Spectrum': renderSpectrum(w, h); break;
+      case 'RTA': renderRta(w, h); break;
       case 'Waveform': renderWaveform(w, h); break;
       case 'Circular': renderCircular(w, h); break;
       case 'VUMeter': renderVU(w, h); break;

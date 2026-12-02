@@ -151,6 +151,67 @@
     return samples[i0] + (samples[i1] - samples[i0]) * f;
   }
 
+  // ── RTA (third-octave) helpers ────────────────────────────────────────────
+  // A real-time analyser shows calibrated levels on a dB axis, not just a
+  // normalised bar graph. Edges are fractional FFT bins so low third-octave
+  // bands (which are narrower than one bin) still get distinct values.
+
+  /** Third-octave band edges from minHz..maxHz (ISO centres 25 Hz..16 kHz). */
+  function octaveEdges(sampleRate, fftSize, minHz, maxHz, bandsPerOctave) {
+    const rate = sampleRate > 0 ? sampleRate : 44100;
+    const size = fftSize > 0 ? fftSize : 2048;
+    const perOctave = bandsPerOctave == null ? 3 : bandsPerOctave;
+    const lo = Math.max(10, minHz == null ? 25 : minHz);
+    const hi = Math.max(lo * 2, maxHz == null ? 16000 : maxHz);
+    const hzPerBin = rate / size;
+    const count = Math.max(1, Math.round(Math.log2(hi / lo) * perOctave));
+    const edges = new Float64Array(count + 1);
+    for (let i = 0; i <= count; i++) {
+      const hz = lo * Math.pow(2, i / perOctave);
+      edges[i] = hz / hzPerBin;
+    }
+    return edges;
+  }
+
+  /**
+   * RMS level per band from FFT magnitudes. The 4× factor corrects the Hann
+   * window's coherent gain so a full-scale sine reads near 0 dBFS.
+   */
+  function bandLevels(mag, edges) {
+    const bands = new Float64Array(Math.max(0, edges.length - 1));
+    for (let b = 0; b < bands.length; b++) {
+      const lo = edges[b], hi = edges[b + 1];
+      const span = Math.max(0.5, hi - lo);
+      const samples = Math.max(3, Math.min(48, Math.ceil(span * 3)));
+      let power = 0;
+      for (let s = 0; s < samples; s++) {
+        const m = magnitudeAt(mag, lo + span * ((s + 0.5) / samples));
+        power += m * m;
+      }
+      bands[b] = Math.sqrt(power / samples) * 4.0;
+    }
+    return bands;
+  }
+
+  function dbFromLevel(level) {
+    return 20 * Math.log10(Math.max(level, 1e-7));
+  }
+
+  /** Maps dBFS to 0..1 on a floor..ceil scale (default -72..0 dBFS). */
+  function dbToNormalized(db, floorDb, ceilDb) {
+    const floor = floorDb == null ? -72 : floorDb;
+    const ceil = ceilDb == null ? 0 : ceilDb;
+    return Math.max(0, Math.min(1, (db - floor) / (ceil - floor)));
+  }
+
+  /** Attack/release smoothing for meters (attack is fast, release slow). */
+  function smoothLevel(previous, target, attack, release) {
+    const a = attack == null ? 0.55 : attack;
+    const r = release == null ? 0.12 : release;
+    const k = target > previous ? a : r;
+    return previous + (target - previous) * k;
+  }
+
   const api = {
     fft: fft,
     magnitudes: magnitudes,
@@ -161,6 +222,11 @@
     applyTilt: applyTilt,
     sampleIndexForColumn: sampleIndexForColumn,
     sampleAt: sampleAt,
+    octaveEdges: octaveEdges,
+    bandLevels: bandLevels,
+    dbFromLevel: dbFromLevel,
+    dbToNormalized: dbToNormalized,
+    smoothLevel: smoothLevel,
   };
 
   global.SongRequestViz = api;

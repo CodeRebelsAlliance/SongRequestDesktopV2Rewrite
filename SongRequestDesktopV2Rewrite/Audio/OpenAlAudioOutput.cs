@@ -49,6 +49,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
     private short[] _shortScratch = Array.Empty<short>();
     private int _channels = 2;
     private int _sampleRate = 44100;
+    private bool _useFloat;
 
     private Thread? _thread;
     private volatile bool _running;
@@ -152,6 +153,9 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
             if (_currentDeviceNumber != _deviceNumber) OpenDevice(_deviceNumber);
 
             EnsureCurrent();
+            // OpenAL Soft exposes AL_EXT_float32: uploading the engine's float
+            // samples directly avoids a 16-bit quantization step in the mixer.
+            try { _useFloat = _al.IsExtensionPresent("AL_EXT_float32"); } catch { _useFloat = false; }
             fixed (uint* p = _bufferIds) _al.GenBuffers(BufferCount, p);
             fixed (uint* p = &_source) _al.GenSources(1, p);
             _al.SetSourceProperty(_source, SourceFloat.Gain, _volume);
@@ -336,6 +340,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
             float v = _floatScratch[i];
             if (v > 1f) v = 1f;
             else if (v < -1f) v = -1f;
+            _floatScratch[i] = v;
             _shortScratch[i] = (short)(v * 32767f);
         }
 
@@ -348,6 +353,17 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
         // enough for another output's thread to make its own context current. Never
         // assume the context is still ours: re-select right before the call.
         EnsureCurrent();
+
+        if (_useFloat)
+        {
+            // AL_FORMAT_MONO_FLOAT32 = 0x10010, STEREO_FLOAT32 = 0x10011.
+            var format = (BufferFormat)(_channels == 1 ? 0x10010 : 0x10011);
+            fixed (float* p = _floatScratch)
+            {
+                _al.BufferData(bufferId, format, p, read * sizeof(float), _sampleRate);
+            }
+            return frames;
+        }
 
         fixed (short* p = _shortScratch)
         {
