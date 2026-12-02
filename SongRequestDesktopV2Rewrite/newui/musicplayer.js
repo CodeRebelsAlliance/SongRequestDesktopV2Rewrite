@@ -47,8 +47,7 @@
   const lyricsWrapper = document.getElementById('lyrics-wrapper');
   const lyricsHiddenPlaceholder = document.getElementById('lyrics-hidden-placeholder');
   let syncedLyrics = [];
-  let karaokeLineTimes = [];
-  let karaokeLineEnds = [];
+  let lyricTimeline = [];
   let plainLyricLines = [];
   let hasSyncedLyrics = false;
   let totalTimeSecs = 0;
@@ -1224,8 +1223,7 @@
 
       // Reset lyrics for new song
       syncedLyrics = [];
-      karaokeLineTimes = [];
-      karaokeLineEnds = [];
+      lyricTimeline = [];
       plainLyricLines = [];
       hasSyncedLyrics = false;
       lastHighlightIndex = -1;
@@ -1739,8 +1737,7 @@
   function renderLyrics(data) {
     lyricsContainer.innerHTML = '';
     syncedLyrics = [];
-    karaokeLineTimes = [];
-    karaokeLineEnds = [];
+    lyricTimeline = [];
     plainLyricLines = [];
     hasSyncedLyrics = false;
 
@@ -1759,20 +1756,17 @@
     if (data.syncedLyrics && data.syncedLyrics.length > 0) {
       syncedLyrics = data.syncedLyrics;
       hasSyncedLyrics = true;
-      karaokeLineTimes = [];
-      karaokeLineEnds = [];
-      if (data.karaoke && data.karaoke.lines) {
-        for (var kt = 0; kt < data.karaoke.lines.length; kt++) {
-          var karaokeTime = Number(data.karaoke.lines[kt].time);
-          var karaokeEnd = Number(data.karaoke.lines[kt].end);
-          karaokeLineTimes[kt] = isFinite(karaokeTime) ? karaokeTime : null;
-          karaokeLineEnds[kt] = isFinite(karaokeEnd) ? karaokeEnd : null;
-        }
-      }
-      for (var i = 0; i < data.syncedLyrics.length; i++) {
-        var line = data.syncedLyrics[i];
+      lyricTimeline = window.SongRequestKaraoke
+        ? window.SongRequestKaraoke.buildTimeline(syncedLyrics, data.karaoke && data.karaoke.lines)
+        : [];
+      for (var i = 0; i < syncedLyrics.length; i++) {
+        var line = syncedLyrics[i];
+        var timed = lyricTimeline[i];
         if (i > 0) {
-          var gap = line.time - data.syncedLyrics[i - 1].time;
+          var previous = lyricTimeline[i - 1];
+          var gap = timed
+            ? timed.time - (previous ? previous.time : syncedLyrics[i - 1].time)
+            : line.time - syncedLyrics[i - 1].time;
           if (gap > 3.5) {
             var gapDiv = document.createElement('div');
             gapDiv.className = 'lyrics-gap';
@@ -1782,9 +1776,14 @@
         var div = document.createElement('div');
         div.className = 'lyrics-line';
         div.textContent = line.text;
-        div.dataset.time = line.time;
-        if (window.SongRequestKaraoke && data.karaoke && data.karaoke.lines && data.karaoke.lines[i]) {
-          window.SongRequestKaraoke.renderLine(div, data.karaoke.lines[i]);
+        div.dataset.time = timed ? timed.time : line.time;
+        if (window.SongRequestKaraoke && timed) {
+          if (timed.karaoke) {
+            window.SongRequestKaraoke.renderLine(div, timed.karaoke);
+          } else if (timed.end != null) {
+            div.dataset.karaokeStart = timed.time;
+            div.dataset.karaokeEnd = timed.end;
+          }
         }
         lyricsContainer.appendChild(div);
       }
@@ -1840,41 +1839,29 @@
     }
     if (window.SongRequestKaraoke) window.SongRequestKaraoke.update(lyricsContainer, adjustedTime);
     var index = -1;
-    if (hasSyncedLyrics && syncedLyrics.length > 0) {
-      for (var i = 0; i < syncedLyrics.length; i++) {
-        var lineTime = karaokeLineTimes[i];
-        if (lineTime == null || !isFinite(lineTime)) lineTime = syncedLyrics[i].time;
-        if (lineTime <= adjustedTime) {
-          var lineEnd = karaokeLineEnds[i];
-          var text = String(syncedLyrics[i].text || '').trim();
-          if (text && (lineEnd == null || !isFinite(lineEnd) || adjustedTime <= lineEnd + 0.08))
-            index = i;
-          else if (text)
-            index = -1;
-        } else break;
-      }
+    if (hasSyncedLyrics && lyricTimeline.length > 0) {
+      index = window.SongRequestKaraoke
+        ? window.SongRequestKaraoke.lineIndexAt(lyricTimeline, adjustedTime)
+        : -1;
     } else if (plainLyricLines.length > 0) {
-      var total = totalTimeSecs || 1;
-      var progress = Math.min(adjustedTime / total, 1);
-      index = Math.round(progress * Math.max(0, plainLyricLines.length - 1));
+      index = window.SongRequestKaraoke
+        ? window.SongRequestKaraoke.plainLineIndexAt(plainLyricLines.length, adjustedTime, totalTimeSecs)
+        : -1;
     }
 
     var domIndex = index >= 0 ? index + 1 : -1;
     if (domIndex === lastHighlightIndex) return;
     lastHighlightIndex = domIndex;
 
-    lines.forEach(function(line, i) {
-      if (i === domIndex) {
-        line.className = 'lyrics-line active';
-        if (playerBar.classList.contains('expanded') && window.SongRequestKaraoke) {
-          window.SongRequestKaraoke.scrollToElement(lyricsContainer, line, false);
-        }
-      } else if (domIndex > 0 && i === domIndex - 1) {
-        line.className = 'lyrics-line prev';
-      } else {
-        line.className = 'lyrics-line';
-      }
-    });
+    var active = window.SongRequestKaraoke
+      ? window.SongRequestKaraoke.setLineState(lines, domIndex, {
+        activeClass: 'active',
+        prevClass: 'prev'
+      })
+      : null;
+    if (active && playerBar.classList.contains('expanded') && window.SongRequestKaraoke) {
+      window.SongRequestKaraoke.scrollToElement(lyricsContainer, active, false);
+    }
   }
 
   // --- Lyrics sync offset controls ---

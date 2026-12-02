@@ -230,7 +230,8 @@ test('chapter markers are added to every lyrics view', () => {
   assert.match(advanced, /function decorateLyrics/);
   assert.match(advanced, /lyrics-chapter-marker/);
   assert.match(advanced, /data-part/);
-  assert.match(desktop, /div\.dataset\.time = line\.time/);
+  assert.match(desktop, /buildTimeline\(syncedLyrics/);
+  assert.match(desktop, /div\.dataset\.time = timed \? timed\.time : line\.time/);
   assert.match(desktop, /decorateLyrics\(\)/);
   assert.match(mobile, /dataset\.time/);
   assert.match(mobile, /decorateLyrics\(\)/);

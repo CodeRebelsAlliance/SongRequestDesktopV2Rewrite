@@ -396,3 +396,86 @@ test('each syllable animation uses its own time slice', () => {
   assert.ok(longLift > shortLift * 2, `long syllable lift ${longLift}s should exceed short ${shortLift}s`);
   karaoke.setPlaying(false);
 });
+
+test('the shared timeline stops a line at its own end, not at the next cue', () => {
+  const { karaoke } = createHarness();
+  const timeline = karaoke.buildTimeline(
+    [
+      { time: 1, text: 'first line' },
+      { time: 10, text: 'second line' }
+    ],
+    [
+      { time: 1, end: 3, text: 'first line', syllables: [] },
+      { time: 10, end: 12, text: 'second line', syllables: [] }
+    ]
+  );
+
+  assert.equal(timeline.length, 2);
+  assert.equal(timeline[0].end, 3);
+  assert.equal(karaoke.lineIndexAt(timeline, 0.5), -1);
+  assert.equal(karaoke.lineIndexAt(timeline, 1.5), 0);
+  assert.equal(karaoke.lineIndexAt(timeline, 3.05), 0);
+  assert.equal(karaoke.lineIndexAt(timeline, 5), -1, 'a long pause must clear the previous line');
+  assert.equal(karaoke.lineIndexAt(timeline, 10.2), 1);
+});
+
+test('the shared line-state helper toggles active/prev without losing base classes', () => {
+  const { karaoke } = createHarness();
+  const first = new Element('div');
+  const second = new Element('div');
+  const third = new Element('div');
+  first.className = 'lyrics-line';
+  second.className = 'lyrics-line';
+  third.className = 'lyrics-line';
+
+  const active = karaoke.setLineState([first, second, third], 1, {
+    activeClass: 'active',
+    prevClass: 'prev'
+  });
+
+  assert.equal(active, second);
+  assert.equal(first.classList.contains('prev'), true);
+  assert.equal(first.classList.contains('active'), false);
+  assert.equal(second.classList.contains('active'), true);
+  assert.equal(third.classList.contains('active'), false);
+  assert.equal(second.className, 'lyrics-line active');
+
+  const mobile = new Element('div');
+  mobile.className = 'mm-line';
+  karaoke.setLineState([mobile], 0, { activeClass: 'is-active', prevClass: null });
+  assert.equal(mobile.classList.contains('is-active'), true);
+  assert.equal(mobile.classList.contains('prev'), false);
+});
+
+test('every syllable in a line fills during its own window', () => {
+  const { karaoke } = createHarness();
+  karaoke.setEnabled(true);
+
+  const container = new Element('div');
+  const line = addLine(karaoke, container, 0, [
+    { start: 0, end: 0.3, text: 'one', wordIndex: 0 },
+    { start: 0.3, end: 0.6, text: 'two', wordIndex: 1 },
+    { start: 0.6, end: 1.2, text: 'three', wordIndex: 2 }
+  ], 0, 1.2);
+  const rendered = spans(line);
+
+  karaoke.update(container, 0.15);
+  assert.deepEqual(rendered.map((span) => span.style.getPropertyValue('--karaoke-progress')),
+    ['50%', '0%', '0%']);
+
+  karaoke.update(container, 0.45);
+  assert.deepEqual(rendered.map((span) => span.style.getPropertyValue('--karaoke-progress')),
+    ['100%', '50%', '0%']);
+
+  karaoke.update(container, 0.9);
+  assert.deepEqual(rendered.map((span) => span.style.getPropertyValue('--karaoke-progress')),
+    ['100%', '100%', '50%']);
+});
+
+test('plain lyrics use one shared percentage index', () => {
+  const { karaoke } = createHarness();
+  assert.equal(karaoke.plainLineIndexAt(4, 0, 10), 0);
+  assert.equal(karaoke.plainLineIndexAt(4, 5, 10), 2);
+  assert.equal(karaoke.plainLineIndexAt(4, 20, 10), 3);
+  assert.equal(karaoke.plainLineIndexAt(0, 5, 10), -1);
+});

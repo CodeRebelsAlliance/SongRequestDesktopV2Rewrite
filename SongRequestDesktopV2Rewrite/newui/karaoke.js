@@ -1,7 +1,9 @@
 // Shared karaoke renderer: syllable-by-syllable lyric timing and animated
 // long-pause bars. The host sends inferred syllable timings in the lyrics
 // payload; this module only renders/animates them so desktop, mobile and
-// presentation stay identical.
+// presentation stay identical. It also owns the shared lyric timeline
+// (synced text + snapped line ends) and the active/previous line state, so
+// each page cannot drift into its own end-check and class-toggle logic.
 //
 // Performance notes: the host publishes the play position only ~4 times a
 // second. Re-painting every syllable in the song on each update (the old
@@ -443,8 +445,114 @@
     paintLine(line, -1, false, -1, 0);
   }
 
-  /** Binary search: last line whose start is at/before `time`. */
-  function lineIndexAt(lines, time) {
+  /**
+   * Normalises the two lyric payload shapes into one timeline. Synced LRC
+   * lines carry text/time; the karaoke payload adds the snapped line end and
+   * syllable timings. Every renderer uses this so an empty line or a missing
+   * karaoke entry is handled identically.
+   */
+  function buildTimeline(syncedLyrics, karaokeLines) {
+    var synced = syncedLyrics && syncedLyrics.length ? syncedLyrics : [];
+    var karaoke = karaokeLines && karaokeLines.length ? karaokeLines : [];
+    var count = Math.max(synced.length, karaoke.length);
+    var lines = [];
+    for (var i = 0; i < count; i++) {
+      var item = synced[i] || {};
+      var karaokeLine = karaoke[i] || null;
+      var start = karaokeLine && isFinite(Number(karaokeLine.time))
+        ? Number(karaokeLine.time)
+        : Number(item.time);
+      if (!isFinite(start)) start = 0;
+      var end = karaokeLine && isFinite(Number(karaokeLine.end))
+        ? Number(karaokeLine.end)
+        : null;
+      var text = item.text != null
+        ? item.text
+        : (karaokeLine && karaokeLine.text != null ? karaokeLine.text : '');
+      text = String(text || '');
+      lines.push({
+        index: i,
+        time: start,
+        end: end,
+        text: text,
+        empty: !text.trim(),
+        karaoke: karaokeLine
+      });
+    }
+    return lines;
+  }
+
+  /** End of a timeline line; falls back to the next cue for legacy payloads. */
+  function lineEndAt(lines, index) {
+    var line = lines[index];
+    if (!line) return -Infinity;
+    if (line.end != null && isFinite(line.end)) return line.end;
+    for (var i = index + 1; i < lines.length; i++) {
+      if (lines[i].empty) continue;
+      if (isFinite(lines[i].time)) return lines[i].time;
+    }
+    return Infinity;
+  }
+
+  /**
+   * Last non-empty line that is still active at `time`. A line stops being
+   * active at its own end, so a long instrumental gap does not keep the
+   * previous line (or its last syllable) filling.
+   */
+  function lineIndexAt(lines, time, tolerance) {
+    if (!lines || !lines.length) return -1;
+    var tol = tolerance == null ? 0.08 : tolerance;
+    var lo = 0;
+    var hi = lines.length - 1;
+    var found = -1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >> 1;
+      if (isFinite(lines[mid].time) && lines[mid].time <= time + 0.0001) {
+        found = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    while (found >= 0) {
+      if (!lines[found].empty && time <= lineEndAt(lines, found) + tol) return found;
+      found--;
+    }
+    return -1;
+  }
+
+  /** Percentage-based line index for plain (untimed) lyrics. */
+  function plainLineIndexAt(lineCount, time, duration) {
+    if (!lineCount) return -1;
+    var total = duration > 0 ? duration : 1;
+    var progress = Math.max(0, Math.min(1, (Number(time) || 0) / total));
+    return Math.min(Math.floor(progress * lineCount), lineCount - 1);
+  }
+
+  /**
+   * Toggles the active/previous line classes without rewriting className, so
+   * chapter/part attributes and page-specific classes survive. Mobile passes
+   * prevClass: null because its design has no previous-line state.
+   */
+  function setLineState(elements, index, options) {
+    var opts = options || {};
+    var activeClass = opts.activeClass || 'is-active';
+    var prevClass = opts.prevClass === undefined ? 'prev' : opts.prevClass;
+    var active = null;
+    for (var i = 0; i < elements.length; i++) {
+      var element = elements[i];
+      if (!element) continue;
+      var isActive = i === index;
+      var isPrev = !isActive && index > 0 && i === index - 1;
+      element.classList.toggle(activeClass, isActive);
+      if (prevClass) element.classList.toggle(prevClass, isPrev);
+      if (isActive) active = element;
+    }
+    return active;
+  }
+
+  /** Binary search: last cached painter line whose start is at/before `time`. */
+  function entryLineIndexAt(lines, time) {
     var lo = 0;
     var hi = lines.length - 1;
     var found = -1;
@@ -466,7 +574,7 @@
     if (!entry || !entry.lines.length) return;
 
     var lines = entry.lines;
-    var index = lineIndexAt(lines, time);
+    var index = entryLineIndexAt(lines, time);
 
     if (index !== entry.active) {
       if (index > entry.sungThrough + 1) {
@@ -619,12 +727,14 @@
       clock.stamp = nowMs();
     }
 
-    lastTime = clock.playing ? clock.base : incoming;
+    var stable = clock.playing ? currentTime() : incoming;
+    lastTime = stable;
     register(container);
-    paint(container, lastTime);
+    paint(container, stable);
 
     if (clock.playing) startLoop();
     else stopLoop();
+    return stable;
   }
 
   function updateAll() {
@@ -649,6 +759,11 @@
     attachPauses: attachPauses,
     chooseLineForTime: chooseLineForTime,
     nextLineForTime: nextLineForTime,
+    buildTimeline: buildTimeline,
+    lineEndAt: lineEndAt,
+    lineIndexAt: lineIndexAt,
+    plainLineIndexAt: plainLineIndexAt,
+    setLineState: setLineState,
     update: update,
     updateAll: updateAll,
     scrollToElement: scrollToElement,

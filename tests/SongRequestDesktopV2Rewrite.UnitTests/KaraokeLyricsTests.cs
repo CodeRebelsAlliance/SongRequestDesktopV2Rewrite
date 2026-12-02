@@ -264,6 +264,40 @@ public class KaraokeTimingReliabilityTests
     }
 
     [Fact]
+    public void Build_DoesNotStretchALineThroughAnInstrumentalPause()
+    {
+        var lines = new List<(TimeSpan Time, string Text)>
+        {
+            (TimeSpan.FromSeconds(1), "hello world"),
+            (TimeSpan.FromSeconds(16), "next line")
+        };
+
+        var analysis = new SongAnalysis { SongPath = "/music/pause.mp3", DurationSeconds = 20 };
+        for (int i = 0; i <= 200; i++)
+        {
+            double t = i * 0.1;
+            bool voice = t >= 1.0 && t <= 3.0;
+            bool instrumental = t > 3.0 && t < 16.0;
+            analysis.Timeline.Add(new SongAnalysisFrame
+            {
+                Time = t,
+                RmsDb = voice ? -18 : instrumental ? -20 : -55,
+                LowEnergy = instrumental ? 0.55 : 0.25,
+                MidEnergy = voice ? 0.70 : instrumental ? 0.55 : 0.03,
+                HighEnergy = voice ? 0.25 : instrumental ? 0.20 : 0.01,
+                Novelty = voice ? 0.20 : instrumental ? 0.35 : 0.01
+            });
+        }
+
+        var result = KaraokeLyrics.Build(lines, analysis, analysis.DurationSeconds);
+        var line = result.Lines[0];
+
+        Assert.True(line.End < 4.0,
+            $"line end {line.End} must stop near the vocal instead of filling the pause");
+        Assert.Contains(result.Pauses, pause => pause.Start < 4.0 && pause.End == 16);
+    }
+
+    [Fact]
     public void Build_DoesNotTreatABassOnlyTailAsVocals()
     {
         var lines = new List<(TimeSpan Time, string Text)>

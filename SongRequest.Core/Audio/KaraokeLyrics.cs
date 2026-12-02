@@ -126,14 +126,20 @@ public static class KaraokeLyrics
             }
 
             double interval = Math.Max(0.25, nextStart - start);
-            double estimated = EstimateLineDuration(tokens);
-            double end = Math.Min(nextStart - 0.04, start + Math.Min(interval * 0.95, Math.Max(1.2, estimated)));
-            if (end <= start + 0.2) end = Math.Min(nextStart, start + Math.Max(0.5, interval * 0.92));
+            var (estimated, maxVocal) = EstimateLineDurations(tokens);
+            double scanEnd = Math.Max(start + 0.2, Math.Min(nextStart, start + maxVocal));
+            double end = Math.Min(scanEnd, Math.Min(nextStart - 0.04,
+                start + Math.Min(interval * 0.95, Math.Max(1.2, estimated))));
+            if (end <= start + 0.2)
+                end = Math.Min(scanEnd, start + Math.Max(0.5, interval * 0.92));
 
             // Do not keep the wipe running through a long silent tail before the
             // next lyric line: end on the last vocal frame plus a short tail.
-            end = RefineLineEnd(start, end, nextStart, analysis);
-            end = Math.Max(start + 0.2, Math.Min(duration, end));
+            // The scan is bounded by the text's plausible sung duration so
+            // instrumental mid/high energy in a long pause is not mistaken for a
+            // held vocal.
+            end = RefineLineEnd(start, end, scanEnd, analysis);
+            end = Math.Max(start + 0.2, Math.Min(duration, Math.Min(end, scanEnd)));
 
             var line = new KaraokeLine
             {
@@ -263,7 +269,7 @@ public static class KaraokeLyrics
     private static double RefineLineEnd(
         double start,
         double end,
-        double nextStart,
+        double windowEnd,
         SongAnalysis? analysis)
     {
         var timeline = analysis?.Timeline;
@@ -273,7 +279,7 @@ public static class KaraokeLyrics
         for (int i = 0; i < timeline.Count; i++)
         {
             double time = timeline[i].Time;
-            if (time < start || time > nextStart) continue;
+            if (time < start || time > windowEnd) continue;
             peakDb = Math.Max(peakDb, timeline[i].RmsDb);
         }
         if (peakDb == double.MinValue || peakDb < -70) return end;
@@ -288,7 +294,7 @@ public static class KaraokeLyrics
         {
             var frame = timeline[i];
             double time = frame.Time;
-            if (time < start || time > nextStart) continue;
+            if (time < start || time > windowEnd) continue;
             bool voiced = frame.MidEnergy + frame.HighEnergy >= VocalEnergyFloor;
             if (frame.RmsDb >= threshold && voiced)
             {
@@ -303,7 +309,7 @@ public static class KaraokeLyrics
         // the old code could only shorten, so a line whose estimate was too short
         // finished its wipe while the singer was still going.
         double refined = lastVocal + 0.16;
-        double maxEnd = Math.Max(start + 0.2, nextStart - 0.04);
+        double maxEnd = Math.Max(start + 0.2, windowEnd - 0.04);
         return Math.Min(maxEnd, Math.Max(start + 0.2, refined));
     }
 
@@ -651,14 +657,24 @@ public static class KaraokeLyrics
         return false;
     }
 
-    private static double EstimateLineDuration(List<string> tokens)
+    /// <summary>
+    /// Estimates the typical and maximum sung duration for a line. The
+    /// analysis can see instrumental mid/high energy during an outro or break,
+    /// and without a bound it extends the last line's wipe all the way to the
+    /// next cue. A one-syllable line may be a deliberate held note, so it gets
+    /// extra headroom.
+    /// </summary>
+    private static (double Estimated, double Max) EstimateLineDurations(List<string> tokens)
     {
         // Sung English sits around 3–4 syllables/second. The old estimate ran
         // near 6/s, which made lines without an analysis finish their wipe far
         // before the singer did (the "syllables are way too fast" case).
         int syllables = tokens.Sum(t => Syllabify(t).Count);
         int characters = tokens.Sum(t => t.Length);
-        return 0.45 + syllables * 0.24 + characters * 0.016;
+        double estimated = 0.45 + syllables * 0.24 + characters * 0.016;
+        double max = Math.Max(estimated * 1.5, estimated + 1.0) + 0.25;
+        if (syllables <= 1) max += 2.0;
+        return (estimated, Math.Max(1.5, max));
     }
 
     private static double WordWeight(List<string> syllables)

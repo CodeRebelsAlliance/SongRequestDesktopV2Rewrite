@@ -13,6 +13,7 @@ test('karaoke mode is available on desktop, mobile and presentation pages', () =
   for (const page of ['musicplayer.html', 'mobilemusic.html', 'presentation.html']) {
     const html = read(page);
     assert.match(html, /karaoke\.js/, `${page} must load the karaoke module`);
+    assert.match(html, /karaoke\.css/, `${page} must load the shared karaoke styles`);
   }
 
   const js = read('karaoke.js');
@@ -45,13 +46,26 @@ test('karaoke mode is available on desktop, mobile and presentation pages', () =
   assert.match(js, /chooseLineForTime/);
   assert.match(js, /nextLineForTime/);
   assert.match(js, /gap \* 0\.5/);
-  const css = read('advancedaudio.css');
+  assert.match(js, /buildTimeline/);
+  assert.match(js, /setLineState/);
+  assert.match(js, /plainLineIndexAt/);
+  const css = read('karaoke.css');
   assert.match(css, /clip-path:\s*inset\(0 calc\(100% - var\(--karaoke-progress/);
   assert.match(css, /var\(--karaoke-smooth/);
   assert.match(css, /\.karaoke-word::after/);
-  assert.match(css, /\.karaoke-pause-track\s*\{[^}]*height:\s*12px/s);
+  assert.match(css, /--karaoke-fill/);
+  assert.match(css, /--karaoke-base/);
+  assert.match(css, /--karaoke-fill, #ffffff/);
+  assert.match(css, /--karaoke-base, rgba\(255, 255, 255, \.42\)/);
+  assert.match(css, /\.karaoke-word::after\s*\{[^}]*color:\s*var\(--karaoke-fill/s);
+  assert.match(css, /:root\[data-karaoke="on"\] \.lyrics-line\.active \.karaoke-word:not\(\.is-sung\)[^{]*\{[^}]*color:\s*var\(--karaoke-base/s);
+  assert.match(css, /\.karaoke-pause-track\s*\{[^}]*height:\s*var\(--karaoke-pause-height, 12px\)/s);
   assert.match(css, /\.karaoke-pause\s*\{[^}]*background:\s*none/s);
   assert.doesNotMatch(css, /\.karaoke-pause-copy/);
+  // The word/pause rules must live in one place; page styles may only override
+  // sizes/colors through variables.
+  assert.doesNotMatch(read('advancedaudio.css'), /\.karaoke-word::after/);
+  assert.doesNotMatch(read('presentation.css'), /\.karaoke-word::after/);
 });
 
 test('karaoke toggle is exposed in settings and persisted', () => {
@@ -123,10 +137,14 @@ test('lyrics renderers attach word spans and pause bars', () => {
     assert.match(js, /renderLine/);
     assert.match(js, /attachPauses/);
     assert.match(js, /\.update\(/);
+    assert.match(js, /buildTimeline/);
+    assert.match(js, /lineIndexAt/);
+    assert.match(js, /setLineState/);
   }
-  assert.match(desktop, /karaokeLineTimes/);
-  assert.match(mobile, /karaokeTimes/);
-  assert.match(presentation, /karaokeLineTimes/);
+  // Line timing/indexing is centralised in karaoke.js, not reimplemented per page.
+  assert.doesNotMatch(desktop, /karaokeLineTimes/);
+  assert.doesNotMatch(mobile, /lyricTimed/);
+  assert.doesNotMatch(presentation, /karaokeLineTimes/);
 });
 
 test('enhanced AI vocal removal is a settings-managed local model feature', () => {

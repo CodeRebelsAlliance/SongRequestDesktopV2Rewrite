@@ -186,13 +186,13 @@
     } catch (_) { }
   })();
 
-  var lyrics = { synced: [], plain: [], active: -1, syncOffset: 0, fontScale: 1, hidden: false, karaokeTimes: [] };
+  var lyrics = { synced: [], plain: [], active: -1, syncOffset: 0, fontScale: 1, hidden: false };
   var lastLyricHighlightTime = -1;
   // Lyrics are only turned into DOM while the lyrics view is open. The payload
   // is kept so opening the view is instant.
   var lyricData = null;
   var lyricLineEls = [];
-  var lyricTimed = [];
+  var lyricTimeline = [];
   var lyricsDirty = true;
   var karaokeSettingFromPayload = false;
   var lastColors = '';
@@ -1731,13 +1731,6 @@
     lyricData = data || null;
     lyrics.synced = (data && data.syncedLyrics) || [];
     lyrics.plain = (data && data.plainLyrics) || [];
-    lyrics.karaokeTimes = [];
-    if (data && data.karaoke && data.karaoke.lines) {
-      for (var kt = 0; kt < data.karaoke.lines.length; kt++) {
-        var karaokeTime = Number(data.karaoke.lines[kt].time);
-        lyrics.karaokeTimes[kt] = isFinite(karaokeTime) ? karaokeTime : null;
-      }
-    }
     lyrics.active = -1;
     setLyricsSource(data && data.provider ? data.provider : '');
     now.karaokeReady = !!(data && data.karaoke && data.karaoke.lines && data.karaoke.lines.length);
@@ -1766,7 +1759,7 @@
   function renderLyricsNow() {
     lyricsDirty = false;
     lyricLineEls = [];
-    lyricTimed = [];
+    lyricTimeline = [];
 
     if (!lyricData) {
       lyricsEl.innerHTML = now.title
@@ -1789,27 +1782,28 @@
 
     if (synced.length) {
       var karaokeLines = data.karaoke && data.karaoke.lines ? data.karaoke.lines : null;
+      lyricTimeline = window.SongRequestKaraoke
+        ? window.SongRequestKaraoke.buildTimeline(synced, karaokeLines)
+        : [];
       for (var i = 0; i < synced.length; i++) {
         var item = synced[i] || {};
+        var timed = lyricTimeline[i] || {
+          time: Number(item.time) || 0,
+          end: null,
+          karaoke: null,
+          text: item.text || ''
+        };
         var line = document.createElement('div');
         line.className = 'mm-line';
         line.dataset.index = i;
-        line.dataset.time = item.time || 0;
+        line.dataset.time = timed.time;
 
-        var karaokeLine = karaokeLines ? karaokeLines[i] : null;
-        if (karaokeOn && karaokeLine) {
-          window.SongRequestKaraoke.renderLine(line, karaokeLine);
+        if (karaokeOn && timed.karaoke) {
+          window.SongRequestKaraoke.renderLine(line, timed.karaoke);
         } else {
           line.textContent = item.text || '';
         }
 
-        var timed = karaokeLine && isFinite(Number(karaokeLine.time))
-          ? Number(karaokeLine.time)
-          : Number(item.time) || 0;
-        var timedEnd = karaokeLine && isFinite(Number(karaokeLine.end))
-          ? Number(karaokeLine.end)
-          : null;
-        lyricTimed.push({ time: timed, end: timedEnd, empty: !String(item.text || '').trim() });
         lyricLineEls.push(line);
         fragment.appendChild(line);
       }
@@ -1848,29 +1842,6 @@
     if (lyricsOpen) highlightLyrics(now.time, true);
   }
 
-  // Last non-empty timed line at/before the given time (binary search). A line
-  // stops being active at its own end instead of lasting until the next cue.
-  function lyricIndexAt(time) {
-    var lo = 0;
-    var hi = lyricTimed.length - 1;
-    var found = -1;
-    while (lo <= hi) {
-      var mid = (lo + hi) >> 1;
-      if (lyricTimed[mid].time <= time) {
-        found = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    while (found >= 0) {
-      var entry = lyricTimed[found];
-      if (!entry.empty && (entry.end == null || time <= entry.end + 0.08)) return found;
-      found--;
-    }
-    return -1;
-  }
-
   function highlightLyrics(time, force) {
     if (!lyrics.synced.length || !lyricsOpen) return;
     if (lyricsDirty) renderLyricsNow();
@@ -1893,20 +1864,19 @@
       window.SongRequestKaraoke.update(lyricsEl, adjustedTime, now.playing);
     }
 
-    var index = lyricIndexAt(adjustedTime);
+    var index = window.SongRequestKaraoke
+      ? window.SongRequestKaraoke.lineIndexAt(lyricTimeline, adjustedTime)
+      : -1;
     if (!force && index === lyrics.active) return;
-
-    var previous = lyrics.active;
     lyrics.active = index;
 
-    if (previous >= 0 && previous !== index && lyricLineEls[previous]) {
-      lyricLineEls[previous].classList.remove('is-active');
-    }
-
-    var active = index >= 0 ? lyricLineEls[index] : null;
-    if (!active) return;
-    if (!active.classList.contains('is-active')) active.classList.add('is-active');
-    if (window.SongRequestKaraoke) {
+    var active = window.SongRequestKaraoke
+      ? window.SongRequestKaraoke.setLineState(lyricLineEls, index, {
+        activeClass: 'is-active',
+        prevClass: null
+      })
+      : null;
+    if (active && window.SongRequestKaraoke) {
       window.SongRequestKaraoke.scrollToElement(lyricsEl, active, !!force);
     }
   }
@@ -2505,7 +2475,7 @@
       lastLyricHighlightTime = -1;
       lyricData = null;
       lyricLineEls = [];
-      lyricTimed = [];
+      lyricTimeline = [];
       lyricsDirty = true;
       updateLyricsSyncUi();
       if (lyricsOpen) {

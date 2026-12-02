@@ -726,9 +726,10 @@ test('presentation keeps its zoom transform and scrolls only the lyrics viewport
   assert.doesNotMatch(css, /body\.pres-ready #presentation-root \{ opacity: 1; transform: none; \}/);
 
   // Long songs used to call scrollIntoView(), which also scrolled the clipped
-  // page/root and visibly lifted the whole left panel.
+  // page/root and visibly lifted the whole left panel. Scrolling now goes
+  // through the shared lyrics viewport helper.
   assert.doesNotMatch(js, /newActive\.scrollIntoView/);
-  assert.match(js, /presLyrics\.scrollTo\(\{ top: Math\.max\(0, target\), behavior: 'smooth' \}\)/);
+  assert.match(js, /SongRequestKaraoke\.scrollToElement\(presLyrics, active, false\)/);
 });
 
 test('reopening the presentation window resumes the live data channel', () => {
@@ -933,13 +934,16 @@ test('lyric highlighting uses karaoke line ends instead of waiting for the next 
   const desktop = read('musicplayer.js');
   const mobile = read('mobilemusic.js');
   const presentation = read('presentation.js');
+  const karaoke = read('karaoke.js');
 
-  assert.match(desktop, /karaokeLineEnds/);
-  assert.match(desktop, /adjustedTime <= lineEnd \+ 0\.08/);
-  assert.match(mobile, /lyricTimed\.push\(\{ time: timed, end: timedEnd/);
-  assert.match(mobile, /time <= entry\.end \+ 0\.08/);
-  assert.match(presentation, /karaokeLineEnds/);
-  assert.match(presentation, /time <= lineEnd \+ 0\.08/);
+  for (const js of [desktop, mobile, presentation]) {
+    assert.match(js, /buildTimeline/);
+    assert.match(js, /lineIndexAt\(lyricTimeline/);
+  }
+  assert.match(karaoke, /function lineIndexAt/);
+  assert.match(karaoke, /time <= lineEndAt\(lines, found\) \+ tol/);
+  assert.match(karaoke, /line\.end != null && isFinite\(line\.end\)/);
+  assert.match(karaoke, /time <= lineEndAt\(lines, found\) \+ tol/);
 });
 
 test('native mini player matches the music-page mini player and has next control', () => {

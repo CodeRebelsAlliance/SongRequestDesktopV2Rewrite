@@ -1,0 +1,88 @@
+/* Shared karaoke rendering for desktop, mobile and presentation.
+   Page-specific sizes are supplied through the custom properties below. */
+.karaoke-word {
+  position: relative;
+  display: inline-block;
+  color: inherit;
+  white-space: pre;
+  transform: translateY(var(--karaoke-lift, 0px));
+  transition: color var(--karaoke-color-time, .12s) linear,
+              transform var(--karaoke-lift-time, .16s) cubic-bezier(.22, .61, .36, 1);
+}
+.karaoke-word::after {
+  content: attr(data-text);
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: pre;
+  color: var(--karaoke-fill, #ffffff);
+  pointer-events: none;
+  clip-path: inset(0 calc(100% - var(--karaoke-progress, 0%)) 0 0);
+  -webkit-clip-path: inset(0 calc(100% - var(--karaoke-progress, 0%)) 0 0);
+  transition: clip-path var(--karaoke-smooth, .02s) linear,
+              -webkit-clip-path var(--karaoke-smooth, .02s) linear;
+}
+.karaoke-word.is-sung { color: var(--karaoke-sung, #d8ccff); }
+.karaoke-word.is-sung::after { color: var(--karaoke-sung, #d8ccff); }
+.karaoke-word.is-active::after { color: var(--karaoke-fill, #ffffff); }
+
+/* The active line normally turns white. In karaoke mode the unsung text must
+   stay dim so the bright fill is visible on every syllable, not just the one
+   painted during the line-colour transition. Normal (non-karaoke) lyrics keep
+   the active line's white text. */
+:root[data-karaoke="on"] .lyrics-line.active .karaoke-word:not(.is-sung),
+:root[data-karaoke="on"] .mm-line.is-active .karaoke-word:not(.is-sung) {
+  color: var(--karaoke-base, rgba(255, 255, 255, .42));
+  /* Dim immediately at line activation; keep the lift wave animated. */
+  transition: transform var(--karaoke-lift-time, .16s) cubic-bezier(.22, .61, .36, 1);
+}
+.mm-line .karaoke-word.is-sung { color: var(--mm-primary, #d0bcff); }
+.mm-line .karaoke-word.is-sung::after { color: var(--mm-primary, #d0bcff); }
+
+.karaoke-pause {
+  width: var(--karaoke-pause-width, min(780px, 94%));
+  margin: var(--karaoke-pause-margin, 18px auto);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-sizing: border-box;
+}
+.karaoke-pause[hidden] { display: none !important; }
+.karaoke-pause-track {
+  height: var(--karaoke-pause-height, 12px);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .08);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05);
+  overflow: hidden;
+}
+.karaoke-pause-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #8b7bff, #d0bcff);
+  box-shadow: 0 0 20px rgba(208, 188, 255, .55);
+  transition: width .12s linear;
+}
+.karaoke-pause-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--karaoke-pause-gap, 12px);
+  margin-top: var(--karaoke-pause-caption-margin, 6px);
+  padding: 0 2px;
+}
+.karaoke-pause-label {
+  font-size: var(--karaoke-pause-label-size, 10.5px);
+  font-weight: 750;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #cbb7f5;
+  opacity: .78;
+}
+.karaoke-pause-label i { margin-right: 5px; }
+.karaoke-pause-time {
+  font-size: var(--karaoke-pause-time-size, 11px);
+  font-weight: 700;
+  color: rgba(255, 255, 255, .70);
+  font-variant-numeric: tabular-nums;
+}

@@ -20,9 +20,7 @@
   var presQrLogo = document.getElementById('pres-qr-logo');
 
   // State
-  var syncedLyrics = [];
-  var karaokeLineTimes = [];
-  var karaokeLineEnds = [];
+  var lyricTimeline = [];
   var plainLyricLines = [];
   var presChapters = [];
   var hasSyncedLyrics = false;
@@ -34,8 +32,6 @@
   var currentArtwork = '';
   var currentPlaying = false;
   var lyricsLineEls = [];
-  var activeLineEl = null;
-  var prevLineEl = null;
   var lastLyricsData = null;
   var karaokeSettingFromPayload = false;
   var lyricsFontScale = 1.0;
@@ -291,8 +287,6 @@
   // jumping to the first line.
   function resetLyricsScroll() {
     lastHighlightIndex = -1;
-    activeLineEl = null;
-    prevLineEl = null;
     try { presLyrics.scrollTop = 0; } catch (e) { }
   }
 
@@ -313,6 +307,7 @@
   function renderLyrics(data) {
     lastLyricsData = data || null;
     presLyrics.innerHTML = '';
+    lyricTimeline = [];
     if (lyricsProvider) lyricsProvider.textContent = '';
     presChapters = data.chapters || [];
     var karaokeOn = false;
@@ -329,34 +324,27 @@
     var lines = [];
 
     if (data.syncedLyrics && data.syncedLyrics.length > 0) {
-      syncedLyrics = data.syncedLyrics;
-      karaokeLineTimes = [];
-      karaokeLineEnds = [];
-      if (data.karaoke && data.karaoke.lines) {
-        for (var kt = 0; kt < data.karaoke.lines.length; kt++) {
-          var karaokeTime = Number(data.karaoke.lines[kt].time);
-          var karaokeEnd = Number(data.karaoke.lines[kt].end);
-          karaokeLineTimes[kt] = isFinite(karaokeTime) ? karaokeTime : null;
-          karaokeLineEnds[kt] = isFinite(karaokeEnd) ? karaokeEnd : null;
-        }
-      }
       hasSyncedLyrics = true;
+      lyricTimeline = window.SongRequestKaraoke
+        ? window.SongRequestKaraoke.buildTimeline(data.syncedLyrics, data.karaoke && data.karaoke.lines)
+        : [];
       var prevTime = -999;
       data.syncedLyrics.forEach(function(item, i) {
-        if (item.time - prevTime > 3.5) {
+        var timed = lyricTimeline[i];
+        var lineTime = timed ? timed.time : item.time;
+        if (lineTime - prevTime > 3.5) {
           var gap = document.createElement('div');
           gap.className = 'lyrics-gap';
           fragment.appendChild(gap);
         }
-        prevTime = item.time;
+        prevTime = lineTime;
         var div = document.createElement('div');
         div.className = 'lyrics-line';
         div.textContent = item.text || '';
         div.dataset.index = i;
-        div.dataset.time = item.time;
-        if (karaokeOn && window.SongRequestKaraoke &&
-            data.karaoke && data.karaoke.lines && data.karaoke.lines[i]) {
-          window.SongRequestKaraoke.renderLine(div, data.karaoke.lines[i]);
+        div.dataset.time = lineTime;
+        if (karaokeOn && window.SongRequestKaraoke && timed && timed.karaoke) {
+          window.SongRequestKaraoke.renderLine(div, timed.karaoke);
         }
         fragment.appendChild(div);
         lines.push(div);
@@ -567,60 +555,6 @@
   }
 
   // ── Lyric highlighting ──
-  // Returns the last non-empty timed line at/before `time`. Empty LRC markers
-  // stay in the list (for pause placement) but must not take the highlight.
-  function syncedIndexAt(time) {
-    var lo = 0;
-    var hi = syncedLyrics.length - 1;
-    var found = -1;
-    while (lo <= hi) {
-      var mid = (lo + hi) >> 1;
-      var lineTime = karaokeLineTimes[mid];
-      if (lineTime == null || !isFinite(lineTime)) lineTime = syncedLyrics[mid].time;
-      if (lineTime <= time + 0.1) {
-        found = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    while (found >= 0) {
-      var text = String(syncedLyrics[found].text || '').trim();
-      var lineEnd = karaokeLineEnds[found];
-      if (text && (lineEnd == null || !isFinite(lineEnd) || time <= lineEnd + 0.08))
-        return found;
-      found--;
-    }
-    return -1;
-  }
-
-  function setLineClasses(index) {
-    var newActive = index >= 0 ? lyricsLineEls[index] : null;
-    var newPrev = index > 0 ? lyricsLineEls[index - 1] : null;
-
-    if (prevLineEl && prevLineEl !== newActive && prevLineEl !== newPrev) {
-      prevLineEl.className = 'lyrics-line';
-    }
-    if (activeLineEl && activeLineEl !== newActive && activeLineEl !== newPrev) {
-      activeLineEl.className = 'lyrics-line';
-    }
-    if (newPrev) newPrev.className = 'lyrics-line prev';
-    if (newActive) {
-      newActive.className = 'lyrics-line active';
-      // Scroll only the lyrics viewport. scrollIntoView also scrolled the
-      // clipped page/root, which moved the whole left panel (artwork, title,
-      // progress) upward as the song advanced.
-      var lineBox = newActive.getBoundingClientRect();
-      var lyricsBox = presLyrics.getBoundingClientRect();
-      var target = presLyrics.scrollTop + (lineBox.top - lyricsBox.top) -
-        lyricsBox.height / 2 + lineBox.height / 2;
-      presLyrics.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
-    }
-
-    prevLineEl = newPrev;
-    activeLineEl = newActive;
-  }
-
   function updateLyricHighlighting(currentTime) {
     lastCurrentTime = currentTime;
     if (!lyricsLineEls.length) return;
@@ -630,16 +564,28 @@
     }
 
     var index = -1;
-    if (hasSyncedLyrics && syncedLyrics.length > 0) {
-      index = syncedIndexAt(currentTime);
+    if (hasSyncedLyrics && lyricTimeline.length > 0) {
+      index = window.SongRequestKaraoke
+        ? window.SongRequestKaraoke.lineIndexAt(lyricTimeline, currentTime)
+        : -1;
     } else if (plainLyricLines.length > 0 && totalTimeSecs > 0) {
-      var pct = Math.min(currentTime / totalTimeSecs, 1);
-      index = Math.min(Math.floor(pct * plainLyricLines.length), plainLyricLines.length - 1);
+      index = window.SongRequestKaraoke
+        ? window.SongRequestKaraoke.plainLineIndexAt(plainLyricLines.length, currentTime, totalTimeSecs)
+        : -1;
     }
 
     if (index === lastHighlightIndex) return;
     lastHighlightIndex = index;
-    setLineClasses(index);
+
+    var active = window.SongRequestKaraoke
+      ? window.SongRequestKaraoke.setLineState(lyricsLineEls, index, {
+        activeClass: 'active',
+        prevClass: 'prev'
+      })
+      : null;
+    if (active && window.SongRequestKaraoke) {
+      window.SongRequestKaraoke.scrollToElement(presLyrics, active, false);
+    }
   }
 
   // ── Event handlers ──
