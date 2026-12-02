@@ -129,11 +129,16 @@
       // animation frames, so a slightly longer fade stays fluent without the
       // syllable looking late.
       var duration = Math.max(0.01, Number(unit.end) - Number(unit.start));
-      var smooth = Math.min(0.18, Math.max(0.06, duration * 0.55));
-      span.style.setProperty('--karaoke-smooth', smooth.toFixed(3) + 's');
-      var liftTime = Math.min(0.18, Math.max(0.07, duration * 0.50));
+      // Progress is recomputed every animation frame from the interpolated
+      // clock, so the wipe naturally takes the syllable's allocated duration.
+      // Keep the CSS bridge to one frame; the old 60-180 ms bridge made every
+      // syllable finish at roughly the same speed (and left tails behind).
+      span.style.setProperty('--karaoke-smooth', '0.001s');
+      // Colour/lift are one-shot transitions: give them the syllable's own
+      // time slice instead of a shared fixed duration.
+      var liftTime = Math.min(1.5, Math.max(0.04, duration));
       span.style.setProperty('--karaoke-lift-time', liftTime.toFixed(3) + 's');
-      var colorTime = Math.min(0.16, Math.max(0.06, duration * 0.45));
+      var colorTime = Math.min(1.5, Math.max(0.04, duration * 0.85));
       span.style.setProperty('--karaoke-color-time', colorTime.toFixed(3) + 's');
 
       element.appendChild(span);
@@ -584,16 +589,37 @@
    * module also starts/stops its interpolated clock so the wipe keeps moving
    * between the host's ~4 Hz position updates.
    */
-  function update(container, currentTime, playing) {
+  function update(container, timeValue, playing) {
     if (!container) return;
-    lastTime = Number(currentTime) || 0;
 
-    if (playing != null) {
-      clock.playing = !!playing;
+    var incoming = Number(timeValue) || 0;
+    var wasPlaying = clock.playing;
+    var predicted = currentTime();
+    if (playing != null) clock.playing = !!playing;
+
+    if (clock.playing) {
+      if (!wasPlaying) {
+        clock.base = incoming;
+        clock.stamp = nowMs();
+      } else if (incoming < predicted - 0.35) {
+        // A real backwards seek: allow the clock to move back.
+        clock.base = incoming;
+        clock.stamp = nowMs();
+      } else if (incoming < predicted) {
+        // A stale/early host tick must not make the karaoke clock (and the
+        // active syllable) jump backwards for one frame.
+        clock.base = Math.max(incoming, predicted - 0.04);
+        clock.stamp = nowMs();
+      } else {
+        clock.base = incoming;
+        clock.stamp = nowMs();
+      }
+    } else {
+      clock.base = incoming;
+      clock.stamp = nowMs();
     }
-    clock.base = lastTime;
-    clock.stamp = nowMs();
 
+    lastTime = clock.playing ? clock.base : incoming;
     register(container);
     paint(container, lastTime);
 

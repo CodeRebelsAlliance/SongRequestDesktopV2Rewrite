@@ -141,8 +141,10 @@
   var playlistRenderToken = 0;
   var currentAlbum = null;
   var albumReturnTab = 'home';
+  var albumLoadToken = 0;
   var currentArtist = null;
   var artistReturnTab = 'home';
+  var artistLoadToken = 0;
   var playerReturnTab = 'home';
   var playerOpenedLocally = false;
   // The queue sheet is usually closed. Rendering it on every host update was a
@@ -155,10 +157,13 @@
   var feed = null;
   var feedAt = 0;
 
-  var lib = { mode: 'songs', page: 0, total: 0, loading: false, query: '', sortBy: 'title', descending: false };
+  var lib = { mode: 'overview', page: 0, total: 0, loading: false, query: '', sortBy: 'title', descending: false };
   var libSongs = [];
   var recentSongs = [];
   var playlists = [];
+  var overviewPlaylists = [];
+  var overviewRecent = [];
+  var overviewAt = 0;
   var recentAt = 0;
   var playlistsAt = 0;
   var libAt = 0;
@@ -182,6 +187,7 @@
   })();
 
   var lyrics = { synced: [], plain: [], active: -1, syncOffset: 0, fontScale: 1, hidden: false, karaokeTimes: [] };
+  var lastLyricHighlightTime = -1;
   // Lyrics are only turned into DOM while the lyrics view is open. The payload
   // is kept so opening the view is instant.
   var lyricData = null;
@@ -608,13 +614,15 @@
     if (title) {
       title.textContent = mode === 'playlists' ? 'Playlists'
         : mode === 'recent' ? 'Recently Played'
-        : 'Library';
+        : mode === 'overview' ? 'Library'
+        : 'Songs';
     }
 
     // On a car screen the search field stays visible even while playlists are
     // shown, so there is always a way to search; typing switches to songs.
     var car = document.documentElement.getAttribute('data-car') === '1';
     $('mm-lib-search-wrap').hidden = mode !== 'songs' && !car;
+    $('mm-lib-overview').hidden = mode !== 'overview';
     $('mm-lib-songs').hidden = mode !== 'songs';
     $('mm-lib-recent').hidden = mode !== 'recent';
     $('mm-lib-playlists').hidden = mode !== 'playlists';
@@ -630,8 +638,8 @@
     var sort = $('mm-library-sort');
     var select = $('mm-library-select');
     if (sort) sort.hidden = lib.mode !== 'songs';
-    if (select) select.hidden = lib.mode === 'playlists';
-    if (lib.mode === 'playlists' && libSelecting) setLibrarySelecting(false);
+    if (select) select.hidden = lib.mode === 'playlists' || lib.mode === 'overview';
+    if ((lib.mode === 'playlists' || lib.mode === 'overview') && libSelecting) setLibrarySelecting(false);
   }
 
   // Switches the library to the song list without clearing a query the user is
@@ -646,6 +654,7 @@
     var title = $('mm-library-title');
     if (title) title.textContent = 'Library';
     $('mm-lib-search-wrap').hidden = false;
+    $('mm-lib-overview').hidden = true;
     $('mm-lib-songs').hidden = false;
     $('mm-lib-recent').hidden = true;
     $('mm-lib-playlists').hidden = true;
@@ -657,6 +666,19 @@
   function loadLibrary(force, more) {
     var key = lib.mode + '|' + lib.query + '|' + lib.sortBy + '|' + lib.descending;
     var fresh = libAt > 0 && key === libKey && Date.now() - libAt < 20000;
+
+    if (lib.mode === 'overview') {
+      if (!force && overviewAt > 0 && Date.now() - overviewAt < 15000) { markBootReady(); return; }
+      request('getPlaylists').then(function (data) {
+        overviewPlaylists = (data && data.playlists) || [];
+        return request('getPlayHistory', { count: 12 });
+      }).then(function (data) {
+        overviewRecent = (data && data.history) || [];
+        overviewAt = Date.now();
+        renderLibraryOverview();
+      }).catch(function () { renderLibraryOverview(); });
+      return;
+    }
 
     if (lib.mode === 'recent') {
       // Tab switches reuse the list that is already in the DOM.
@@ -785,6 +807,39 @@
             '</button>';
         }).join('')
       : '<div class="mm-empty"><i class="fas fa-list"></i><span>No playlists yet</span></div>';
+    markBootReady();
+  }
+
+  function renderLibraryOverview() {
+    var host = $('mm-lib-overview');
+    if (!host) return;
+
+    var lists = overviewPlaylists.slice(0, 6);
+    var recent = overviewRecent.slice(0, 6);
+    var html = '';
+
+    if (lists.length) {
+      html += '<section class="mm-row">' +
+        '<h3>Playlists</h3>' +
+        '<div class="mm-scroller">' + lists.map(playlistCard).join('') + '</div>' +
+        '</section>';
+    }
+
+    if (recent.length) {
+      html += '<section class="mm-row">' +
+        '<h3>Recently played</h3>' +
+        '<div class="mm-list">' + recent.map(songRow).join('') + '</div>' +
+        '</section>';
+    }
+
+    if (!html) {
+      html = '<div class="mm-empty"><i class="fas fa-compact-disc"></i>' +
+        '<span>Your library is empty</span>' +
+        '<button class="mm-btn" id="mm-overview-import"><i class="fas fa-folder-plus"></i> Import music</button></div>';
+    }
+
+    host.innerHTML = html;
+    patchThumbnails(host, 0);
     markBootReady();
   }
 
@@ -965,25 +1020,93 @@
   }
 
   // ── Album detail ─────────────────────────────────────────
+  function setDetailLoading(kind, loading) {
+    var el = $(kind === 'album' ? 'mm-album-loading' : 'mm-artist-loading');
+    if (el) el.hidden = !loading;
+  }
+
+  function beginAlbumLoad() {
+    if (currentTab !== 'album') albumReturnTab = currentTab;
+    currentTab = 'album';
+    for (var name in views) views[name].hidden = name !== 'album';
+    animateView('album');
+    closeQueue(false);
+    updateMini();
+    setDetailLoading('album', true);
+    if (!currentAlbum) {
+      $('mm-album-title').textContent = 'Album';
+      $('mm-album-sub').textContent = 'Loading…';
+      $('mm-album-meta').textContent = '';
+      $('mm-album-art').innerHTML = '<i class="fas fa-compact-disc"></i>';
+      $('mm-album-list').innerHTML = '<div class="mm-empty"><i class="fas fa-circle-notch fa-spin"></i><span>Loading album…</span></div>';
+      ['mm-album-play', 'mm-album-shuffle', 'mm-album-queue'].forEach(function (id) {
+        var btn = $(id);
+        if (btn) btn.disabled = true;
+      });
+    }
+    return ++albumLoadToken;
+  }
+
+  function beginArtistLoad() {
+    if (currentTab !== 'artist') artistReturnTab = currentTab;
+    currentTab = 'artist';
+    for (var name in views) views[name].hidden = name !== 'artist';
+    animateView('artist');
+    closeQueue(false);
+    updateMini();
+    setDetailLoading('artist', true);
+    if (!currentArtist) {
+      $('mm-artist-title').textContent = 'Artist';
+      $('mm-artist-sub').textContent = 'Loading…';
+      $('mm-artist-meta').textContent = '';
+      $('mm-artist-art').innerHTML = '<i class="fas fa-user-music"></i>';
+      $('mm-artist-bio').hidden = true;
+      $('mm-artist-albums').innerHTML = '<div class="mm-empty"><i class="fas fa-circle-notch fa-spin"></i><span>Loading artist…</span></div>';
+      $('mm-artist-tracks').innerHTML = '';
+      ['mm-artist-play', 'mm-artist-shuffle', 'mm-artist-queue'].forEach(function (id) {
+        var btn = $(id);
+        if (btn) btn.disabled = true;
+      });
+    }
+    return ++artistLoadToken;
+  }
+
   function openAlbum(id, refresh) {
     if (!id) return;
     var query = { albumId: id };
     if (refresh) { query.refresh = true; toast('Refreshing album metadata…', 'info'); }
+    var token = beginAlbumLoad();
     request('getAlbum', query, 60000).then(function (data) {
-      if (!data || data.error) { toast((data && data.error) || 'Album not found', 'error'); return; }
+      if (token !== albumLoadToken) return;
+      setDetailLoading('album', false);
+      if (!data || data.error) { toast((data && data.error) || 'Album not found', 'error'); if (!currentAlbum) closeAlbum(); return; }
       showAlbum(data);
-    }).catch(function (error) { toast(error.message, 'error'); });
+    }).catch(function (error) {
+      if (token !== albumLoadToken) return;
+      setDetailLoading('album', false);
+      toast(error.message, 'error');
+      if (!currentAlbum) closeAlbum();
+    });
   }
 
   function openAlbumForSong(songId) {
     if (!songId) return;
+    var token = beginAlbumLoad();
     request('getAlbum', { songId: songId }, 60000).then(function (data) {
-      if (!data || data.error) { toast((data && data.error) || 'Album not found', 'error'); return; }
+      if (token !== albumLoadToken) return;
+      setDetailLoading('album', false);
+      if (!data || data.error) { toast((data && data.error) || 'Album not found', 'error'); if (!currentAlbum) closeAlbum(); return; }
       showAlbum(data);
-    }).catch(function (error) { toast(error.message, 'error'); });
+    }).catch(function (error) {
+      if (token !== albumLoadToken) return;
+      setDetailLoading('album', false);
+      toast(error.message, 'error');
+      if (!currentAlbum) closeAlbum();
+    });
   }
 
   function showAlbum(data) {
+    setDetailLoading('album', false);
     if (libSelecting) setLibrarySelecting(false);
     if (currentTab !== 'album') albumReturnTab = currentTab;
     currentAlbum = data;
@@ -1065,6 +1188,8 @@
   }
 
   function closeAlbum() {
+    albumLoadToken++;
+    setDetailLoading('album', false);
     currentAlbum = null;
     setTab(albumReturnTab || 'home');
   }
@@ -1074,21 +1199,38 @@
     if (!id) return;
     var query = { artistId: id };
     if (refresh) { query.refresh = true; toast('Refreshing artist metadata…', 'info'); }
+    var token = beginArtistLoad();
     request('getArtist', query, 60000).then(function (data) {
-      if (!data || data.error) { toast((data && data.error) || 'Artist not found', 'error'); return; }
+      if (token !== artistLoadToken) return;
+      setDetailLoading('artist', false);
+      if (!data || data.error) { toast((data && data.error) || 'Artist not found', 'error'); if (!currentArtist) closeArtist(); return; }
       showArtist(data);
-    }).catch(function (error) { toast(error.message, 'error'); });
+    }).catch(function (error) {
+      if (token !== artistLoadToken) return;
+      setDetailLoading('artist', false);
+      toast(error.message, 'error');
+      if (!currentArtist) closeArtist();
+    });
   }
 
   function openArtistForSong(songId) {
     if (!songId) return;
+    var token = beginArtistLoad();
     request('getArtist', { songId: songId }, 60000).then(function (data) {
-      if (!data || data.error) { toast((data && data.error) || 'Artist not found', 'error'); return; }
+      if (token !== artistLoadToken) return;
+      setDetailLoading('artist', false);
+      if (!data || data.error) { toast((data && data.error) || 'Artist not found', 'error'); if (!currentArtist) closeArtist(); return; }
       showArtist(data);
-    }).catch(function (error) { toast(error.message, 'error'); });
+    }).catch(function (error) {
+      if (token !== artistLoadToken) return;
+      setDetailLoading('artist', false);
+      toast(error.message, 'error');
+      if (!currentArtist) closeArtist();
+    });
   }
 
   function showArtist(data) {
+    setDetailLoading('artist', false);
     if (libSelecting) setLibrarySelecting(false);
     if (currentTab !== 'artist') artistReturnTab = currentTab;
     currentArtist = data;
@@ -1167,6 +1309,8 @@
   }
 
   function closeArtist() {
+    artistLoadToken++;
+    setDetailLoading('artist', false);
     currentArtist = null;
     setTab(artistReturnTab || 'home');
   }
@@ -1550,6 +1694,7 @@
     lyrics.syncOffset = Math.max(-5, Math.min(5, Math.round(value * 4) / 4));
     updateLyricsSyncUi();
     lyrics.active = -1;
+    lastLyricHighlightTime = -1;
     highlightLyrics(now.time);
   }
 
@@ -1661,7 +1806,10 @@
         var timed = karaokeLine && isFinite(Number(karaokeLine.time))
           ? Number(karaokeLine.time)
           : Number(item.time) || 0;
-        lyricTimed.push({ time: timed, empty: !String(item.text || '').trim() });
+        var timedEnd = karaokeLine && isFinite(Number(karaokeLine.end))
+          ? Number(karaokeLine.end)
+          : null;
+        lyricTimed.push({ time: timed, end: timedEnd, empty: !String(item.text || '').trim() });
         lyricLineEls.push(line);
         fragment.appendChild(line);
       }
@@ -1700,7 +1848,8 @@
     if (lyricsOpen) highlightLyrics(now.time, true);
   }
 
-  // Last non-empty timed line at/before the given time (binary search).
+  // Last non-empty timed line at/before the given time (binary search). A line
+  // stops being active at its own end instead of lasting until the next cue.
   function lyricIndexAt(time) {
     var lo = 0;
     var hi = lyricTimed.length - 1;
@@ -1714,8 +1863,12 @@
         hi = mid - 1;
       }
     }
-    while (found >= 0 && lyricTimed[found].empty) found--;
-    return found;
+    while (found >= 0) {
+      var entry = lyricTimed[found];
+      if (!entry.empty && (entry.end == null || time <= entry.end + 0.08)) return found;
+      found--;
+    }
+    return -1;
   }
 
   function highlightLyrics(time, force) {
@@ -1723,6 +1876,19 @@
     if (lyricsDirty) renderLyricsNow();
 
     var adjustedTime = time + lyrics.syncOffset;
+    if (lastLyricHighlightTime >= 0) {
+      if (adjustedTime < lastLyricHighlightTime - 0.35) {
+        // A real backward seek.
+        lastLyricHighlightTime = adjustedTime;
+      } else if (adjustedTime < lastLyricHighlightTime) {
+        // Do not let a stale host tick rewind the active line for one frame.
+        adjustedTime = lastLyricHighlightTime;
+      } else {
+        lastLyricHighlightTime = adjustedTime;
+      }
+    } else {
+      lastLyricHighlightTime = adjustedTime;
+    }
     if (window.SongRequestKaraoke) {
       window.SongRequestKaraoke.update(lyricsEl, adjustedTime, now.playing);
     }
@@ -2336,6 +2502,7 @@
       lyrics.plain = [];
       lyrics.active = -1;
       lyrics.syncOffset = 0;
+      lastLyricHighlightTime = -1;
       lyricData = null;
       lyricLineEls = [];
       lyricTimed = [];
@@ -2428,6 +2595,12 @@
   // tap, which started two decoders and crashed the mobile app.
   bindTapList($('mm-lib-songs'), function (kind, id) { if (kind === 'song') playSong(id); }, true);
   bindTapList($('mm-lib-recent'), function (kind, id) { if (kind === 'song') playSong(id); }, true);
+  bindTapList($('mm-lib-overview'), function (kind, id) {
+    if (kind === 'song') playSong(id);
+    else if (kind === 'playlist') openPlaylist(id);
+    else if (kind === 'album') openAlbum(id);
+    else if (kind === 'artist') openArtist(id);
+  });
   bindTapList($('mm-lib-playlists'), function (kind, id) { if (kind === 'playlist') openPlaylist(id); });
   bindTapList($('mm-playlist-list'), function (kind, id) { if (kind === 'song') playSong(id); });
   bindTapList($('mm-album-list'), function (kind, id) { if (kind === 'song') playSong(id); });
@@ -2611,6 +2784,7 @@
     var position = Math.max(0, Math.min(1, seekEl.value / 1000));
     seekDragging = false;
     now.time = position * total;
+    lastLyricHighlightTime = -1;
     send('seek', { position: position });
     updateSeekUi();
   });
@@ -2695,6 +2869,9 @@
 
   // Empty library: import music.
   $('mm-home-import').addEventListener('click', function () { send('importLibrary', { mode: 'files' }); });
+  document.addEventListener('click', function (event) {
+    if (event.target.closest('#mm-overview-import')) send('importLibrary', { mode: 'files' });
+  });
 
   // ── Bottom sheet / player options ────────────────────────
   var sheet = $('mm-sheet');

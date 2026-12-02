@@ -108,6 +108,7 @@ public sealed class AppHost : IDisposable
         Host.Music.NowPlayingTick += OnMiniPlayerTick;
         _page.MiniPlayerTapped += () => _page.Select("player");
         _page.MiniPlayTapped += () => MainThread.BeginInvokeOnMainThread(() => Host.Music.TogglePlayPause());
+        _page.MiniNextTapped += () => MainThread.BeginInvokeOnMainThread(() => Host.Music.Next());
 
         if (CarModeState.IsCarMode) ApplyCarMode();
 

@@ -48,10 +48,12 @@
   const lyricsHiddenPlaceholder = document.getElementById('lyrics-hidden-placeholder');
   let syncedLyrics = [];
   let karaokeLineTimes = [];
+  let karaokeLineEnds = [];
   let plainLyricLines = [];
   let hasSyncedLyrics = false;
   let totalTimeSecs = 0;
   let lastHighlightIndex = -1;
+  let lastLyricHighlightTime = -1;
   let lastCurrentTime = 0;
 
   // Lyrics sync offset
@@ -1074,6 +1076,7 @@
         s.fill.style.transition = '';
         s.fill.style.width = (finalPos * 100) + '%';
         isSeeking = false;
+        lastLyricHighlightTime = -1;
         // Pulse animation
         s.track.classList.remove('seek-pulse');
         void s.track.offsetWidth;
@@ -1222,9 +1225,11 @@
       // Reset lyrics for new song
       syncedLyrics = [];
       karaokeLineTimes = [];
+      karaokeLineEnds = [];
       plainLyricLines = [];
       hasSyncedLyrics = false;
       lastHighlightIndex = -1;
+      lastLyricHighlightTime = -1;
       lastCurrentTime = 0;
       animateSyncToZero();
       renderLyricsLoading();
@@ -1735,6 +1740,7 @@
     lyricsContainer.innerHTML = '';
     syncedLyrics = [];
     karaokeLineTimes = [];
+    karaokeLineEnds = [];
     plainLyricLines = [];
     hasSyncedLyrics = false;
 
@@ -1753,10 +1759,14 @@
     if (data.syncedLyrics && data.syncedLyrics.length > 0) {
       syncedLyrics = data.syncedLyrics;
       hasSyncedLyrics = true;
+      karaokeLineTimes = [];
+      karaokeLineEnds = [];
       if (data.karaoke && data.karaoke.lines) {
         for (var kt = 0; kt < data.karaoke.lines.length; kt++) {
           var karaokeTime = Number(data.karaoke.lines[kt].time);
+          var karaokeEnd = Number(data.karaoke.lines[kt].end);
           karaokeLineTimes[kt] = isFinite(karaokeTime) ? karaokeTime : null;
+          karaokeLineEnds[kt] = isFinite(karaokeEnd) ? karaokeEnd : null;
         }
       }
       for (var i = 0; i < data.syncedLyrics.length; i++) {
@@ -1817,6 +1827,17 @@
     if (lines.length === 0) return;
 
     var adjustedTime = currentTime + lyricsSyncOffset;
+    if (lastLyricHighlightTime >= 0) {
+      if (adjustedTime < lastLyricHighlightTime - 0.35) {
+        lastLyricHighlightTime = adjustedTime;
+      } else if (adjustedTime < lastLyricHighlightTime) {
+        adjustedTime = lastLyricHighlightTime;
+      } else {
+        lastLyricHighlightTime = adjustedTime;
+      }
+    } else {
+      lastLyricHighlightTime = adjustedTime;
+    }
     if (window.SongRequestKaraoke) window.SongRequestKaraoke.update(lyricsContainer, adjustedTime);
     var index = -1;
     if (hasSyncedLyrics && syncedLyrics.length > 0) {
@@ -1824,7 +1845,12 @@
         var lineTime = karaokeLineTimes[i];
         if (lineTime == null || !isFinite(lineTime)) lineTime = syncedLyrics[i].time;
         if (lineTime <= adjustedTime) {
-          if (String(syncedLyrics[i].text || '').trim()) index = i;
+          var lineEnd = karaokeLineEnds[i];
+          var text = String(syncedLyrics[i].text || '').trim();
+          if (text && (lineEnd == null || !isFinite(lineEnd) || adjustedTime <= lineEnd + 0.08))
+            index = i;
+          else if (text)
+            index = -1;
         } else break;
       }
     } else if (plainLyricLines.length > 0) {
@@ -1833,11 +1859,8 @@
       index = Math.round(progress * Math.max(0, plainLyricLines.length - 1));
     }
 
-    var domIndex = index + 1;
-
-    if (domIndex < 0 || domIndex >= lines.length) return;
+    var domIndex = index >= 0 ? index + 1 : -1;
     if (domIndex === lastHighlightIndex) return;
-
     lastHighlightIndex = domIndex;
 
     lines.forEach(function(line, i) {
@@ -1846,7 +1869,7 @@
         if (playerBar.classList.contains('expanded') && window.SongRequestKaraoke) {
           window.SongRequestKaraoke.scrollToElement(lyricsContainer, line, false);
         }
-      } else if (i === domIndex - 1) {
+      } else if (domIndex > 0 && i === domIndex - 1) {
         line.className = 'lyrics-line prev';
       } else {
         line.className = 'lyrics-line';
@@ -1867,6 +1890,7 @@
     lyricsSyncOffset = Math.max(-5, Math.min(5, lyricsSyncOffset));
     updateSyncDisplay();
     lastHighlightIndex = -1;
+    lastLyricHighlightTime = -1;
     if (lastCurrentTime >= 0) updateLyricHighlighting(lastCurrentTime);
   }
 
@@ -1884,6 +1908,7 @@
       if (Math.abs(lyricsSyncOffset) < 0.001) lyricsSyncOffset = 0;
       updateSyncDisplay();
       lastHighlightIndex = -1;
+      lastLyricHighlightTime = -1;
       if (lastCurrentTime >= 0) updateLyricHighlighting(lastCurrentTime);
       if (t < 1) syncAnimFrame = requestAnimationFrame(tick);
       else { lyricsSyncOffset = 0; updateSyncDisplay(); syncAnimFrame = null; }

@@ -22,6 +22,7 @@
   // State
   var syncedLyrics = [];
   var karaokeLineTimes = [];
+  var karaokeLineEnds = [];
   var plainLyricLines = [];
   var presChapters = [];
   var hasSyncedLyrics = false;
@@ -330,10 +331,13 @@
     if (data.syncedLyrics && data.syncedLyrics.length > 0) {
       syncedLyrics = data.syncedLyrics;
       karaokeLineTimes = [];
+      karaokeLineEnds = [];
       if (data.karaoke && data.karaoke.lines) {
         for (var kt = 0; kt < data.karaoke.lines.length; kt++) {
           var karaokeTime = Number(data.karaoke.lines[kt].time);
+          var karaokeEnd = Number(data.karaoke.lines[kt].end);
           karaokeLineTimes[kt] = isFinite(karaokeTime) ? karaokeTime : null;
+          karaokeLineEnds[kt] = isFinite(karaokeEnd) ? karaokeEnd : null;
         }
       }
       hasSyncedLyrics = true;
@@ -580,8 +584,14 @@
         hi = mid - 1;
       }
     }
-    while (found >= 0 && !String(syncedLyrics[found].text || '').trim()) found--;
-    return found;
+    while (found >= 0) {
+      var text = String(syncedLyrics[found].text || '').trim();
+      var lineEnd = karaokeLineEnds[found];
+      if (text && (lineEnd == null || !isFinite(lineEnd) || time <= lineEnd + 0.08))
+        return found;
+      found--;
+    }
+    return -1;
   }
 
   function setLineClasses(index) {

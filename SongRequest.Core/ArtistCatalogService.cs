@@ -100,13 +100,15 @@ public sealed class ArtistCatalogService
         {
             foreach (var recommendation in RecommendationEngine.Recommend(data, 300))
             {
-                var name = EffectiveArtist(recommendation.Song);
-                if (string.IsNullOrWhiteSpace(name)) continue;
-                var artistId = ArtistId(name);
-                scores.TryGetValue(artistId, out var score);
-                scores[artistId] = score + recommendation.Score;
-                if (!reasons.ContainsKey(artistId) && !string.IsNullOrWhiteSpace(recommendation.Reason))
-                    reasons[artistId] = recommendation.Reason;
+                foreach (var name in EffectiveArtists(recommendation.Song))
+                {
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    var artistId = ArtistId(name);
+                    scores.TryGetValue(artistId, out var score);
+                    scores[artistId] = score + recommendation.Score;
+                    if (!reasons.ContainsKey(artistId) && !string.IsNullOrWhiteSpace(recommendation.Reason))
+                        reasons[artistId] = recommendation.Reason;
+                }
             }
         }
         catch { }
@@ -193,8 +195,7 @@ public sealed class ArtistCatalogService
         lock (_library.Data) songs = _library.Data.Songs.ToArray();
         return songs
             .Where(s => s != null && s.FileStatus == FileStatus.Present &&
-                        !string.IsNullOrWhiteSpace(EffectiveArtist(s)) &&
-                        ArtistId(EffectiveArtist(s)) == artistId)
+                        EffectiveArtists(s).Any(a => ArtistId(a) == artistId))
             .OrderBy(s => s.Album, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.Disc == 0 ? 1 : s.Disc)
             .ThenBy(s => s.Track)
@@ -209,13 +210,15 @@ public sealed class ArtistCatalogService
         lock (_library.Data) song = _library.Data.FindSong(songId);
         if (song == null) return;
 
-        var artist = EffectiveArtist(song);
-        if (string.IsNullOrWhiteSpace(artist)) return;
+        var artists = EffectiveArtists(song);
+        if (artists.Count == 0) return;
 
         lock (_cacheLock)
         {
-            if (_cache.Remove(ArtistId(artist)))
-                SaveCache(_cachePath, SnapshotCache());
+            bool removed = false;
+            foreach (var artist in artists)
+                removed |= _cache.Remove(ArtistId(artist));
+            if (removed) SaveCache(_cachePath, SnapshotCache());
         }
     }
 
@@ -334,26 +337,26 @@ public sealed class ArtistCatalogService
         LibrarySong[] songs;
         lock (_library.Data) songs = _library.Data.Songs.ToArray();
 
-        var groups = new Dictionary<string, List<LibrarySong>>(StringComparer.OrdinalIgnoreCase);
+        var groups = new Dictionary<string, (string Name, List<LibrarySong> Songs)>(StringComparer.OrdinalIgnoreCase);
         foreach (var song in songs)
         {
             if (song == null || song.FileStatus != FileStatus.Present) continue;
-            var artist = EffectiveArtist(song);
-            if (string.IsNullOrWhiteSpace(artist)) continue;
-
-            var id = ArtistId(artist);
-            if (!groups.TryGetValue(id, out var list))
+            foreach (var artist in EffectiveArtists(song))
             {
-                list = new List<LibrarySong>();
-                groups[id] = list;
+                var id = ArtistId(artist);
+                if (!groups.TryGetValue(id, out var group))
+                {
+                    group = (artist, new List<LibrarySong>());
+                    groups[id] = group;
+                }
+                group.Songs.Add(song);
             }
-            list.Add(song);
         }
 
         return groups.Select(kv =>
         {
-            var list = kv.Value;
-            var name = EffectiveArtist(list[0]);
+            var list = kv.Value.Songs;
+            var name = kv.Value.Name;
             return new LocalArtist
             {
                 Id = kv.Key,
@@ -454,7 +457,7 @@ public sealed class ArtistCatalogService
     private static ArtistTrackInfo ToTrack(LibrarySong song) => new()
     {
         Title = song.Title,
-        Artist = EffectiveArtist(song),
+        Artist = string.IsNullOrWhiteSpace(song.Artist) ? EffectiveArtist(song) : song.Artist,
         Album = song.Album,
         Year = song.Year,
         Track = song.Track,
@@ -511,7 +514,17 @@ public sealed class ArtistCatalogService
     private static string EffectiveArtist(LibrarySong? song)
     {
         if (song == null) return string.Empty;
-        return !string.IsNullOrWhiteSpace(song.Artist) ? song.Artist.Trim() : (song.AlbumArtist ?? string.Empty).Trim();
+        var artists = EffectiveArtists(song);
+        return artists.Count > 0 ? artists[0] : string.Empty;
+    }
+
+    /// <summary>All individual artists credited on a song (split from ";", "," and feat.).</summary>
+    private static IReadOnlyList<string> EffectiveArtists(LibrarySong? song)
+    {
+        if (song == null) return Array.Empty<string>();
+        var artists = ArtistNames.Split(song.Artist);
+        if (artists.Count > 0) return artists;
+        return ArtistNames.Split(song.AlbumArtist);
     }
 
     private static bool Contains(string? value, string term)

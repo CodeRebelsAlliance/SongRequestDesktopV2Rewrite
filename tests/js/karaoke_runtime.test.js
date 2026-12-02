@@ -353,3 +353,46 @@ test('the shared clock interpolates the wipe between host position updates', () 
 
   karaoke.setPlaying(false);
 });
+
+test('a slightly stale host tick cannot make the karaoke wipe jump backwards', () => {
+  const harness = createHarness();
+  const karaoke = harness.karaoke;
+  karaoke.setEnabled(true);
+
+  const container = new Element('div');
+  const line = addLine(karaoke, container, 0, [
+    { start: 0, end: 2, text: 'steady', wordIndex: 0 }
+  ], 0, 2);
+  const span = spans(line)[0];
+
+  harness.setNow(0);
+  karaoke.update(container, 1.0, true);
+  const before = parseFloat(span.style.getPropertyValue('--karaoke-progress'));
+
+  harness.setNow(100);
+  karaoke.update(container, 0.94, true); // ~60 ms behind the interpolated clock
+  const after = parseFloat(span.style.getPropertyValue('--karaoke-progress'));
+
+  assert.ok(after >= before, `progress regressed from ${before}% to ${after}%`);
+  assert.equal(span.classList.contains('is-active'), true);
+  karaoke.setPlaying(false);
+});
+
+test('each syllable animation uses its own time slice', () => {
+  const harness = createHarness();
+  const karaoke = harness.karaoke;
+  karaoke.setEnabled(true);
+
+  const container = new Element('div');
+  const line = addLine(karaoke, container, 0, [
+    { start: 0, end: 0.2, text: 'short', wordIndex: 0 },
+    { start: 0.2, end: 1.2, text: 'long', wordIndex: 1 }
+  ], 0, 1.2);
+  const [shortSpan, longSpan] = spans(line);
+
+  const shortLift = parseFloat(shortSpan.style.getPropertyValue('--karaoke-lift-time'));
+  const longLift = parseFloat(longSpan.style.getPropertyValue('--karaoke-lift-time'));
+
+  assert.ok(longLift > shortLift * 2, `long syllable lift ${longLift}s should exceed short ${shortLift}s`);
+  karaoke.setPlaying(false);
+});

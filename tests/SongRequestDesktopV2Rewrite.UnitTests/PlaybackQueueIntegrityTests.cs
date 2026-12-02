@@ -277,3 +277,68 @@ public class AutoplayStartTests : IDisposable
         Assert.True(engine.IsPlaying || engine.IsPreparingPlayback);
     }
 }
+
+public class AutoAdvancePrefetchTests : IDisposable
+{
+    private readonly Func<string, IAudioSource>? _previousProvider;
+    private readonly string _dir;
+
+    public AutoAdvancePrefetchTests()
+    {
+        _previousProvider = AudioSourceFactory.Provider;
+        _dir = TestSupport.NewTempDir("auto-advance");
+    }
+
+    public void Dispose()
+    {
+        AudioSourceFactory.Provider = _previousProvider;
+        try { Directory.Delete(_dir, recursive: true); } catch { }
+    }
+
+    [Fact]
+    public async Task ZeroCrossfade_AutoAdvance_UsesThePrefetchedReader()
+    {
+        var a = Path.Combine(_dir, "a.mp3");
+        var b = Path.Combine(_dir, "b.mp3");
+        File.WriteAllBytes(a, new byte[128]);
+        File.WriteAllBytes(b, new byte[128]);
+
+        int opens = 0;
+        var openedPaths = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        AudioSourceFactory.Provider = path =>
+        {
+            Interlocked.Increment(ref opens);
+            openedPaths.Enqueue(path);
+            return new FakeAudioSource(frames: 44100 * 10);
+        };
+
+        var engine = new MusicEngine
+        {
+            ConfigAccessor = () => new Config { NormalizeVolume = false },
+            CrossfadeSeconds = 0,
+            AutoTick = false
+        };
+        engine.OutputFactory = () => new FakeAudioOutput();
+        engine.AddSong(new Song("a", "artist", null, TimeSpan.FromSeconds(10), a) { PerceivedLoudness = -14 });
+        engine.AddSong(new Song("b", "artist", null, TimeSpan.FromSeconds(10), b) { PerceivedLoudness = -14 });
+        var first = new FakeAudioSource(frames: 44100 * 10) { CurrentTime = TimeSpan.FromSeconds(5) };
+        engine.StartPlayback(first);
+
+        engine.ProcessTick(); // starts opening b in the background
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (Volatile.Read(ref opens) == 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+        Assert.True(Volatile.Read(ref opens) >= 1, "next track was not prefetched");
+        await Task.Delay(100); // let the prefetch task hand the reader to the UI
+
+        first.CurrentTime = TimeSpan.FromSeconds(9.95);
+        engine.ProcessTick();
+
+        deadline = DateTime.UtcNow.AddSeconds(5);
+        while ((engine.Queue.Count == 0 || engine.Queue[0].Title != "b") && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+
+        Assert.Equal("b", engine.Queue[0].Title);
+        Assert.True(opens == 1, "opens=" + opens + " paths=" + string.Join("|", openedPaths)); // the transition reused the prefetched reader
+    }
+}

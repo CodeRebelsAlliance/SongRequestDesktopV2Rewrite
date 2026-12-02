@@ -56,15 +56,22 @@ test('soundboard uses a dedicated single audio file picker', () => {
   assert.match(pickers, /audio\/\*/);
 });
 
-test('Android CI keeps one fallback signing key between workflow runs', () => {
+test('Android CI fails closed when the release signing key is missing', () => {
   const root = path.join(__dirname, '..', '..');
   const workflow = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
 
-  assert.match(workflow, /\.android-signing/);
-  assert.match(workflow, /android-fallback-keystore-v2/);
-  assert.match(workflow, /keytool -genkeypair/);
-  assert.doesNotMatch(workflow, /path:\s*~\/\.android\/debug\.keystore/,
-    'the old cache path is not where .NET Android stores its debug key');
+  assert.doesNotMatch(workflow, /\.android-signing/,
+    'signing keys must not depend on an expiring Actions cache');
+  assert.doesNotMatch(workflow, /android-fallback-keystore-v2/);
+  assert.match(workflow, /ANDROID_KEYSTORE_BASE64/);
+  assert.match(workflow, /Missing Android release signing key/,
+    'publish builds must fail instead of generating a new certificate');
+  assert.match(workflow, /github\.event_name/,
+    'only pull-request builds may use a disposable debug key');
+  assert.match(workflow, /apksigner/);
+  assert.match(workflow, /ANDROID_EXPECTED_CERT_SHA256/);
+  assert.equal(fs.existsSync(path.join(root, 'packaging', 'android', 'fallback-debug.keystore')), false,
+    'a signing keystore must never be committed to a public repository');
 });
 
 test('Linux releases build AppImage and Flatpak packages', () => {
@@ -892,4 +899,56 @@ test('player artwork uses a stable square frame on desktop and mobile', () => {
   assert.match(desktop, /#expanded-artwork img \{[\s\S]*?object-fit: cover/);
   assert.match(desktop, /#player-bar-thumb \{[\s\S]*?width: 48px; height: 48px/);
   assert.match(mobile, /#mm-art \{ width: 100%; height: 100%; object-fit: cover; \}/);
+});
+
+test('mobile library opens with an overview and keeps all three list chips', () => {
+  const html = read('mobilemusic.html');
+  const js = read('mobilemusic.js');
+
+  assert.match(html, /data-lib="overview"/);
+  assert.match(html, /id="mm-lib-overview"/);
+  assert.match(html, /data-lib="songs"/);
+  assert.match(html, /data-lib="recent"/);
+  assert.match(html, /data-lib="playlists"/);
+  assert.match(js, /function renderLibraryOverview/);
+  assert.match(js, /overviewPlaylists/);
+  assert.match(js, /overviewRecent/);
+  assert.match(js, /mode: 'overview'/);
+});
+
+test('album and artist detail views show a loading state', () => {
+  const html = read('mobilemusic.html');
+  const js = read('mobilemusic.js');
+  const css = read('mobilemusic.css');
+
+  assert.match(html, /id="mm-album-loading"/);
+  assert.match(html, /id="mm-artist-loading"/);
+  assert.match(js, /function setDetailLoading/);
+  assert.match(js, /setDetailLoading\('album', true\)/);
+  assert.match(js, /setDetailLoading\('artist', true\)/);
+  assert.match(css, /\.mm-detail-loading/);
+});
+
+test('lyric highlighting uses karaoke line ends instead of waiting for the next cue', () => {
+  const desktop = read('musicplayer.js');
+  const mobile = read('mobilemusic.js');
+  const presentation = read('presentation.js');
+
+  assert.match(desktop, /karaokeLineEnds/);
+  assert.match(desktop, /adjustedTime <= lineEnd \+ 0\.08/);
+  assert.match(mobile, /lyricTimed\.push\(\{ time: timed, end: timedEnd/);
+  assert.match(mobile, /time <= entry\.end \+ 0\.08/);
+  assert.match(presentation, /karaokeLineEnds/);
+  assert.match(presentation, /time <= lineEnd \+ 0\.08/);
+});
+
+test('native mini player matches the music-page mini player and has next control', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', '..', 'SongRequest.Mobile', 'MainPage.cs'), 'utf8');
+  const host = fs.readFileSync(path.join(__dirname, '..', '..', 'SongRequest.Mobile', 'AppHost.cs'), 'utf8');
+
+  assert.match(page, /_miniNext/);
+  assert.match(page, /HeightRequest = 60/);
+  assert.match(page, /FontSize = 14/);
+  assert.match(page, /MiniNextTapped/);
+  assert.match(host, /MiniNextTapped/);
 });

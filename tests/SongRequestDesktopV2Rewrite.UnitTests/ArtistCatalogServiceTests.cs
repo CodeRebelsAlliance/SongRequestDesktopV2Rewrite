@@ -275,3 +275,58 @@ public class ArtistCatalogServiceTests
         Assert.All(recommended, a => Assert.False(string.IsNullOrWhiteSpace(a.Reason)));
     }
 }
+
+public class ArtistCatalogMultiArtistTests
+{
+    [Fact]
+    public void Grouping_CreatesEachArtistAndKeepsTheTrackInBoth()
+    {
+        using var library = new LibraryService();
+        lock (library.Data)
+        {
+            library.Data.Songs.Clear();
+            library.Data.Songs.Add(new LibrarySong
+            {
+                Id = "duet",
+                Title = "Duet",
+                Artist = "Artist A; Artist B",
+                AlbumArtist = "Artist A",
+                Album = "Album",
+                Duration = TimeSpan.FromMinutes(3),
+                FilePath = "/music/duet.mp3",
+                FileStatus = FileStatus.Present
+            });
+            library.Data.RebuildIndex();
+        }
+
+        var service = new ArtistCatalogService(library,
+            new AlbumCatalogService(library, new NoAlbumProvider(), Path.Combine(TestSupport.NewTempDir("multi-artist"), "album-cache.json")),
+            new NoArtistProvider());
+
+        var artists = service.GetArtists();
+        Assert.Equal(2, artists.Count);
+        Assert.Contains(artists, a => a.Name == "Artist A" && a.LocalTrackCount == 1);
+        Assert.Contains(artists, a => a.Name == "Artist B" && a.LocalTrackCount == 1);
+
+        var b = artists.Single(a => a.Name == "Artist B");
+        Assert.Single(service.GetLocalSongs(b.Id));
+    }
+
+    private sealed class NoArtistProvider : IArtistMetadataProvider
+    {
+        public Task<ArtistProviderResult> FindArtistAsync(string artist, CancellationToken ct = default)
+            => Task.FromResult(new ArtistProviderResult { Error = "none" });
+
+        public Task<ArtworkResult> FetchArtworkAsync(string url, CancellationToken ct = default)
+            => Task.FromResult(new ArtworkResult());
+    }
+
+    private sealed class NoAlbumProvider : IAlbumMetadataProvider
+    {
+        public Task<AlbumProviderResult> FindAlbumAsync(string album, string artist, uint year, CancellationToken ct = default)
+            => Task.FromResult(new AlbumProviderResult { Error = "none" });
+
+        public Task<ArtworkResult> FetchArtworkAsync(string url, CancellationToken ct = default)
+            => Task.FromResult(new ArtworkResult());
+    }
+}

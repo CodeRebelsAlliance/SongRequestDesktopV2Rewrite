@@ -8,6 +8,9 @@ metadata/artwork, and caches that provider payload.
 ## Grouping and identity
 
 - Group key: trimmed, lower-cased artist name, with runs of whitespace collapsed.
+- Multi-artist credits are split before grouping (`;`, `,`, `|`, `feat.`, `ft.`,
+  `featuring`). A song credited to “Artist A; Artist B” appears on both artist
+  pages, while the track keeps the complete display credit.
 - Fallback: when a track has no artist tag, its album artist is used.
 - Stable id: first 20 hex characters of a SHA-256 hash of the normalized name.
 - Missing files and songs with no artist at all are not grouped.

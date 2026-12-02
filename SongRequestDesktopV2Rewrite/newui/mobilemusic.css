@@ -1872,6 +1872,22 @@ input[type="search"] {
   padding: 1px 7px;
 }
 
+.mm-detail-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 16px 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(208, 188, 255, 0.10);
+  border: 1px solid rgba(208, 188, 255, 0.18);
+  color: var(--mm-primary);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.mm-detail-loading[hidden] { display: none !important; }
+
 .mm-album-hero {
   flex-shrink: 0;
   display: flex;
@@ -1944,3 +1960,22 @@ input[type="search"] {
   content-visibility: auto;
   contain-intrinsic-size: auto 58px;
 }
+
+/* Library overview: the landing state of the Library tab. It keeps the full
+   Songs / Recently played / Playlists views one chip away. */
+.mm-lib-overview { padding-bottom: 18px; }
+.mm-lib-overview[hidden] { display: none !important; }
+.mm-lib-overview .mm-row:first-child { margin-top: 2px; }
+.mm-lib-overview .mm-list { padding: 0 8px; }
+.mm-lib-overview .mm-song { margin: 0 8px 2px; }
+.mm-lib-overview .mm-empty { padding: 20px 16px; }
+.mm-overview-stats {
+  margin: 4px 16px 14px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(208, 188, 255, 0.13), rgba(208, 188, 255, 0.04));
+  border: 1px solid rgba(208, 188, 255, 0.16);
+  color: var(--mm-muted);
+  font-size: 12.5px;
+}
+.mm-overview-stats strong { color: var(--mm-text); font-size: 15px; }

@@ -45,8 +45,8 @@ public static class SongMetadataService
         // library values are the fallback for fields the format cannot store.
         var source = tags;
         snapshot.Title = Pick(source?.Title, song.Title);
-        snapshot.Artist = Pick(source?.Artist, song.Artist);
-        snapshot.AlbumArtist = Pick(source?.AlbumArtist, song.AlbumArtist);
+        snapshot.Artist = ArtistNames.Join(ArtistNames.Split(Pick(source?.Artist, song.Artist)));
+        snapshot.AlbumArtist = ArtistNames.Join(ArtistNames.Split(Pick(source?.AlbumArtist, song.AlbumArtist)));
         snapshot.Album = Pick(source?.Album, song.Album);
         snapshot.Genre = Pick(source?.Genre, song.Genre);
         snapshot.Year = source is { Year: > 0 } ? source.Year : song.Year;
@@ -189,8 +189,9 @@ public static class SongMetadataService
     public static void ApplyEdit(LibrarySong song, SongMetadataEdit edit)
     {
         song.Title = edit.Title?.Trim() ?? string.Empty;
-        song.Artist = string.IsNullOrWhiteSpace(edit.Artist) ? "Unknown" : edit.Artist.Trim();
-        song.AlbumArtist = edit.AlbumArtist?.Trim() ?? string.Empty;
+        var artistNames = ArtistNames.Split(edit.Artist);
+        song.Artist = artistNames.Count == 0 ? "Unknown" : ArtistNames.Join(artistNames);
+        song.AlbumArtist = ArtistNames.Join(ArtistNames.Split(edit.AlbumArtist));
         song.Album = edit.Album?.Trim() ?? string.Empty;
         song.Genre = edit.Genre?.Trim() ?? string.Empty;
         song.Year = edit.Year;
@@ -284,8 +285,8 @@ public static class SongMetadataService
         var data = new TagData
         {
             Title = tag.Title ?? string.Empty,
-            Artist = Join(tag.Performers),
-            AlbumArtist = Join(tag.AlbumArtists),
+            Artist = JoinArtists(tag.Performers),
+            AlbumArtist = JoinArtists(tag.AlbumArtists),
             Album = tag.Album ?? string.Empty,
             Genre = tag.FirstGenre ?? string.Empty,
             Year = tag.Year,
@@ -326,8 +327,8 @@ public static class SongMetadataService
         var tag = file.Tag;
 
         tag.Title = edit.Title?.Trim() ?? string.Empty;
-        tag.Performers = Split(edit.Artist, "Unknown");
-        tag.AlbumArtists = Split(edit.AlbumArtist);
+        tag.Performers = SplitArtists(edit.Artist, "Unknown");
+        tag.AlbumArtists = SplitArtists(edit.AlbumArtist);
         tag.Album = edit.Album?.Trim() ?? string.Empty;
         tag.Genres = Split(edit.Genre);
         tag.Year = edit.Year;
@@ -421,6 +422,21 @@ public static class SongMetadataService
 
     private static string Join(string[]? values)
         => values == null ? string.Empty : string.Join(", ", values.Where(v => !string.IsNullOrWhiteSpace(v)));
+
+    private static string JoinArtists(string[]? values)
+    {
+        if (values == null) return string.Empty;
+        var names = new List<string>();
+        foreach (var value in values)
+            names.AddRange(ArtistNames.Split(value));
+        return ArtistNames.Join(names);
+    }
+
+    private static string[] SplitArtists(string? value, string fallback = "")
+    {
+        var text = string.IsNullOrWhiteSpace(value) ? fallback : value;
+        return ArtistNames.Split(text).ToArray();
+    }
 
     private static string[] Split(string? value, string fallback = "")
     {

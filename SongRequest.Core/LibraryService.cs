@@ -70,6 +70,11 @@ namespace SongRequestDesktopV2Rewrite
                     {
                         song.FilePath = AppPaths.ResolvePortablePath(song.FilePath);
                         song.ThumbnailPath = AppPaths.ResolvePortablePath(song.ThumbnailPath);
+                        // Older libraries stored several performers in one tag
+                        // string ("A; B"). Normalize them in memory so artist pages,
+                        // searching and recommendations see individual credits.
+                        song.Artist = ArtistNames.Join(ArtistNames.Split(song.Artist));
+                        song.AlbumArtist = ArtistNames.Join(ArtistNames.Split(song.AlbumArtist));
                     }
                 }
             }
@@ -936,10 +941,10 @@ namespace SongRequestDesktopV2Rewrite
                 // Artist
                 if (tagFile.Tag.Performers != null && tagFile.Tag.Performers.Length > 0)
                 {
-                    var artists = tagFile.Tag.Performers
-                        .Where(p => !string.IsNullOrWhiteSpace(p))
-                        .ToList();
-                    song.Artist = artists.Count > 0 ? string.Join(", ", artists) : "Unknown";
+                    var artists = new List<string>();
+                    foreach (var performer in tagFile.Tag.Performers)
+                        artists.AddRange(ArtistNames.Split(performer));
+                    song.Artist = artists.Count > 0 ? ArtistNames.Join(artists) : "Unknown";
                 }
                 else
                 {
@@ -956,7 +961,7 @@ namespace SongRequestDesktopV2Rewrite
 
                 // Extended metadata used by the editor. Missing values stay empty,
                 // which keeps old libraries and formats without these tags working.
-                song.AlbumArtist = JoinTagValues(tagFile.Tag.AlbumArtists);
+                song.AlbumArtist = JoinArtistValues(tagFile.Tag.AlbumArtists);
                 song.Year = tagFile.Tag.Year;
                 song.Track = tagFile.Tag.Track;
                 song.Disc = tagFile.Tag.Disc;
@@ -1034,6 +1039,15 @@ namespace SongRequestDesktopV2Rewrite
             => values == null
                 ? string.Empty
                 : string.Join(", ", values.Where(v => !string.IsNullOrWhiteSpace(v)));
+
+        private static string JoinArtistValues(string[]? values)
+        {
+            if (values == null) return string.Empty;
+            var names = new List<string>();
+            foreach (var value in values)
+                names.AddRange(ArtistNames.Split(value));
+            return ArtistNames.Join(names);
+        }
 
         /// <summary>File values win, but an empty file field must not erase a library edit.</summary>
         private static string PreferFileValue(string fileValue, string libraryValue)

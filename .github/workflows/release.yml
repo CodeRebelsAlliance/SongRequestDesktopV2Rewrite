@@ -314,15 +314,16 @@ jobs:
     name: Build (android)
     runs-on: ubuntu-latest
     # In-app updates only work when every release is signed with the *same* key.
-    # Add ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS /
-    # ANDROID_KEY_PASSWORD as repository secrets to use a proper release keystore.
-    # Without them a single fallback key is generated once and cached by this
-    # workflow (see .android-signing/ below).
+    # Release builds REQUIRE the four keystore secrets below; without them the job
+    # fails before an APK can be published. Pull-request builds without secrets
+    # use an ephemeral debug key that is never released. Optionally set
+    # ANDROID_CERT_SHA256 to pin the expected certificate digest.
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      ANDROID_CERT_SHA256: ${{ secrets.ANDROID_CERT_SHA256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -347,47 +348,57 @@ jobs:
           dotnet workload config --update-mode manifests
           dotnet workload install maui-android
 
-      # Fallback: keep one stable debug key between workflow runs. The previous
-      # cache pointed at ~/.android/debug.keystore, but .NET Android actually
-      # creates its debug key under ~/.local/share/Xamarin/Mono for Android/ — so
-      # the cache was always empty and every run got a brand-new signature.
-      - name: Restore fallback signing key
-        if: env.ANDROID_KEYSTORE_BASE64 == ''
-        uses: actions/cache@v4
-        with:
-          path: .android-signing
-          key: android-fallback-keystore-v2
-          restore-keys: |
-            android-fallback-keystore-
-
-      - name: Create fallback signing key if needed
-        if: env.ANDROID_KEYSTORE_BASE64 == ''
+      # Signing keys must never be generated per release, committed to the
+      # repository, or kept in an expiring Actions cache: Android will reject the
+      # next update if the certificate changes. Release builds therefore fail if
+      # the repository secrets are missing. PR builds may use a disposable debug
+      # key because their artifact is only a validation artifact.
+      - name: Configure Android signing
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          mkdir -p .android-signing
-          KEYSTORE="$GITHUB_WORKSPACE/.android-signing/debug.keystore"
-          if [ ! -f "$KEYSTORE" ]; then
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
+            if [ -z "${ANDROID_KEYSTORE_PASSWORD}" ] || [ -z "${ANDROID_KEY_ALIAS}" ] || [ -z "${ANDROID_KEY_PASSWORD}" ]; then
+              echo "::error title=Incomplete Android signing secrets::Set ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD together with ANDROID_KEYSTORE_BASE64."
+              exit 1
+            fi
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            KEYSTORE="$RUNNER_TEMP/release.keystore"
+            STORE_PASS="${ANDROID_KEYSTORE_PASSWORD}"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS}"
+            KEY_PASS="${ANDROID_KEY_PASSWORD}"
+            echo "ANDROID_EXPECTED_CERT_SHA256=${ANDROID_CERT_SHA256}" >> "$GITHUB_ENV"
+            echo "Using the release keystore from repository secrets."
+          elif [ "${EVENT_NAME}" = "pull_request" ]; then
+            KEYSTORE="$RUNNER_TEMP/debug.keystore"
+            STORE_PASS="songrequest-pr"
+            KEY_ALIAS="songrequest"
+            KEY_PASS="songrequest-pr"
             keytool -genkeypair \
               -keystore "$KEYSTORE" \
-              -storepass songrequest \
-              -keypass songrequest \
-              -alias songrequest \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=SongRequest, OU=Mobile, O=CodeRebelsAlliance, C=DE"
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 365 \
+              -dname "CN=SongRequest PR, OU=Mobile, O=CodeRebelsAlliance, C=DE" \
+              -noprompt
+            echo "::warning title=Debug-signed PR build::No release keystore secrets are configured; this PR APK is debug-signed and will never be published."
+          else
+            echo "::error title=Missing Android release signing key::Add ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD as repository secrets. Refusing to publish an APK signed with a rotating key."
+            exit 1
           fi
-          echo "ANDROID_SIGNING_ARGS=-p:AndroidKeyStore=true -p:AndroidSigningKeyStore=$KEYSTORE -p:AndroidSigningStorePass=songrequest -p:AndroidSigningKeyAlias=songrequest -p:AndroidSigningKeyPass=songrequest" >> "$GITHUB_ENV"
-          echo "Using fallback signing key: $KEYSTORE"
-
-      - name: Configure release signing
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-          echo "ANDROID_SIGNING_ARGS=-p:AndroidKeyStore=true -p:AndroidSigningKeyStore=$RUNNER_TEMP/release.keystore -p:AndroidSigningStorePass=$ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningKeyAlias=$ANDROID_KEY_ALIAS -p:AndroidSigningKeyPass=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          if [ ! -f "$KEYSTORE" ]; then
+            echo "::error title=Missing Android keystore::Signing keystore not found: $KEYSTORE"
+            exit 1
+          fi
+          {
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE"
+            echo "ANDROID_STORE_PASSWORD=$STORE_PASS"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEY_PASSWORD_VALUE=$KEY_PASS"
+          } >> "$GITHUB_ENV"
 
       - name: Publish APK
         shell: bash
@@ -396,7 +407,11 @@ jobs:
           --configuration Release
           --framework net10.0-android
           -p:AndroidPackageFormat=apk
-          $ANDROID_SIGNING_ARGS
+          -p:AndroidKeyStore=true
+          -p:AndroidSigningKeyStore="$ANDROID_KEYSTORE_PATH"
+          -p:AndroidSigningStorePass="$ANDROID_STORE_PASSWORD"
+          -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS"
+          -p:AndroidSigningKeyPass="$ANDROID_KEY_PASSWORD_VALUE"
           --output publish-android
 
       - name: Package
@@ -410,6 +425,28 @@ jobs:
           fi
           cp "$apk" SongRequest-android.apk
           ls -la SongRequest-android.apk
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" "$ANDROID_SDK_ROOT/build-tools" \
+            -type f -name apksigner 2>/dev/null | sort -V | tail -1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error title=apksigner missing::Android build-tools do not contain apksigner."
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs SongRequest-android.apk
+          if [ -n "${ANDROID_EXPECTED_CERT_SHA256:-}" ]; then
+            actual=$("$APKSIGNER" verify --print-certs SongRequest-android.apk \
+              | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 \
+              | tr -d ' :' | tr '[:upper:]' '[:lower:]')
+            expected=$(printf '%s' "$ANDROID_EXPECTED_CERT_SHA256" | tr -d ' :' | tr '[:upper:]' '[:lower:]')
+            if [ "$actual" != "$expected" ]; then
+              echo "::error title=APK certificate changed::Expected $ANDROID_EXPECTED_CERT_SHA256, got $actual"
+              exit 1
+            fi
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

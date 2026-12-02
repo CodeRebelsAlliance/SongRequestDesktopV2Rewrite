@@ -70,8 +70,9 @@ public sealed class AlbumCatalogService
 
         return GroupLocalAlbums()
             .Where(g => Normalize(g.AlbumArtist) == normalized ||
-                        g.Songs.Any(s => Normalize(s.Artist) == normalized ||
-                                         Normalize(s.AlbumArtist) == normalized))
+                        g.Songs.Any(s =>
+                            ArtistNames.Split(s.Artist).Any(a => Normalize(a) == normalized) ||
+                            ArtistNames.Split(s.AlbumArtist).Any(a => Normalize(a) == normalized)))
             .OrderByDescending(g => g.Year)
             .ThenBy(g => g.Title, StringComparer.OrdinalIgnoreCase)
             .Take(Math.Clamp(maxResults, 1, 500))

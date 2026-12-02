@@ -102,26 +102,28 @@
       <header class="mm-header">
         <h1 id="mm-library-title">Library</h1>
         <div class="mm-header-actions">
-          <button id="mm-library-sort" class="mm-icon-btn" aria-label="Change library sort" title="Sort"><i class="fas fa-arrow-down-wide-short"></i></button>
-          <button id="mm-library-select" class="mm-icon-btn" aria-label="Select songs" aria-pressed="false" title="Select"><i class="fas fa-check-square"></i></button>
+          <button id="mm-library-sort" class="mm-icon-btn" hidden aria-label="Change library sort" title="Sort"><i class="fas fa-arrow-down-wide-short"></i></button>
+          <button id="mm-library-select" class="mm-icon-btn" hidden aria-label="Select songs" aria-pressed="false" title="Select"><i class="fas fa-check-square"></i></button>
           <button id="mm-library-settings" class="mm-icon-btn" aria-label="Settings"><i class="fas fa-gear"></i></button>
         </div>
       </header>
 
       <div class="mm-chips">
-        <button class="mm-chip is-active" data-lib="songs">Songs</button>
+        <button class="mm-chip is-active" data-lib="overview">Overview</button>
+        <button class="mm-chip" data-lib="songs">Songs</button>
         <button class="mm-chip" data-lib="recent">Recently played</button>
         <button class="mm-chip" data-lib="playlists">Playlists</button>
       </div>
 
-      <div class="mm-search" id="mm-lib-search-wrap">
+      <div class="mm-search" id="mm-lib-search-wrap" hidden>
         <i class="fas fa-search"></i>
         <input id="mm-lib-search" type="search" placeholder="Filter songs" autocomplete="off" spellcheck="false">
         <button id="mm-lib-clear" class="mm-icon-btn" hidden aria-label="Clear filter"><i class="fas fa-times"></i></button>
       </div>
 
       <div class="mm-scroll" id="mm-library-scroll">
-        <div id="mm-lib-songs" class="mm-list"></div>
+        <div id="mm-lib-overview" class="mm-lib-overview"></div>
+        <div id="mm-lib-songs" class="mm-list" hidden></div>
         <div id="mm-lib-recent" class="mm-list" hidden></div>
         <div id="mm-lib-playlists" class="mm-list" hidden></div>
         <div class="mm-more" id="mm-lib-more-wrap" hidden>
@@ -216,6 +218,9 @@
         </div>
         <button id="mm-artist-refresh" class="mm-icon-btn" aria-label="Refresh artist information"><i class="fas fa-rotate"></i></button>
       </header>
+      <div id="mm-artist-loading" class="mm-detail-loading" hidden>
+        <i class="fas fa-circle-notch fa-spin"></i><span>Loading artist…</span>
+      </div>
 
       <div class="mm-album-hero">
         <div id="mm-artist-art" class="mm-album-art mm-artist-art"><i class="fas fa-user-music"></i></div>
@@ -247,6 +252,9 @@
         </div>
         <button id="mm-album-refresh" class="mm-icon-btn" aria-label="Refresh album information"><i class="fas fa-rotate"></i></button>
       </header>
+      <div id="mm-album-loading" class="mm-detail-loading" hidden>
+        <i class="fas fa-circle-notch fa-spin"></i><span>Loading album…</span>
+      </div>
 
       <div class="mm-album-hero">
         <div id="mm-album-art" class="mm-album-art"><i class="fas fa-compact-disc"></i></div>

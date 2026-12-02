@@ -62,6 +62,8 @@ public sealed class MainPage : ContentPage
     private readonly Label _miniArtist;
     private readonly ImageButton _miniPlay;
     private readonly FontImageSource _miniPlayIcon;
+    private readonly ImageButton _miniNext;
+    private readonly FontImageSource _miniNextIcon;
     private string? _miniThumbnailKey;
     private bool _miniHasSong;
     private bool _immersive;
@@ -98,6 +100,9 @@ public sealed class MainPage : ContentPage
     /// <summary>Play/pause button of the native mini player.</summary>
     public event Action? MiniPlayTapped;
 
+    /// <summary>Next button of the native mini player.</summary>
+    public event Action? MiniNextTapped;
+
     public MainPage()
     {
         BackgroundColor = Color.FromArgb("#121212");
@@ -130,51 +135,70 @@ public sealed class MainPage : ContentPage
         {
             Source = _miniPlayIcon,
             BackgroundColor = Colors.Transparent,
-            WidthRequest = 42,
-            HeightRequest = 42,
+            WidthRequest = 40,
+            HeightRequest = 40,
             Padding = 0,
             Aspect = Aspect.AspectFit,
         };
         _miniPlay.Clicked += (_, _) => MiniPlayTapped?.Invoke();
 
+        _miniNextIcon = new FontImageSource
+        {
+            FontFamily = "FaSolid",
+            Glyph = "\uf051",
+            Size = 16,
+            Color = Color.FromArgb("#CAC4D0"),
+        };
+        _miniNext = new ImageButton
+        {
+            Source = _miniNextIcon,
+            BackgroundColor = Colors.Transparent,
+            WidthRequest = 40,
+            HeightRequest = 40,
+            Padding = 0,
+            Aspect = Aspect.AspectFit,
+        };
+        _miniNext.Clicked += (_, _) => MiniNextTapped?.Invoke();
+
         _miniArt = new Image
         {
             Aspect = Aspect.AspectFill,
-            WidthRequest = 40,
-            HeightRequest = 40,
+            WidthRequest = 42,
+            HeightRequest = 42,
             BackgroundColor = Color.FromArgb("#1A181D"),
         };
         var miniArtFrame = new Border
         {
-            WidthRequest = 40,
-            HeightRequest = 40,
+            WidthRequest = 42,
+            HeightRequest = 42,
             StrokeThickness = 0,
-            StrokeShape = new RoundRectangle { CornerRadius = 9 },
+            StrokeShape = new RoundRectangle { CornerRadius = 8 },
             BackgroundColor = Color.FromArgb("#1A181D"),
             Content = _miniArt,
         };
 
         _miniTitle = new Label
         {
-            FontSize = 13.5,
+            FontSize = 14,
             FontAttributes = FontAttributes.Bold,
             TextColor = Color.FromArgb("#ECE7F0"),
             LineBreakMode = LineBreakMode.TailTruncation,
         };
         _miniArtist = new Label
         {
-            FontSize = 11.5,
+            FontSize = 12,
             TextColor = Color.FromArgb("#A9A4B3"),
             LineBreakMode = LineBreakMode.TailTruncation,
         };
 
         var miniGrid = new Grid
         {
-            ColumnSpacing = 10,
+            ColumnSpacing = 6,
             ColumnDefinitions =
             {
                 new ColumnDefinition(GridLength.Auto),
                 new ColumnDefinition(GridLength.Star),
+                new ColumnDefinition(GridLength.Auto),
                 new ColumnDefinition(GridLength.Auto),
             },
         };
@@ -186,13 +210,16 @@ public sealed class MainPage : ContentPage
             Children = { _miniTitle, _miniArtist },
         }, 1, 0);
         miniGrid.Add(_miniPlay, 2, 0);
+        miniGrid.Add(_miniNext, 3, 0);
 
         _miniPlayer = new Border
         {
             IsVisible = false,
-            Margin = new Thickness(8, 4, 8, 5),
-            Padding = new Thickness(8, 5, 5, 5),
-            StrokeThickness = 0,
+            HeightRequest = 60,
+            Margin = new Thickness(8, 4, 8, 6),
+            Padding = new Thickness(8, 0, 6, 0),
+            StrokeThickness = 1,
+            Stroke = Color.FromArgb("#49454F"),
             StrokeShape = new RoundRectangle { CornerRadius = 14 },
             BackgroundColor = Color.FromArgb("#2B2930"),
             Content = miniGrid,
@@ -775,6 +802,14 @@ public sealed class MainPage : ContentPage
         var fromIcon = _iconColor;
         var fromLabel = _labelColor;
         var highlightedKey = _activeKey == "player" ? (_playerReturnKey ?? _baseKey) : _activeKey;
+
+        // Keep the native mini player close to the in-page mini player, including
+        // the artwork-derived palette used by the music page.
+        var miniBase = Color.FromArgb("#2B2930");
+        _miniPlayer.BackgroundColor = first != null ? Mix(miniBase, first, 0.18) : miniBase;
+        _miniPlayer.Stroke = first != null
+            ? Mix(Color.FromArgb("#49454F"), first, 0.28)
+            : Color.FromArgb("#49454F");
 
         this.AbortAnimation("navcolors");
         new Animation(t =>

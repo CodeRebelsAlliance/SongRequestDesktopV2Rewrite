@@ -772,11 +772,12 @@ port; they affect the desktop app too):
     `File.Exists`; a new `PrepareSoundFile` seam copies it to a readable file with
     its real name before the soundboard imports it.
   - Android in-app updates: releases were signed with a fresh debug key on every
-    CI run, so Android rejected them ("App not installed"). CI now uses a release
-    keystore from secrets when available and otherwise caches the debug keystore so
-    it stays stable. The updater also verifies the download (size, zip header),
-    the package name, version code and signing certificate before launching the
-    installer, with actionable messages instead of Android's generic failure.
+    CI run, so Android rejected them ("App not installed"). CI now requires the
+    release keystore in repository secrets and fails before publishing when it is
+    missing; PR builds may use a disposable debug key that is never released.
+    The updater also verifies the download (size, zip header), the package name,
+    version code and signing certificate before launching the installer, with
+    actionable messages instead of Android's generic failure.
   - Mobile presentation default zoom is now 50% (configurable per user; the stage
     console shows and changes it).
 
@@ -866,12 +867,13 @@ port; they affect the desktop app too):
   webview (memory pressure/tab switch), the page skips the splash/launch/auth
   sequence; tab destinations are also no longer evicted by the memory-trim
   callback.
-- **Android signing**: the CI fallback key is now generated once in
-  `.android-signing/debug.keystore` and cached there. The old cache pointed at
-  `~/.android/debug.keystore`, but .NET Android actually writes the debug key
-  under `~/.local/share/Xamarin/Mono for Android/`, so every run generated a new
-  key and in-app updates were rejected. Repository secrets still take precedence
-  for a proper release keystore.
+- **Android signing**: a release build now requires
+  `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+  `ANDROID_KEY_PASSWORD` repository secrets. It fails instead of generating a new
+  key when they are missing, so an updater-breaking APK can never be published.
+  PR builds without secrets use an ephemeral debug key. Setting
+  `ANDROID_CERT_SHA256` additionally pins the expected APK certificate. See
+  `packaging/android/README.md`.
 
 - **Onboarding & settings polish**: the startup splash/update/launch/auth flow is
   now a Material page on mobile (safe-area insets, cards, progress, 2-column mode

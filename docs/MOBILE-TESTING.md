@@ -279,10 +279,13 @@ and notification; `adb shell dumpsys activity services` reported
       preview loads at the stored zoom, and the default zoom is **50%**.
 - [x] Player artwork for request downloads now resolves via
       `AppPaths.ThumbnailCachePath` (code path; needs a downloaded request to see).
-- [x] Android update signing: CI must keep one key. Add `ANDROID_KEYSTORE_BASE64`,
-      `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
-      secrets, or rely on the cached debug keystore. The first release after this
-      change may still need one manual install (old key vs new key).
+- [x] Android update signing: release builds now require
+      `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`
+      and `ANDROID_KEY_PASSWORD` repository secrets; the job fails before
+      publishing if they are missing. PR builds may use a disposable debug key.
+      Optionally set `ANDROID_CERT_SHA256` so CI rejects an unexpected
+      certificate. Existing installs signed with an old CI-generated key may need
+      one manual install.
 - [x] Soundboard file pick: `PrepareSoundFile` materialises `content://` picks.
 
 ### Touch variants, playlists and stage link — automated + device checklist
@@ -328,9 +331,10 @@ and notification; `adb shell dumpsys activity services` reported
 - [x] **Blacklist metadata** (desktop + mobile): blacklisted ids are enriched
       with title/creator/duration on first fetch and cached; rows no longer show
       only artwork and the id.
-- [x] **Android signing**: CI generates/caches one fallback key at
-      `.android-signing/debug.keystore`; re-running the workflow produces the
-      same certificate (or uses the repository release keystore secrets).
+- [x] **Android signing**: release builds use the repository keystore secrets
+      and fail closed if they are missing, so the certificate never silently
+      rotates. PR builds use a temporary debug key. An optional
+      `ANDROID_CERT_SHA256` check verifies the APK.
 - [x] **Onboarding**: splash/update/launch/auth are Material pages on mobile; the
       native navbar stays hidden until setup completes, then appears in the chosen
       mode.
