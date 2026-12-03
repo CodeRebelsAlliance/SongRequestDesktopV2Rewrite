@@ -28,11 +28,15 @@
          must increase monotonically per release, so it is set explicitly
          (major*10000 + minor*100 + patch). -->
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
-    <ApplicationVersion>65000</ApplicationVersion>
+    <ApplicationVersion>65100</ApplicationVersion>
 
     <!-- Android 8.0 (API 26): the floor for media notifications and modern
          foreground services (the plan's recommended minimum). -->
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
+    <!-- Keep the existing 64-bit/x64 targets and add 32-bit ARM for Fire TV
+         sticks. A single APK carries all three ABIs (AndroidCreatePackagePerAbi
+         stays false), so the updater keeps its existing asset name. -->
+    <RuntimeIdentifiers Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">android-arm64;android-arm;android-x64</RuntimeIdentifiers>
     <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 

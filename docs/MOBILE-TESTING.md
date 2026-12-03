@@ -89,7 +89,13 @@ oldest and newest supported OS: **Android 8 (API 26) → 16 (API 36)**,
 
 ### M1 — shell, bridge, UI — ✅ verified on an Android 16 (API 36) emulator
 
-Run on the built APK (`net.bycra.songrequest-Signed.apk`, arm64 + x86_64):
+Run on the built APK (`net.bycra.songrequest-Signed.apk`, universal:
+arm64-v8a + armeabi-v7a + x86_64):
+
+> **32-bit ARM / Fire TV:** the same APK installs on armeabi-v7a devices
+> (Android 8+). Enhanced AI vocal separation is intentionally unavailable
+> there — sherpa-onnx ships no 32-bit ARM native — so karaoke falls back to the
+> standard vocal remover. Playback and the rest of the app are unchanged.
 
 - [x] App installs and starts; the startup launcher, the YouTube-auth step and
       the optional-tools prompt all render and are dismissible.

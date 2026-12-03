@@ -1,5 +1,6 @@
 using NAudio.Wave;
 using SongRequestDesktopV2Rewrite;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace SongRequestDesktopV2Rewrite.UnitTests;
@@ -255,6 +256,18 @@ public class AiVocalModelTests
         {
             AudioSourceFactory.Provider = previous;
         }
+    }
+
+    [Fact]
+    public void AndroidAiBackend_IsOnlyAdvertisedOn64BitAbis()
+    {
+        // sherpa-onnx ships arm64-v8a and x86_64 Android natives only. The
+        // armeabi-v7a/Fire TV build must fall back to the standard remover
+        // instead of reporting a backend that cannot load.
+        Assert.False(SherpaAiVocalSeparator.SupportsAndroidArchitecture(Architecture.Arm));
+        Assert.False(SherpaAiVocalSeparator.SupportsAndroidArchitecture(Architecture.X86));
+        Assert.True(SherpaAiVocalSeparator.SupportsAndroidArchitecture(Architecture.Arm64));
+        Assert.True(SherpaAiVocalSeparator.SupportsAndroidArchitecture(Architecture.X64));
     }
 
     private sealed class FakeAiSeparator : IAiVocalSeparator

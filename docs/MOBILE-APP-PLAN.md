@@ -403,9 +403,9 @@ and docs, excluding app-store review time.
     `data/downloadedvideos` behaviour is unchanged.
   - **CI**: `build-android` job (ubuntu) publishing `SongRequest-android.apk`,
     required by `release` and attached to the GitHub release.
-- **Exit (verified)**: Android APK builds with **0 warnings** (35.6 MB,
-  arm64-v8a + x86_64) and contains the shared UI (30 `assets/wwwroot` files);
-  **run on an Android 16 (API 36) emulator** — installs, starts, walks all four
+- **Exit (verified)**: Android APK builds with **0 warnings** (universal APK,
+  arm64-v8a + armeabi-v7a + x86_64) and contains the shared UI; **run on an
+  Android 16 (API 36) emulator** — installs, starts, walks all four
   tabs (requests list, home/queue/player, pad grid, presentation + QR) with no
   crashes, offline icons/artwork and the shared version number; desktop
   unchanged — 503 .NET + 39 JS tests green, 0 warnings, all 6 RIDs publish,

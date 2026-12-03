@@ -210,6 +210,14 @@ public sealed class SherpaAiVocalSeparator : IAiVocalSeparator
         return new[] { left, right };
     }
 
+    /// <summary>
+    /// sherpa-onnx publishes arm64-v8a and x86_64 Android natives only. The
+    /// armeabi-v7a build still plays and records; it just falls back to the
+    /// non-AI vocal remover.
+    /// </summary>
+    internal static bool SupportsAndroidArchitecture(Architecture architecture)
+        => architecture is Architecture.Arm64 or Architecture.X64;
+
     private static bool ProbeSupport()
     {
         // iOS currently ships no sherpa-onnx native runtime in this package.
@@ -217,7 +225,11 @@ public sealed class SherpaAiVocalSeparator : IAiVocalSeparator
 
         // Android packages native libraries inside the APK's lib/<abi> folders;
         // they are resolved by the runtime rather than AppContext.BaseDirectory.
-        if (OperatingSystem.IsAndroid()) return true;
+        // sherpa-onnx ships arm64-v8a and x86_64 only, so the 32-bit ARM APK
+        // (Fire TV sticks) still plays and records normally but cannot load the
+        // AI separation backend.
+        if (OperatingSystem.IsAndroid())
+            return SupportsAndroidArchitecture(RuntimeInformation.ProcessArchitecture);
 
         try
         {
