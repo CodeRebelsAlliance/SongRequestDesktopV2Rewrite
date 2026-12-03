@@ -877,28 +877,35 @@
   });
 
   // --- Play button sync ---
+  // Update the existing <i> instead of replacing the button's innerHTML. The
+  // now-playing tick runs at 10 Hz; replacing the icon while the pointer is
+  // down can make the browser drop the click (mousedown/mouseup targets
+  // differ), which is why play/pause occasionally needed several taps.
+  function setPlayIcon(btn, playing) {
+    if (!btn) return;
+    var icon = btn.querySelector('i');
+    var className = playing ? 'fas fa-pause' : 'fas fa-play';
+    if (icon) {
+      if (icon.className !== className) icon.className = className;
+    } else {
+      btn.innerHTML = '<i class="' + className + '"></i>';
+    }
+  }
+
   function syncPlayButtons(playing) {
-    const btnPairs = [
-      [colPlayBtn, 'btn-play'],
-      [expPlayBtn, 'btn-exp-play']
-    ];
-    btnPairs.forEach(([btn]) => {
+    [colPlayBtn, expPlayBtn].forEach((btn) => {
       if (!btn) return;
       btn.classList.toggle('playing', playing);
-      btn.innerHTML = playing ? '<i class="fas fa-pause"></i>' : '<i class="fas fa-play"></i>';
+      setPlayIcon(btn, playing);
     });
   }
 
   function onPlayClick(btn) {
-    const playing = btn.classList.toggle('playing');
-    const icon = playing ? 'pause' : 'play';
-    btn.innerHTML = `<i class="fas fa-${icon}"></i>`;
-    // Sync the other play button
+    const playing = !btn.classList.contains('playing');
     [colPlayBtn, expPlayBtn].forEach(b => {
-      if (b && b !== btn) {
-        b.classList.toggle('playing', playing);
-        b.innerHTML = `<i class="fas fa-${icon}"></i>`;
-      }
+      if (!b) return;
+      b.classList.toggle('playing', playing);
+      setPlayIcon(b, playing);
     });
     hostSend('playPause');
   }
@@ -927,12 +934,30 @@
   const repeatBtns = [document.getElementById('btn-repeat'), document.getElementById('btn-exp-repeat')];
 
   function setRepeatState(on) {
+    // queueUpdate arrives frequently; rewriting the button's innerHTML while a
+    // press is in flight can lose the click. Only touch the icon/dot when the
+    // state actually changes.
+    if (repeatEnabled === on && repeatBtns.every(function(btn) {
+      return !btn || btn.getAttribute('aria-pressed') === (on ? 'true' : 'false');
+    })) return;
+
     repeatEnabled = on;
     repeatBtns.forEach(function(btn) {
       if (!btn) return;
       btn.classList.toggle('active', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-      btn.innerHTML = on ? '<i class="fas fa-redo"></i><span class="repeat-dot"></span>' : '<i class="fas fa-redo"></i>';
+
+      var icon = btn.querySelector('i');
+      if (icon && icon.className !== 'fas fa-redo') icon.className = 'fas fa-redo';
+
+      var dot = btn.querySelector('.repeat-dot');
+      if (on && !dot) {
+        dot = document.createElement('span');
+        dot.className = 'repeat-dot';
+        btn.appendChild(dot);
+      } else if (!on && dot) {
+        dot.remove();
+      }
     });
   }
 

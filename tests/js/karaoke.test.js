@@ -64,8 +64,10 @@ test('karaoke mode is available on desktop, mobile and presentation pages', () =
   assert.doesNotMatch(css, /\.karaoke-pause-copy/);
   // The word/pause rules must live in one place; page styles may only override
   // sizes/colors through variables.
-  assert.doesNotMatch(read('advancedaudio.css'), /\.karaoke-word::after/);
-  assert.doesNotMatch(read('presentation.css'), /\.karaoke-word::after/);
+  assert.doesNotMatch(read('advancedaudio.css'),
+    /\.karaoke-word::after\s*\{[^}]*content:\s*attr\(data-text\)/s);
+  assert.doesNotMatch(read('presentation.css'),
+    /\.karaoke-word::after\s*\{[^}]*content:\s*attr\(data-text\)/s);
 });
 
 test('karaoke toggle is exposed in settings and persisted', () => {

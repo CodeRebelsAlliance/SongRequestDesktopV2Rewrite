@@ -35,6 +35,11 @@ public sealed record WebViewEnvironmentReport(
 /// Prepares the GTK/WebKitGTK environment on Linux **before** Photino creates its
 /// window.
 ///
+/// These settings are process-wide. Every Photino window in the app (main UI,
+/// music player, presentation, soundboard, visualization, metadata editor)
+/// shares the same WebKitGTK process, so there is no per-window acceleration
+/// switch. Windows/macOS use Photino's WebView2/WKWebView defaults.
+///
 /// WebKitGTK 2.42+ renders through DMA-BUF by default, which fails on some
 /// driver/compositor combinations — most notably the NVIDIA proprietary driver and
 /// some virtual GPUs. The symptoms are either a crash right at startup

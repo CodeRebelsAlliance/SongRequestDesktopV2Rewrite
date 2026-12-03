@@ -732,6 +732,68 @@ test('presentation keeps its zoom transform and scrolls only the lyrics viewport
   assert.match(js, /SongRequestKaraoke\.scrollToElement\(presLyrics, active, false\)/);
 });
 
+test('presentation keeps queue artwork and ticks without the music player window', () => {
+  const root = path.join(__dirname, '..', '..');
+  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+
+  function body(signature) {
+    const start = interop.indexOf(signature);
+    assert.notEqual(start, -1, `missing ${signature}`);
+    const open = interop.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < interop.length; i++) {
+      if (interop[i] === '{') depth++;
+      else if (interop[i] === '}') {
+        depth--;
+        if (depth === 0) return interop.slice(open, i + 1);
+      }
+    }
+    return '';
+  }
+
+  // Library artwork was ignored here (GetFastThumbnailForSongPath got null),
+  // so the presentation queue showed placeholders while the music player had
+  // the same thumbnails.
+  const queue = body('private void SendPresentationQueueUpdate()');
+  assert.match(queue, /BuildLibraryLookupByPath\(\)/);
+  assert.match(queue, /GetFastThumbnailForSongPath\(song\.songPath, lib\)/);
+  assert.match(queue, /ScheduleQueueThumbnailRefresh\(\)/);
+
+  // Position ticks used to stop at "music player window is closed", leaving
+  // the presentation karaoke clock to advance only on sparse state updates.
+  const tick = body('private void OnNowPlayingTick');
+  assert.match(tick, /PresentationSendMessage/);
+  assert.match(tick, /mpSend == null && presSend == null/);
+  assert.match(tick, /if \(mpSend != null\) mpSend\(json\)/);
+
+  const lyrics = body('private async Task FetchAndSendLyricsForSongAsync');
+  assert.match(lyrics, /mpSend == null && presSend == null/);
+  assert.match(lyrics, /if \(mpSend != null\) SendLyricsResult/);
+
+  const state = body('private void SendPresentationCurrentState()');
+  assert.match(state, /\["currentTime"\] = currentTime/);
+
+  const thumbs = body('private void SendQueueThumbnailUpdate()');
+  assert.match(thumbs, /mpSend == null && presSend == null/);
+  assert.match(thumbs, /SendPresentationQueueUpdate\(\)/);
+
+  const css = read('presentation.css');
+  assert.match(css, /will-change: clip-path/);
+  assert.doesNotMatch(css, /#presentation-lyrics\s*\{[^}]*scroll-behavior:\s*smooth/s);
+});
+
+test('music player control icons stay stable during frequent state updates', () => {
+  const js = read('musicplayer.js');
+
+  // Replacing the <i> child while the pointer is down drops the click between
+  // mousedown and mouseup. The play/repeat sync must update the existing icon.
+  assert.match(js, /function setPlayIcon/);
+  assert.match(js, /icon\.className = className/);
+  assert.doesNotMatch(js, /btn\.innerHTML = playing \?/);
+  assert.match(js, /if \(repeatEnabled === on/);
+  assert.doesNotMatch(js, /btn\.innerHTML = on \?/);
+});
+
 test('reopening the presentation window resumes the live data channel', () => {
   const window = fs.readFileSync(
     path.join(__dirname, '..', '..', 'SongRequestDesktopV2Rewrite', 'NewUiWindow.cs'), 'utf8');

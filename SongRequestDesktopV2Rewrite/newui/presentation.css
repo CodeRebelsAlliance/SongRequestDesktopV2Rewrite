@@ -39,6 +39,7 @@ body {
   gap: 16px;
   transform: scale(var(--pres-zoom, 1));
   transform-origin: top left;
+  will-change: transform;
 }
 
 /* ── Zoom control (TV remote / TV touch / phone) ── */
@@ -261,7 +262,6 @@ body {
   padding: 10px 40px 10px;
   gap: 0.6em;
   min-height: 0;
-  scroll-behavior: smooth;
   scroll-padding: 40% 0;
   --lyric-base: 22px;
   --lyric-active: 36px;
@@ -660,6 +660,14 @@ body {
   --karaoke-pause-caption-margin: 8px;
   --karaoke-pause-label-size: 12px;
   --karaoke-pause-time-size: 12px;
+}
+
+/* Keep the active line's fill on its own composited layer. The presentation is
+   rendered at TV resolutions inside a scaled root, so repainting the whole
+   lyric column for every syllable is the difference between a smooth wipe and
+   a visible 10 Hz stutter. */
+#presentation-lyrics .lyrics-line.active .karaoke-word::after {
+  will-change: clip-path;
 }
 
 @media (prefers-reduced-motion: reduce) {

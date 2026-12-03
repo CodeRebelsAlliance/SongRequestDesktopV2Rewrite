@@ -145,6 +145,7 @@ public class YoutubeFormInterop
     private readonly Dictionary<string, string> _queueThumbnailsSent = new(StringComparer.OrdinalIgnoreCase);
     private int _queueThumbnailRefreshScheduled;
     private int _queueThumbnailRefreshes;
+    private int _presentationArtworkLookupRunning;
 
     /// <summary>Stops a pathological loop if the cache never makes progress.</summary>
     private const int MaxQueueThumbnailRefreshes = 120;
@@ -2284,7 +2285,11 @@ public class YoutubeFormInterop
     private void OnNowPlayingTick(object? sender, NowPlayingEventArgs args)
     {
         var mpSend = _ytForm.NewUiRef?.MusicPlayerSendMessage;
-        if (mpSend == null) return;
+        var presSend = _ytForm.NewUiRef?.PresentationSendMessage;
+        // The presentation must keep receiving position ticks even when the music
+        // player window is closed; otherwise its karaoke clock only advances on
+        // sparse state refreshes and the wipe looks choppy.
+        if (mpSend == null && presSend == null) return;
 
         try
         {
@@ -2347,7 +2352,7 @@ public class YoutubeFormInterop
                 eventName = "nowPlayingUpdate",
                 data
             });
-            mpSend(json);
+            if (mpSend != null) mpSend(json);
 
             // Forward to presentation window if source is "player"
             var source = ConfigService.Instance.Current?.PresentationSource ?? "player";
@@ -2680,8 +2685,9 @@ public class YoutubeFormInterop
     private void SendQueueThumbnailUpdate()
     {
         var mpSend = _ytForm.NewUiRef?.MusicPlayerSendMessage;
+        var presSend = _ytForm.NewUiRef?.PresentationSendMessage;
         var mp = _ytForm.Music;
-        if (mpSend == null || mp == null)
+        if (mp == null || (mpSend == null && presSend == null))
         {
             _queueThumbnailRefreshes = 0;
             return;
@@ -2723,7 +2729,7 @@ public class YoutubeFormInterop
             foreach (var song in mp.PlaylistQueue) Add(song);
             foreach (var song in mp.AutoplayQueue) Add(song);
 
-            if (items.Count > 0)
+            if (items.Count > 0 && mpSend != null)
             {
                 var json = JsonConvert.SerializeObject(new
                 {
@@ -2733,6 +2739,11 @@ public class YoutubeFormInterop
                 });
                 mpSend(json);
             }
+
+            // The presentation only shows three upcoming items, but its own
+            // queue event is not part of the thumbnail-only channel. Refresh it
+            // as soon as the fast lookup has resolved anything.
+            if (presSend != null) SendPresentationQueueUpdate();
 
             // Embedded artwork needs a TagLib read. Do a small batch off the UI
             // thread instead of freezing the queue render for every local file.
@@ -2758,13 +2769,22 @@ public class YoutubeFormInterop
                     }
 
                     if (resolved.Count == 0) return;
-                    var json = JsonConvert.SerializeObject(new
+                    if (mpSend != null)
                     {
-                        type = "event",
-                        eventName = "queueThumbnails",
-                        data = new { items = resolved }
-                    });
-                    RunOnUi(() => mpSend(json));
+                        var json = JsonConvert.SerializeObject(new
+                        {
+                            type = "event",
+                            eventName = "queueThumbnails",
+                            data = new { items = resolved }
+                        });
+                        RunOnUi(() => mpSend(json));
+                    }
+                    if (presSend != null)
+                    {
+                        // Embedded artwork arrives after the first queue event, so
+                        // the presentation needs the resolved thumbnails too.
+                        RunOnUi(() => SendPresentationQueueUpdate());
+                    }
                 });
             }
 
@@ -2795,6 +2815,14 @@ public class YoutubeFormInterop
 
             var queue = mp.Queue;
 
+            // The music-player queue resolves artwork against the library entry
+            // as well as the YouTube cache. The presentation used to pass null
+            // here, so downloaded songs with only a LibrarySong.ThumbnailPath
+            // showed the music-note placeholder.
+            var libByPath = BuildLibraryLookupByPath();
+            bool anyMissing = false;
+            var slow = new List<(string Path, LibrarySong? Lib)>();
+
             // Skip index 0 (now playing), take next 3
             var upcoming = new List<object>();
             if (queue != null)
@@ -2802,9 +2830,17 @@ public class YoutubeFormInterop
                 for (int i = 1; i < queue.Count && upcoming.Count < 3; i++)
                 {
                     var song = queue[i];
-                    string? thumb = null;
+                    LibrarySong? lib = null;
                     if (!string.IsNullOrEmpty(song.songPath))
-                        thumb = GetFastThumbnailForSongPath(song.songPath, null);
+                        libByPath.TryGetValue(song.songPath, out lib);
+
+                    string? thumb = GetFastThumbnailForSongPath(song.songPath, lib);
+                    if (thumb == null)
+                    {
+                        anyMissing = true;
+                        if (!string.IsNullOrEmpty(song.songPath) && slow.Count < 3)
+                            slow.Add((song.songPath, lib));
+                    }
 
                     upcoming.Add(new
                     {
@@ -2817,6 +2853,37 @@ public class YoutubeFormInterop
             }
 
             PresentationSendEvent("presentationQueueUpdate", new { queue = upcoming, currentIndex = 0 });
+            if (anyMissing && Thumbnails.PendingCount > 0) ScheduleQueueThumbnailRefresh();
+
+            // Library/embedded artwork that was not already cached needs one
+            // TagLib read. Do the three visible items off the UI thread and
+            // refresh the presentation once they resolve.
+            if (slow.Count > 0 &&
+                Interlocked.CompareExchange(ref _presentationArtworkLookupRunning, 1, 0) == 0)
+            {
+                _ = Task.Run(() =>
+                {
+                    bool resolved = false;
+                    try
+                    {
+                        foreach (var (path, lib) in slow)
+                        {
+                            try
+                            {
+                                if (GetThumbnailForSongPath(path, lib) != null)
+                                    resolved = true;
+                            }
+                            catch { }
+                        }
+                    }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _presentationArtworkLookupRunning, 0);
+                    }
+
+                    if (resolved) RunOnUi(() => SendPresentationQueueUpdate());
+                });
+            }
         }
         catch (Exception ex)
         {
@@ -4834,7 +4901,8 @@ public class YoutubeFormInterop
     private async Task FetchAndSendLyricsForSongAsync(Song? song = null)
     {
         var mpSend = _ytForm.NewUiRef?.MusicPlayerSendMessage;
-        if (mpSend == null) return;
+        var presSend = _ytForm.NewUiRef?.PresentationSendMessage;
+        if (mpSend == null && presSend == null) return;
 
         if (song == null)
         {
@@ -4846,7 +4914,8 @@ public class YoutubeFormInterop
 
         if (song == null)
         {
-            SendEmptyLyrics(mpSend);
+            if (mpSend != null) SendEmptyLyrics(mpSend);
+            if (presSend != null) SendEmptyPresentationLyrics();
             return;
         }
 
@@ -4856,7 +4925,7 @@ public class YoutubeFormInterop
             if (_musicPlayerLyricsCache.TryGetValue(songKey, out var cached))
             {
                 RegisterTimedLyrics(song, cached);
-                SendLyricsResult(mpSend, cached, song);
+                if (mpSend != null) SendLyricsResult(mpSend, cached, song);
                 var src = ConfigService.Instance.Current?.PresentationSource ?? "player";
                 if (src == "player") PresentationSendLyricsResult(cached, song);
                 return;
@@ -4872,7 +4941,7 @@ public class YoutubeFormInterop
         }
 
         RegisterTimedLyrics(song, result);
-        SendLyricsResult(mpSend, result, song);
+        if (mpSend != null) SendLyricsResult(mpSend, result, song);
 
         var source = ConfigService.Instance.Current?.PresentationSource ?? "player";
         if (source == "player") PresentationSendLyricsResult(result, song);
@@ -7775,6 +7844,8 @@ public class YoutubeFormInterop
         // Default: player source
         Song? current = null;
         bool isPlaying = false;
+        double currentTime = 0;
+        double totalTime = 0;
         RunOnUi(() =>
         {
             var mp = _ytForm.Music;
@@ -7782,14 +7853,19 @@ public class YoutubeFormInterop
             {
                 var q = mp.Queue;
                 if (q != null && q.Count > 0) current = q[0];
-                isPlaying = mp.IsPlaying;
+                isPlaying = mp.IsPlayingOrPreparing;
+                try { currentTime = mp.CurrentPosition.TotalSeconds; } catch { }
+                try { totalTime = mp.CurrentReader?.TotalTime.TotalSeconds ?? 0; } catch { }
             }
         });
 
+        if (totalTime <= 0 && current != null)
+            totalTime = current.Duration.TotalSeconds;
+
         var updateData = new Dictionary<string, object>
         {
-            ["currentTime"] = 0,
-            ["totalTime"] = 0,
+            ["currentTime"] = currentTime,
+            ["totalTime"] = totalTime,
             ["isPlaying"] = isPlaying
         };
 
@@ -7823,12 +7899,7 @@ public class YoutubeFormInterop
         }
         else
         {
-            PresentationSendEvent("presentationLyricsUpdate", new
-            {
-                syncedLyrics = new List<object>(),
-                hasSynced = false,
-                provider = ""
-            });
+            SendEmptyPresentationLyrics();
         }
     }
 
@@ -7842,9 +7913,18 @@ public class YoutubeFormInterop
         PresentationSendLyricsResult(result, song);
     }
 
-    private void PresentationSendLyricsResult(LyricsResult result, Song? song = null)
+    private void SendEmptyPresentationLyrics()
     {
-        var provider = result.Provider switch
+        PresentationSendEvent("presentationLyricsUpdate", new
+        {
+            syncedLyrics = new List<object>(),
+            hasSynced = false,
+            provider = ""
+        });
+    }
+
+    private void PresentationSendLyricsResult(LyricsResult result, Song? song = null)
+    {        var provider = result.Provider switch
         {
             LyricsProvider.FileEmbedded => "Embedded",
             LyricsProvider.LrcFile => "LRC File",
