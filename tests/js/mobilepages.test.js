@@ -732,6 +732,36 @@ test('presentation keeps its zoom transform and scrolls only the lyrics viewport
   assert.match(js, /SongRequestKaraoke\.scrollToElement\(presLyrics, active, false\)/);
 });
 
+test('presentation gradient drift matches the expanded music player', () => {
+  const presentation = read('presentation.css');
+  const player = read('musicplayer.css');
+
+  function block(source, marker) {
+    const start = source.indexOf(marker);
+    assert.notEqual(start, -1, `missing ${marker}`);
+    const open = source.indexOf('{', start);
+    let depth = 0;
+    for (let i = open; i < source.length; i++) {
+      if (source[i] === '{') depth++;
+      else if (source[i] === '}') {
+        depth--;
+        if (depth === 0) return source.slice(open, i + 1);
+      }
+    }
+    return '';
+  }
+
+  assert.match(presentation,
+    /#pres-player-panel::before\s*\{[^}]*background-size:\s*400% 400%[^}]*animation:\s*gradientDrift 12s ease infinite/s);
+  const presentationDrift = block(presentation, '@keyframes gradientDrift');
+  assert.match(presentationDrift, /0%\s*\{\s*background-position:\s*0% 50%/);
+  assert.match(presentationDrift, /100%\s*\{\s*background-position:\s*0% 50%/);
+  // The old presentation drift moved a static gradient with transform, which
+  // looked frozen next to the music player's moving colour field.
+  assert.doesNotMatch(presentationDrift, /transform:/);
+  assert.match(block(player, '@keyframes gradientDrift'), /background-position:/);
+});
+
 test('presentation keeps queue artwork and ticks without the music player window', () => {
   const root = path.join(__dirname, '..', '..');
   const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');

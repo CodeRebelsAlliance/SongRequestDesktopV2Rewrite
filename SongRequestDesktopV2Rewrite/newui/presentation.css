@@ -125,23 +125,21 @@ body {
   isolation: isolate;
 }
 
-/* The old drift animated background-position on a full-screen gradient, which
-   forced the HDMI WebView to repaint the whole panel every frame. Paint the
-   gradient on an oversized pseudo-element and move it with a composited
-   transform instead. */
+/* Match the music-player expanded view: a larger-than-panel gradient whose
+   background-position drifts through the extracted artwork colours. The
+   pseudo-element keeps the colour field behind the content. */
 #pres-player-panel::before {
   content: '';
   position: absolute;
-  inset: -14%;
+  inset: 0;
   z-index: 0;
   pointer-events: none;
   background: linear-gradient(var(--grad-angle), var(--accent-1), var(--accent-2), var(--accent-3));
-  animation: gradientDrift 16s ease-in-out infinite alternate;
-  will-change: transform;
+  background-size: 400% 400%;
+  animation: gradientDrift 12s ease infinite;
 }
 
-/* A second, composited light layer so the colour drift stays clearly visible
-   on a TV without animating the gradient's background-position. */
+/* A subtle moving highlight over the artwork-colour gradient. */
 #pres-player-panel::after {
   content: '';
   position: absolute;
@@ -171,9 +169,11 @@ body {
 }
 
 @keyframes gradientDrift {
-  0%   { transform: translate3d(-7%, -4%, 0) rotate(-3deg) scale(1.12); }
-  50%  { transform: translate3d(1%, 2%, 0) rotate(1deg) scale(1.18); }
-  100% { transform: translate3d(7%, 5%, 0) rotate(3deg) scale(1.14); }
+  0%   { background-position: 0% 50%; }
+  25%  { background-position: 100% 0%; }
+  50%  { background-position: 100% 100%; }
+  75%  { background-position: 0% 100%; }
+  100% { background-position: 0% 50%; }
 }
 
 /* ── Right: Side panels (no background) ── */
