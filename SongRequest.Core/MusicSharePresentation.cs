@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Serialization;
 
 namespace SongRequestDesktopV2Rewrite;
 
@@ -12,6 +15,14 @@ namespace SongRequestDesktopV2Rewrite;
 public static class MusicSharePresentation
 {
     public const string Provider = "MusicShare";
+
+    private static readonly JsonSerializerSettings CamelCaseSettings = new()
+    {
+        ContractResolver = new CamelCasePropertyNamesContractResolver()
+    };
+
+    private static JToken CamelCase(object value)
+        => JToken.FromObject(value, JsonSerializer.Create(CamelCaseSettings));
 
     /// <summary>
     /// Wraps a received share thumbnail in a data URL. The payload can be PNG
@@ -50,6 +61,14 @@ public static class MusicSharePresentation
         var lyrics = metadata.Lyrics ?? string.Empty;
         var data = new Dictionary<string, object> { ["provider"] = Provider };
         var synced = new List<object>();
+
+        if (metadata.Karaoke != null)
+        {
+            data["karaoke"] = CamelCase(metadata.Karaoke);
+            data["karaokeMode"] = metadata.Karaoke.Lines.Count > 0;
+        }
+        if (metadata.Chapters is { Count: > 0 })
+            data["chapters"] = CamelCase(metadata.Chapters);
 
         if (metadata.HasSyncedLyrics && !string.IsNullOrWhiteSpace(lyrics))
         {

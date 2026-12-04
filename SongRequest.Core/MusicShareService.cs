@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -16,6 +17,14 @@ namespace SongRequestDesktopV2Rewrite
         private string? _sessionId;
         private CancellationTokenSource? _cancellationTokenSource;
         private ShareStatus _status = ShareStatus.Idle;
+
+        // Karaoke/chapters are large and only sent when they change. Omit null
+        // fields so the server keeps the previously stored advanced payload
+        // between the 10 Hz metadata ticks.
+        private static readonly JsonSerializerOptions MetadataJsonOptions = new(JsonSerializerDefaults.Web)
+        {
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
+        };
         
         // Audio streaming
         private readonly ConcurrentQueue<AudioChunk> _audioBuffer = new();
@@ -129,7 +138,8 @@ namespace SongRequestDesktopV2Rewrite
             {
                 metadata.Timestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-                var response = await _httpClient.PostAsJsonAsync($"api/share/{_sessionId}/metadata", metadata, 
+                var response = await _httpClient.PostAsJsonAsync($"api/share/{_sessionId}/metadata", metadata,
+                    MetadataJsonOptions,
                     _cancellationTokenSource?.Token ?? CancellationToken.None);
                 
                 response.EnsureSuccessStatusCode();

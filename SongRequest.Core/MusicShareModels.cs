@@ -1,7 +1,79 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace SongRequestDesktopV2Rewrite
 {
+    /// <summary>
+    /// Karaoke syllable timing shared through Music Share. Mirrors the payload
+    /// consumed by the presentation's karaoke.js renderer.
+    /// </summary>
+    public sealed class MusicShareKaraoke
+    {
+        public List<MusicShareKaraokeLine> Lines { get; set; } = new();
+        public List<MusicShareKaraokePause> Pauses { get; set; } = new();
+
+        public static MusicShareKaraoke From(KaraokeLyricsData data) => new()
+        {
+            Lines = data.Lines.Select(line => new MusicShareKaraokeLine
+            {
+                Time = line.Time,
+                End = line.End,
+                Text = line.Text,
+                Words = line.Words.Select(word => new MusicShareKaraokeWord
+                {
+                    Start = word.Start,
+                    End = word.End,
+                    Text = word.Text
+                }).ToList(),
+                Syllables = line.Syllables.Select(syllable => new MusicShareKaraokeSyllable
+                {
+                    Start = syllable.Start,
+                    End = syllable.End,
+                    Text = syllable.Text,
+                    WordIndex = syllable.WordIndex
+                }).ToList()
+            }).ToList(),
+            Pauses = data.Pauses.Select(pause => new MusicShareKaraokePause
+            {
+                Start = pause.Start,
+                End = pause.End,
+                Duration = pause.Duration
+            }).ToList()
+        };
+    }
+
+    public sealed class MusicShareKaraokeLine
+    {
+        public double Time { get; set; }
+        public double End { get; set; }
+        public string Text { get; set; } = "";
+        public List<MusicShareKaraokeWord> Words { get; set; } = new();
+        public List<MusicShareKaraokeSyllable> Syllables { get; set; } = new();
+    }
+
+    public sealed class MusicShareKaraokeWord
+    {
+        public double Start { get; set; }
+        public double End { get; set; }
+        public string Text { get; set; } = "";
+    }
+
+    public sealed class MusicShareKaraokeSyllable
+    {
+        public double Start { get; set; }
+        public double End { get; set; }
+        public string Text { get; set; } = "";
+        public int WordIndex { get; set; }
+    }
+
+    public sealed class MusicShareKaraokePause
+    {
+        public double Start { get; set; }
+        public double End { get; set; }
+        public double Duration { get; set; }
+    }
+
     /// <summary>
     /// Metadata packet sent from sharer to server and from server to receiver
     /// </summary>
@@ -15,6 +87,12 @@ namespace SongRequestDesktopV2Rewrite
         public double TotalSeconds { get; set; }
         public string? ThumbnailData { get; set; }  // Base64-encoded JPEG
         public long Timestamp { get; set; } // Unix timestamp for synchronization
+
+        /// <summary>Syllable/pause timings for the online and desktop presentation.</summary>
+        public MusicShareKaraoke? Karaoke { get; set; }
+
+        /// <summary>Detected song sections (intro/verse/chorus/...), when analysis exists.</summary>
+        public List<SongPart>? Chapters { get; set; }
     }
 
     /// <summary>

@@ -216,6 +216,9 @@ public class YoutubeFormInterop
     private Song? _musicShareLastSong;
     private string? _musicShareCachedLyrics;
     private bool _musicShareCachedHasSyncedLyrics;
+    private MusicShareKaraoke? _musicShareCachedKaraoke;
+    private List<SongPart>? _musicShareCachedChapters;
+    private string? _musicSharePresentationDataKey;
     private string? _musicShareCachedThumbnail;
     private DateTime _musicShareThumbnailRetryAt;
     private int _musicShareThumbnailRetries;
@@ -8021,9 +8024,12 @@ public class YoutubeFormInterop
     private void SendMusicShareLyricsToPresentation(MusicShareMetadata metadata, bool force)
     {
         var lyrics = metadata.Lyrics ?? string.Empty;
+        var karaoke = metadata.Karaoke == null ? string.Empty : JsonConvert.SerializeObject(metadata.Karaoke);
+        var chapters = metadata.Chapters == null ? string.Empty : JsonConvert.SerializeObject(metadata.Chapters);
         var key = (metadata.Title ?? string.Empty) + "\u001f" +
                   (metadata.Artist ?? string.Empty) + "\u001f" +
-                  metadata.HasSyncedLyrics + "\u001f" + lyrics;
+                  metadata.HasSyncedLyrics + "\u001f" + lyrics + "\u001f" +
+                  karaoke + "\u001f" + chapters;
 
         if (!force && string.Equals(key, _musicSharePresentationLyricsKey, StringComparison.Ordinal))
             return;
@@ -8094,6 +8100,49 @@ public class YoutubeFormInterop
                 if (_musicShareCachedThumbnail != null) _musicShareThumbnailRetries = -1;
             }
 
+            bool advancedChanged = false;
+            if (e.Current != null)
+            {
+                var analysis = AnalysisForSong(e.Current);
+                var analysisKey = analysis == null
+                    ? string.Empty
+                    : $"{analysis.AlgorithmVersion}|{analysis.Timeline?.Count ?? 0}|{analysis.Parts?.Count ?? 0}";
+                var dataKey = $"{e.Current.songPath}|{_musicShareCachedLyrics}|{_musicShareCachedHasSyncedLyrics}|{analysisKey}";
+                if (!string.Equals(dataKey, _musicSharePresentationDataKey, StringComparison.Ordinal))
+                {
+                    _musicSharePresentationDataKey = dataKey;
+                    advancedChanged = true;
+                    _musicShareCachedChapters = ChaptersForSong(e.Current)?.ToList();
+                    _musicShareCachedKaraoke = null;
+
+                    if (_musicShareCachedHasSyncedLyrics && !string.IsNullOrWhiteSpace(_musicShareCachedLyrics))
+                    {
+                        try
+                        {
+                            var synced = new LyricsResult
+                            {
+                                Found = true,
+                                SyncedLyrics = _musicShareCachedLyrics
+                            }.ParseSyncedLines();
+                            if (synced.Count > 0)
+                            {
+                                double duration = analysis?.DurationSeconds ?? e.Current.Duration.TotalSeconds;
+                                _musicShareCachedKaraoke = MusicShareKaraoke.From(
+                                    KaraokeLyrics.Build(synced, analysis, duration));
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            else if (_musicSharePresentationDataKey != null)
+            {
+                _musicSharePresentationDataKey = null;
+                _musicShareCachedKaraoke = null;
+                _musicShareCachedChapters = null;
+                advancedChanged = true;
+            }
+
             var metadata = new MusicShareMetadata
             {
                 Title = e.Current?.Title ?? "Unknown",
@@ -8102,7 +8151,9 @@ public class YoutubeFormInterop
                 TotalSeconds = e.TotalTime.TotalSeconds,
                 ThumbnailData = _musicShareCachedThumbnail,
                 Lyrics = _musicShareCachedLyrics ?? string.Empty,
-                HasSyncedLyrics = _musicShareCachedHasSyncedLyrics
+                HasSyncedLyrics = _musicShareCachedHasSyncedLyrics,
+                Karaoke = advancedChanged ? (_musicShareCachedKaraoke ?? new MusicShareKaraoke()) : null,
+                Chapters = advancedChanged ? (_musicShareCachedChapters ?? new List<SongPart>()) : null
             };
             await _musicShareService.SendMetadataAsync(metadata);
         }
@@ -8160,6 +8211,9 @@ public class YoutubeFormInterop
             _musicShareLastSong = null;
             _musicShareCachedLyrics = null;
             _musicShareCachedHasSyncedLyrics = false;
+            _musicSharePresentationDataKey = null;
+            _musicShareCachedKaraoke = null;
+            _musicShareCachedChapters = null;
             _musicShareCachedThumbnail = null;
             _musicShareThumbnailRetries = -1;
             _musicSharePresentationLyricsKey = null;
@@ -8210,6 +8264,9 @@ public class YoutubeFormInterop
             _musicShareLastSong = null;
             _musicShareCachedLyrics = null;
             _musicShareCachedHasSyncedLyrics = false;
+            _musicSharePresentationDataKey = null;
+            _musicShareCachedKaraoke = null;
+            _musicShareCachedChapters = null;
             _musicShareCachedThumbnail = null;
             _musicShareThumbnailRetries = -1;
             _musicSharePresentationLyricsKey = null;
