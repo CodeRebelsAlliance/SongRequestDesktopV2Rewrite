@@ -153,6 +153,27 @@ public class PlaybackRecoveryTests
     }
 
     [Fact]
+    public void LargeQueue_ClearAndReorder_StayResponsive()
+    {
+        var engine = new MusicEngine { ConfigAccessor = NoNormalization, AutoTick = false };
+        engine.OutputFactory = () => new FakeAudioOutput();
+        engine.AddSongs(Enumerable.Range(0, 5000)
+            .Select(i => new Song("s" + i, "artist", null, TimeSpan.FromMinutes(3), "/tmp/s" + i + ".mp3")));
+
+        engine.MoveQueueItem(10, 20);
+        engine.MoveQueueItem(200, 2);
+        engine.ShuffleQueue();
+        engine.StartPlayback(new FakeAudioSource(frames: 44100));
+
+        var started = DateTime.UtcNow;
+        engine.ClearQueue();
+        var elapsed = DateTime.UtcNow - started;
+
+        Assert.Single(engine.Queue);
+        Assert.True(elapsed < TimeSpan.FromSeconds(2), "clearing a 5000-song queue took " + elapsed);
+    }
+
+    [Fact]
     public void QueueTimings_NeverOpenDecodersForUnknownDurations()
     {
         var previous = AudioSourceFactory.Provider;
