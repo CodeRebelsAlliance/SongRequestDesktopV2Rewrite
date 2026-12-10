@@ -44,8 +44,8 @@ then repairs playback/queue/artist behaviour, then unifies code and docs.
 
 | Check | Command | Result |
 |---|---|---|
-| Unit | `dotnet test tests/.../UnitTests.csproj` | **711 passed, 0 failed** |
-| Integration | `dbus-run-session -- dotnet test tests/.../IntegrationTests.csproj` | **51 passed, 0 failed** |
+| Unit | `dotnet test tests/.../UnitTests.csproj` | **731 passed, 0 failed** |
+| Integration | `dbus-run-session -- dotnet test tests/.../IntegrationTests.csproj` | **53 passed, 0 failed** |
 | JavaScript | `node --test tests/js` | **152 passed, 0 failed** |
 | Working tree | `git status` | clean |
 
@@ -71,7 +71,7 @@ Environment note: this machine has .NET SDK 11 with only the 11.0 runtime;
   lifecycle, system-media throttling or the zero-crossfade *end-of-track* path
   with a real decoder.
 - Documentation is stale: `docs/TESTING.md` says 362 unit / 39 integration /
-  10 JS tests; the tree currently has 711 / 51 / 152.
+  10 JS tests; the tree currently has 731 / 53 / 152.
 
 ### 2.2 Reproduced defect: automatic advance depends on the UI thread
 
