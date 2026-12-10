@@ -3731,6 +3731,8 @@ public class YoutubeFormInterop
             autoplayEnabled = cfg.AutoplayEnabled,
             lyricsFontScale = (double)cfg.LyricsFontScale,
             lyricsHidden = cfg.LyricsHidden,
+            audioSampleRate = cfg.AudioSampleRate,
+            audioOutputDeviceNumber = cfg.AudioOutputDeviceNumber,
             metadataProviderMusicBrainz = cfg.MetadataProviderMusicBrainz,
             metadataProviderITunes = cfg.MetadataProviderITunes,
             metadataProviderDeezer = cfg.MetadataProviderDeezer,
