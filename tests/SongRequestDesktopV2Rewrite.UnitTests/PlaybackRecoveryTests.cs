@@ -153,6 +153,32 @@ public class PlaybackRecoveryTests
     }
 
     [Fact]
+    public void QueueTimings_NeverOpenDecodersForUnknownDurations()
+    {
+        var previous = AudioSourceFactory.Provider;
+        int opens = 0;
+        AudioSourceFactory.Provider = _ =>
+        {
+            Interlocked.Increment(ref opens);
+            return new FakeAudioSource(frames: 44100);
+        };
+        try
+        {
+            var engine = new MusicEngine { ConfigAccessor = NoNormalization, AutoTick = false };
+            engine.AddSongs(Enumerable.Range(0, 100)
+                .Select(i => new Song("s" + i, "artist", null, TimeSpan.Zero, "/tmp/s" + i + ".mp3")));
+
+            engine.ComputeQueueTimings();
+
+            Assert.Equal(0, opens);
+        }
+        finally
+        {
+            AudioSourceFactory.Provider = previous;
+        }
+    }
+
+    [Fact]
     public void ClearingALargeQueue_RaisesOneQueueChangedNotification()
     {
         var engine = new MusicEngine { ConfigAccessor = NoNormalization, AutoTick = false };

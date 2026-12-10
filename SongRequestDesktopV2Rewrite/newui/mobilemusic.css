@@ -849,6 +849,13 @@ input[type="search"] {
 
 #mm-queue-scroll { flex: 1; min-height: 0; }
 
+.mm-queue-more {
+  display: block; width: calc(100% - 24px); margin: 8px 12px; padding: 9px 10px;
+  border: 1px solid var(--mm-line, #333); border-radius: 10px;
+  background: var(--mm-surface-2, #242424); color: var(--mm-muted, #999);
+  font-size: 12px; cursor: pointer; text-align: center;
+}
+
 .mm-queue-row {
   display: flex;
   align-items: center;

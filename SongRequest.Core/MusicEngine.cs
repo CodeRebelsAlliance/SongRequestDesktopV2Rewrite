@@ -90,6 +90,14 @@ public sealed class MusicEngine
     /// <summary>Playing, or about to play once preparation finishes.</summary>
     public bool IsPlayingOrPreparing => IsPlaying || IsPreparingPlayback;
 
+    /// <summary>
+    /// A track hand-off is in progress. Hosts should not publish a transient
+    /// "stopped" state (and tear down a foreground service) between the old and
+    /// new track.
+    /// </summary>
+    public bool IsTransitionInProgress =>
+        IsCrossfading || System.Threading.Volatile.Read(ref _transitionBusy) != 0 || IsPreparingPlayback;
+
     /// <summary>Current playback position (zero when no reader is open).</summary>
     public TimeSpan CurrentPosition
     {
@@ -2474,16 +2482,12 @@ public sealed class MusicEngine
         for (int i = 1; i < Queue.Count; i++)
         {
             var song = Queue[i];
-            if (song.Duration == TimeSpan.Zero && System.IO.File.Exists(song.songPath))
-            {
-                try
-                {
-                    using var afr = AudioSourceFactory.Open(song.songPath);
-                    song.Duration = afr.TotalTime;
-                    song.length = TimeDisplay.Clock(song.Duration);
-                }
-                catch { }
-            }
+
+            // Never open a decoder/ffprobe here. This runs on the UI thread for
+            // every queue change; the old code spawned one process per
+            // zero-duration row, freezing large playlists. Playback and the file
+            // picker fill the duration on their own; a missing duration simply
+            // shows "Now" until then.
 
             TimeSpan timeUntil = initialOffset + cumulative;
             song.EstimatedStart = timeUntil;

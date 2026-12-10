@@ -121,7 +121,9 @@ public sealed class MediaSessionBridge : IDisposable
     {
         // The engine reports play state through a field, not an event carrying the
         // full picture; re-derive from the engine so pause/stop are reported too.
-        _ = playing;
+        // A false state during a track hand-off is transient; publishing it made
+        // Android stop and restart the foreground service on every song change.
+        if (!playing && _engine.IsTransitionInProgress) return;
         PushState(force: true);
     }
 

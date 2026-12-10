@@ -135,6 +135,7 @@
   var queueHistory = [];
   var queueScrollPending = true;
   var queueCurrentPath = null;
+  var queueRenderLimit = 150;
   var currentPlaylist = null;
   var playlistReturnTab = 'library';
   var playlistIconSelection = 'fa-list';
@@ -1892,6 +1893,7 @@
     if (currentPath !== queueCurrentPath) {
       queueCurrentPath = currentPath;
       queueScrollPending = true;
+      queueRenderLimit = 150;
     }
     if (data && data.isPlaying != null) {
       now.playing = !!data.isPlaying;
@@ -1940,16 +1942,24 @@
     }
 
     if (queue.length) {
-      html += queue.map(function (item, index) {
+      var queueEnd = Math.min(queue.length, queueRenderLimit);
+      html += queue.slice(0, queueEnd).map(function (item, index) {
         return queueRow(item, index, index === 0, 'queue');
       }).join('');
+      if (queue.length > queueEnd) {
+        html += '<button class="mm-queue-more" data-queue-more="queue">Show ' + (queue.length - queueEnd) + ' more queued songs</button>';
+      }
     }
 
     if (playlistQueue.length) {
       html += '<div class="mm-row" style="margin:12px 0 2px"><h3>Playlist</h3></div>';
-      html += playlistQueue.map(function (item, index) {
+      var playlistEnd = Math.min(playlistQueue.length, queueRenderLimit);
+      html += playlistQueue.slice(0, playlistEnd).map(function (item, index) {
         return queueRow(item, index, false, 'playlist');
       }).join('');
+      if (playlistQueue.length > playlistEnd) {
+        html += '<button class="mm-queue-more" data-queue-more="playlist">Show ' + (playlistQueue.length - playlistEnd) + ' more playlist songs</button>';
+      }
     }
 
     if (autoplayEnabled) {
@@ -2713,7 +2723,11 @@
   // lyrics payload already carries syllable timings, so rebuild the line spans
   // locally instead of waiting for another host round-trip.
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) showBoot();
+    if (document.hidden) return;
+    showBoot();
+    // Android pauses the hidden page's JavaScript, so events (including the end
+    // of a track) can have been missed. Re-sync the full player/queue state.
+    send('musicPlayerReady');
   });
 
   document.addEventListener('karaokechange', function (event) {
@@ -3971,8 +3985,7 @@
   });
   $('mm-album-queue').addEventListener('click', function () {
     if (!currentAlbum) return;
-    send('queueAlbum', { albumId: currentAlbum.id });
-    toast('Album added to the queue', 'success');
+    runDetailAction('queueAlbum', { albumId: currentAlbum.id }, 'Album added to the queue');
   });
   $('mm-album-refresh').addEventListener('click', function () {
     if (currentAlbum) openAlbum(currentAlbum.id, true);
@@ -3989,17 +4002,25 @@
   $('mm-artist-albums').addEventListener('click', function (event) {
     if (event.target.closest('[data-missing-album]')) toast('This album is not in your library', 'info');
   });
+  function runDetailAction(method, params, successMessage) {
+    request(method, params, 30000).then(function (result) {
+      if (result && result.error) toast(result.error, 'error');
+      else if (successMessage) toast(successMessage, 'success');
+    }).catch(function (error) {
+      toast(error && error.message ? error.message : 'Action failed', 'error');
+    });
+  }
+
   $('mm-artist-back').addEventListener('click', closeArtist);
   $('mm-artist-play').addEventListener('click', function () {
-    if (currentArtist) send('playArtist', { artistId: currentArtist.id });
+    if (currentArtist) runDetailAction('playArtist', { artistId: currentArtist.id }, 'Playing artist');
   });
   $('mm-artist-shuffle').addEventListener('click', function () {
-    if (currentArtist) send('shuffleArtist', { artistId: currentArtist.id });
+    if (currentArtist) runDetailAction('shuffleArtist', { artistId: currentArtist.id }, 'Shuffling artist');
   });
   $('mm-artist-queue').addEventListener('click', function () {
     if (!currentArtist) return;
-    send('queueArtist', { artistId: currentArtist.id });
-    toast('Artist added to the queue', 'success');
+    runDetailAction('queueArtist', { artistId: currentArtist.id }, 'Artist added to the queue');
   });
   $('mm-artist-refresh').addEventListener('click', function () {
     if (currentArtist) openArtist(currentArtist.id, true);
@@ -4072,6 +4093,12 @@
   }
 
   queueListEl.addEventListener('click', function (event) {
+    var more = event.target.closest('[data-queue-more]');
+    if (more) {
+      queueRenderLimit += 150;
+      renderQueue(true);
+      return;
+    }
     var target = queueRowAt(event);
     if (!target || !queueSelecting) return;
     toggleQueueSelection(target.source, target.index);

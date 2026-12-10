@@ -31,10 +31,12 @@ public static class ArtistNames
         if (string.IsNullOrWhiteSpace(value)) return Array.Empty<string>();
 
         var text = Featured.Replace(value, ";");
-        // A comma is a very common multi-artist separator in downloaded metadata.
-        // Normalize it before splitting so "A, B; C" produces the same result as
-        // "A; B; C".
-        text = Comma.Replace(text, ";");
+
+        // A comma is often a multi-artist separator, but it is also part of many
+        // real names ("Tyler, The Creator", "Earth, Wind & Fire", "Williams,
+        // John"). Only split when the parts look like separate artists.
+        if (LooksLikeArtistList(text))
+            text = Comma.Replace(text, ";");
 
         var result = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -47,6 +49,40 @@ public static class ArtistNames
 
         return result;
     }
+
+    /// <summary>
+    /// Distinguishes a comma-separated credit list from a single name that
+    /// happens to contain a comma.
+    /// </summary>
+    private static bool LooksLikeArtistList(string text)
+    {
+        if (text.IndexOf(',') < 0) return false;
+
+        // "&" and "and" strongly suggest one band name, not a credit list.
+        if (text.IndexOf('&') >= 0 || Regex.IsMatch(text, @"\s+and\s+", RegexOptions.IgnoreCase))
+            return false;
+
+        var parts = Comma.Split(text)
+            .Select(part => part.Trim())
+            .Where(part => part.Length > 0)
+            .ToArray();
+        if (parts.Length < 2) return false;
+
+        // "Tyler, The Creator" / "Florence, The Machine": the second part is a
+        // continuation of the name rather than another artist.
+        if (parts.Length == 2 &&
+            Regex.IsMatch(parts[1], @"^(?:the|a|an)\s+", RegexOptions.IgnoreCase))
+            return false;
+
+        // "Williams, John" is almost always surname, given name.
+        if (parts.Length == 2 && WordCount(parts[0]) == 1 && WordCount(parts[1]) == 1)
+            return false;
+
+        return true;
+    }
+
+    private static int WordCount(string value)
+        => value.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
 
     /// <summary>Formats a normalized, comma-separated display string.</summary>
     public static string Join(IEnumerable<string>? names)

@@ -42,6 +42,7 @@ public sealed class PlaybackService : Service
     private static SongRequestDesktopV2Rewrite.MediaPlaybackState _state = SongRequestDesktopV2Rewrite.MediaPlaybackState.Stopped;
     private static TimeSpan _position;
     private static bool _running;
+    private static PowerManager.WakeLock? _wakeLock;
 
     /// <summary>Raised when the notification's actions are used.</summary>
     public static event EventHandler<string>? CommandReceived;
@@ -79,12 +80,45 @@ public sealed class PlaybackService : Service
             var intent = new Intent(context, typeof(PlaybackService));
             if (OperatingSystem.IsAndroidVersionAtLeast(26)) context.StartForegroundService(intent);
             else context.StartService(intent);
+
+            AcquireWakeLock(context);
         }
         catch (Exception ex)
         {
             Android.Util.Log.Debug("SongRequest", $"Playback service start failed: {ex.Message}");
             lock (Sync) { _running = false; }
+            ReleaseWakeLock();
         }
+    }
+
+    private static void AcquireWakeLock(Context context)
+    {
+        try
+        {
+            if (_wakeLock != null) return;
+            var manager = (PowerManager?)context.GetSystemService(Context.PowerService);
+            if (manager == null) return;
+            _wakeLock = manager.NewWakeLock(WakeLockFlags.Partial, "SongRequest:Playback");
+            _wakeLock?.SetReferenceCounted(false);
+            // A partial wake lock keeps the CPU available for the 100 ms playback
+            // tick while the screen is off; without it some OEMs freeze the timer
+            // and a song never advances in the background.
+            _wakeLock?.Acquire();
+        }
+        catch (Exception ex)
+        {
+            Android.Util.Log.Debug("SongRequest", $"Wake lock acquire failed: {ex.Message}");
+        }
+    }
+
+    private static void ReleaseWakeLock()
+    {
+        try
+        {
+            if (_wakeLock?.IsHeld == true) _wakeLock.Release();
+        }
+        catch { }
+        finally { _wakeLock = null; }
     }
 
     public static void Stop(Context context)
@@ -105,6 +139,10 @@ public sealed class PlaybackService : Service
         catch (Exception ex)
         {
             Android.Util.Log.Debug("SongRequest", $"Playback service stop failed: {ex.Message}");
+        }
+        finally
+        {
+            ReleaseWakeLock();
         }
     }
 
@@ -159,6 +197,11 @@ public sealed class PlaybackService : Service
             CommandReceived?.Invoke(this, action);
         }
 
+        // A sticky restart with no live media session would otherwise resurrect a
+        // ghost notification whose buttons cannot reach the engine.
+        if (AndroidSessionHolder.Current == null)
+            return StartCommandResult.NotSticky;
+
         try
         {
             var notification = BuildNotification();
@@ -181,6 +224,8 @@ public sealed class PlaybackService : Service
     public override void OnDestroy()
     {
         Current = null;
+        lock (Sync) { _running = false; }
+        ReleaseWakeLock();
         base.OnDestroy();
     }
 

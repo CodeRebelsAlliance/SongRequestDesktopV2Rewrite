@@ -27,7 +27,6 @@
       </div>
     </div>
     <div id="top-actions">
-      <button id="btn-shortcuts" class="top-btn" title="Keyboard Shortcuts"><i class="fas fa-keyboard"></i></button>
       <div id="pres-btn-wrap">
         <button id="btn-presentation" class="top-btn pres-split-main" title="Open Presentation"><i class="fas fa-tv"></i> Presentation</button>
         <button id="btn-pres-source" class="pres-split-arrow" title="Presentation source"><i class="fas fa-caret-down"></i></button>
@@ -36,13 +35,19 @@
           <div class="pres-dropdown-item" data-source="musicshare"><i class="fas fa-broadcast-tower"></i> MusicShare</div>
         </div>
       </div>
-      <button id="btn-visualization" class="top-btn" title="Audio Visualization"><i class="fas fa-wave-square"></i></button>
-      <button id="btn-equalizer" class="top-btn" title="Equalizer"><i class="fas fa-sliders"></i></button>
-      <button id="btn-sleep-timer" class="top-btn" title="Sleep timer"><i class="fas fa-moon"></i></button>
-      <button id="btn-analysis" class="top-btn" title="Song analysis"><i class="fas fa-chart-line"></i></button>
-      <button id="btn-announcement" class="top-btn" title="Announcements" style="display:none"><i class="fas fa-microphone"></i></button>
-      <button id="btn-share" class="top-btn"><i class="fas fa-broadcast-tower"></i> Share</button>
-      <button id="btn-settings" class="top-btn"><i class="fas fa-cog"></i> Settings</button>
+      <button id="btn-share" class="top-btn" title="Music Share"><i class="fas fa-broadcast-tower"></i><span class="top-btn-label">Share</span></button>
+      <button id="btn-settings" class="top-btn" title="Player settings"><i class="fas fa-cog"></i><span class="top-btn-label">Settings</span></button>
+      <div id="top-more-wrap">
+        <button id="btn-more" class="top-btn" title="More tools" aria-haspopup="true" aria-expanded="false"><i class="fas fa-ellipsis"></i></button>
+        <div id="top-more-menu" class="top-more-menu" style="display:none">
+          <button id="btn-equalizer" class="top-more-item"><i class="fas fa-sliders"></i> Equalizer</button>
+          <button id="btn-sleep-timer" class="top-more-item"><i class="fas fa-moon"></i> Sleep timer</button>
+          <button id="btn-analysis" class="top-more-item"><i class="fas fa-chart-line"></i> Song analysis</button>
+          <button id="btn-visualization" class="top-more-item"><i class="fas fa-wave-square"></i> Audio visualization</button>
+          <button id="btn-shortcuts" class="top-more-item"><i class="fas fa-keyboard"></i> Keyboard shortcuts</button>
+          <button id="btn-announcement" class="top-more-item" style="display:none"><i class="fas fa-microphone"></i> Announcements</button>
+        </div>
+      </div>
     </div>
   </div>
 

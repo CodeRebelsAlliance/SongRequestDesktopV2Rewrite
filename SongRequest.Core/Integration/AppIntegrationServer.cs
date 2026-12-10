@@ -450,7 +450,12 @@ public sealed partial class AppIntegrationServer : IDisposable
     }
 
     private void OnQueueChanged(object? sender, EventArgs e)
-        => _ = BroadcastEventAsync("queue.updated", BuildQueueState());
+    {
+        IntegrationHttpServer? api;
+        lock (_sync) api = _apiServer;
+        if (api == null) return;
+        _ = BroadcastEventAsync("queue.updated", BuildQueueState());
+    }
 
     private void OnNowPlayingTick(object? sender, NowPlayingEventArgs e)
     {
@@ -531,6 +536,13 @@ public sealed partial class AppIntegrationServer : IDisposable
     {
         if (string.IsNullOrWhiteSpace(eventName)) return;
 
+        // Do not build/serialize a multi-thousand-row queue payload when the API
+        // server is disabled (the default). BuildQueueState used to run twice per
+        // queue change even with no clients.
+        IntegrationHttpServer? api;
+        lock (_sync) api = _apiServer;
+        if (api == null) return;
+
         var envelope = JsonConvert.SerializeObject(new
         {
             type = "event",
@@ -540,10 +552,6 @@ public sealed partial class AppIntegrationServer : IDisposable
             sentUtc = DateTime.UtcNow
         });
 
-        IntegrationHttpServer? api;
-        lock (_sync) api = _apiServer;
-
-        if (api == null) return;
         try { await api.BroadcastTextAsync(envelope, client => client.WantsEvent(eventName)).ConfigureAwait(false); }
         catch { }
     }

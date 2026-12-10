@@ -255,6 +255,8 @@ public sealed class AppHost : IDisposable
         // it in step with the engine without waiting for a browse request.
         Host.Music.QueueChanged += OnCarQueueChanged;
         Host.Music.PlaylistQueueChanged += OnCarQueueChanged;
+        Host.Music.QueuesChanged += OnCarQueueChanged;
+        Host.Music.AutoplayQueueChanged += OnCarQueueChanged;
 #if ANDROID
         // The media session may be created after AppHost (or recreated); publish
         // the current queue as soon as it has a token.

@@ -78,7 +78,7 @@ public static class CommandCatalog
 
         // ── Queue ─────────────────────────────────────────────────────────
         Add("shuffleQueue", "Queue", "Shuffle the play queue.", null);
-        Add("clearQueue", "Queue", "Remove every song from the play queue.", null);
+        Add("clearQueue", "Queue", "Clear the upcoming play queue (keeps the currently playing song).", null);
         Add("removeQueueItem", "Queue", "Remove one play-queue item by index.", new[] { "index" });
         Add("moveQueueItem", "Queue", "Move a play-queue item.", new[] { "fromIndex", "toIndex" });
         Add("removePlaylistQueueItem", "Queue", "Remove one playlist-queue item by index.", new[] { "index" });
@@ -164,7 +164,7 @@ public static class CommandCatalog
         Add("deletePlaylist", "Playlists", "Delete a playlist.", new[] { "playlistId" }, true);
         Add("updatePlaylist", "Playlists", "Rename a playlist or change its icon (Font Awesome class, e.g. fa-list).", new[] { "playlistId", "name", "icon", "emoji" });
         Add("playPlaylist", "Playlists", "Play a playlist now.", new[] { "playlistId", "shuffle" });
-        Add("queuePlaylist", "Playlists", "Append a playlist to the playlist queue.", new[] { "playlistId" });
+        Add("queuePlaylist", "Playlists", "Append a playlist to the play queue.", new[] { "playlistId" });
         Add("shufflePlaylist", "Playlists", "Shuffle a playlist's resolved songs into the queue.", new[] { "playlistId" });
 
         // ── History ───────────────────────────────────────────────────────

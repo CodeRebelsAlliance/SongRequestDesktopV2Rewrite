@@ -41,6 +41,30 @@
       : 'AI vocal removal is not active';
   }
 
+  // Primary actions stay in the top bar; less-used tools live in one overflow
+  // menu. The controls keep their original ids so all existing handlers work.
+  (function wireTopMoreMenu() {
+    const moreBtn = document.getElementById('btn-more');
+    const moreMenu = document.getElementById('top-more-menu');
+    if (!moreBtn || !moreMenu) return;
+
+    function setOpen(open) {
+      moreMenu.style.display = open ? 'block' : 'none';
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    moreBtn.addEventListener('click', function(e) {
+      e.stopPropagation();
+      setOpen(moreMenu.style.display !== 'block');
+    });
+    document.addEventListener('click', function(e) {
+      if (!moreMenu.contains(e.target) && e.target !== moreBtn && !moreBtn.contains(e.target))
+        setOpen(false);
+    });
+    // Selecting a tool closes the menu before that tool opens its own panel.
+    moreMenu.addEventListener('click', function() { setOpen(false); });
+  })();
+
   // Lyrics
   const lyricsContainer = document.getElementById('expanded-lyrics');
   const lyricsProvider = document.getElementById('lyrics-provider');
@@ -1326,14 +1350,21 @@
   let lastPlaybackActive = false;
   let currentPlayingPath = null;
   let queueScrollPending = true;
+  // Rendering every row of a 5k-song playlist on each update was a major cause
+  // of WebKit memory spikes/freezes. Keep a bounded window with a "show more"
+  // control; the full data stays available.
+  let queueRenderLimit = 200;
+  let dragSrcIdx = null;
+  let dragSource = null; // 'queue' | 'playlist' | 'autoplay'
 
   function updateQueue(data) {
     lastQueueData = data;
-    lastPlaybackActive = !!data.isPlaying;
+    lastPlaybackActive = data.isPlaybackActive != null ? !!data.isPlaybackActive : !!data.isPlaying;
     var newPath = data.currentSongPath || null;
     if (newPath !== currentPlayingPath) {
       currentPlayingPath = newPath;
       queueScrollPending = true;
+      queueRenderLimit = 200;
       updateLibraryPlayingState();
     }
     renderQueue(data.queue || [], data.playlistQueue || [], lastPlaybackActive, data.history || [],
@@ -1417,8 +1448,12 @@
 
       if (items.length > 1) {
         html += '<div class="queue-separator"></div>';
-        for (let i = 1; i < items.length; i++) {
+        var queueEnd = Math.min(items.length, queueRenderLimit);
+        for (let i = 1; i < queueEnd; i++) {
           html += renderQueueItem(items[i], false, false);
+        }
+        if (items.length > queueEnd) {
+          html += '<button class="queue-more-btn" data-more="queue">Show ' + (items.length - queueEnd) + ' more queued songs</button>';
         }
       }
     }
@@ -1429,8 +1464,12 @@
         html += '<div class="queue-separator queue-separator-playlist"></div>';
       }
       html += '<div class="queue-playlist-header"><i class="fas fa-list"></i> Playlist</div>';
-      for (let i = 0; i < playlistItems.length; i++) {
+      var playlistEnd = Math.min(playlistItems.length, queueRenderLimit);
+      for (let i = 0; i < playlistEnd; i++) {
         html += renderQueueItem(playlistItems[i], false, true);
+      }
+      if (playlistItems.length > playlistEnd) {
+        html += '<button class="queue-more-btn" data-more="playlist">Show ' + (playlistItems.length - playlistEnd) + ' more playlist songs</button>';
       }
     }
 
@@ -1486,9 +1525,9 @@
       });
     });
 
-    // Drag-and-drop reordering (regular queue upcoming items)
-    let dragSrcIdx = null;
-    let dragSource = null; // 'queue' or 'playlist'
+    // Drag-and-drop reordering (regular queue upcoming items). The parent
+    // dragover/drop listeners are registered once below; adding them here leaked
+    // one set per render and replayed stale moves.
     queueList.querySelectorAll('.queue-item[draggable]').forEach(el => {
       el.addEventListener('dragstart', function(e) {
         dragSrcIdx = parseInt(this.dataset.index);
@@ -1499,6 +1538,8 @@
       });
       el.addEventListener('dragend', function(e) {
         this.classList.remove('dragging');
+        dragSrcIdx = null;
+        dragSource = null;
         queueList.querySelectorAll('.drag-over').forEach(d => d.classList.remove('drag-over'));
       });
     });
@@ -1514,48 +1555,10 @@
       });
       el.addEventListener('dragend', function(e) {
         this.classList.remove('dragging');
-        queueList.querySelectorAll('.drag-over').forEach(d => d.classList.remove('drag-over'));
-      });
-    });
-
-    queueList.addEventListener('dragover', function(e) {
-      e.preventDefault();
-      const target = e.target.closest('.queue-item, .queue-playlist-item');
-      if (!target || !target.hasAttribute('draggable')) return;
-      // Only allow drops within the same source type
-      const targetIsPlaylist = target.classList.contains('queue-playlist-item');
-      const targetIsAutoplay = target.classList.contains('queue-autoplay-item');
-      if (dragSource === 'playlist' && !targetIsPlaylist) return;
-      if (dragSource === 'autoplay' && !targetIsAutoplay) return;
-      if (dragSource === 'queue' && (targetIsPlaylist || targetIsAutoplay)) return;
-      if (parseInt(target.dataset.index) === dragSrcIdx) return;
-      target.classList.add('drag-over');
-    });
-
-    queueList.addEventListener('dragleave', function(e) {
-      const target = e.target.closest('.queue-item, .queue-playlist-item');
-      if (target) target.classList.remove('drag-over');
-    });
-
-    queueList.addEventListener('drop', function(e) {
-      e.preventDefault();
-      queueList.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
-      const target = e.target.closest('.queue-item, .queue-playlist-item');
-      if (!target) return;
-      const toIdx = parseInt(target.dataset.index);
-      if (isNaN(toIdx) || toIdx === dragSrcIdx) return;
-      if (!isNaN(dragSrcIdx)) {
-        if (dragSource === 'playlist') {
-          hostSend('movePlaylistQueueItem', { fromIndex: dragSrcIdx, toIndex: toIdx });
-        } else if (dragSource === 'autoplay') {
-          hostSend('moveAutoplayItem', { fromIndex: dragSrcIdx, toIndex: toIdx });
-        } else {
-          if (toIdx === 0) return; // never move into now-playing slot
-          hostSend('moveQueueItem', { fromIndex: dragSrcIdx, toIndex: toIdx });
-        }
         dragSrcIdx = null;
         dragSource = null;
-      }
+        queueList.querySelectorAll('.drag-over').forEach(d => d.classList.remove('drag-over'));
+      });
     });
   }
 
@@ -1589,6 +1592,57 @@
     `;
   }
 
+  // Queue interactions that must survive re-renders are delegated from the
+  // stable container exactly once.
+  queueList.addEventListener('dragover', function(e) {
+    e.preventDefault();
+    const target = e.target.closest('.queue-item, .queue-playlist-item');
+    if (!target || !target.hasAttribute('draggable')) return;
+    const targetIsPlaylist = target.classList.contains('queue-playlist-item');
+    const targetIsAutoplay = target.classList.contains('queue-autoplay-item');
+    if (dragSource === 'playlist' && !targetIsPlaylist) return;
+    if (dragSource === 'autoplay' && !targetIsAutoplay) return;
+    if (dragSource === 'queue' && (targetIsPlaylist || targetIsAutoplay)) return;
+    if (parseInt(target.dataset.index) === dragSrcIdx) return;
+    target.classList.add('drag-over');
+  });
+
+  queueList.addEventListener('dragleave', function(e) {
+    const target = e.target.closest('.queue-item, .queue-playlist-item');
+    if (target) target.classList.remove('drag-over');
+  });
+
+  queueList.addEventListener('drop', function(e) {
+    e.preventDefault();
+    queueList.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+    const target = e.target.closest('.queue-item, .queue-playlist-item');
+    if (!target) return;
+    const toIdx = parseInt(target.dataset.index);
+    if (isNaN(toIdx) || toIdx === dragSrcIdx) return;
+    if (!isNaN(dragSrcIdx)) {
+      if (dragSource === 'playlist') {
+        hostSend('movePlaylistQueueItem', { fromIndex: dragSrcIdx, toIndex: toIdx });
+      } else if (dragSource === 'autoplay') {
+        hostSend('moveAutoplayItem', { fromIndex: dragSrcIdx, toIndex: toIdx });
+      } else {
+        if (toIdx === 0) return; // never move into now-playing slot
+        hostSend('moveQueueItem', { fromIndex: dragSrcIdx, toIndex: toIdx });
+      }
+      dragSrcIdx = null;
+      dragSource = null;
+    }
+  });
+
+  queueList.addEventListener('click', function(e) {
+    const more = e.target.closest('.queue-more-btn');
+    if (!more) return;
+    queueRenderLimit += 200;
+    if (lastQueueData) {
+      renderQueue(lastQueueData.queue || [], lastQueueData.playlistQueue || [], lastPlaybackActive,
+        lastQueueData.history || [], lastQueueData.autoplayQueue || [], !!lastQueueData.autoplayEnabled);
+    }
+  });
+
   function updateQueueFromPlayback(isPlaybackActive) {
     if (lastQueueData && isPlaybackActive !== lastPlaybackActive) {
       lastPlaybackActive = isPlaybackActive;
@@ -1606,8 +1660,10 @@
 
   function escHtml(str) {
     const div = document.createElement('div');
-    div.appendChild(document.createTextNode(str));
-    return div.innerHTML;
+    div.appendChild(document.createTextNode(str == null ? '' : str));
+    // textContent escapes <>& but not quotes; several call sites use the result
+    // inside HTML attributes (data-song-path, title, src).
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   // Small player toast shared by context actions and the settings panel.
@@ -1630,6 +1686,7 @@
   // --- Host communication ---
   var _reqId = 0;
   var _pendingReqs = {};
+  var _expectingReadyResponse = false;
 
   function hostSend(method, params) {
     var msg = JSON.stringify({ type: 'request', id: 0, method, ...params });
@@ -1669,27 +1726,34 @@
           delete _pendingReqs[id];
           return;
         }
-        // Fallback: volume/crossfade init response (from musicPlayerReady)
-        if (msg.volume != null) {
-          const v = Math.round(msg.volume * 100);
-          const c = Math.round((msg.crossfade || 4) * 10);
-          volSliders.forEach(sl => { if (sl) sl.value = v; });
-          cfSliders.forEach(sl => { if (sl) sl.value = c; });
-          const iconName = v == 0 ? 'fa-volume-mute' : 'fa-volume-up';
-          volIcons.forEach(ic => { if (ic) ic.className = `fas ${iconName}`; });
-        }
-        if (msg.aiVocalActive !== undefined)
-          applyAiBadge(msg.aiVocalActive === true, msg.aiVocalModelName || '');
-        // Home tab content (playlists / recommendations / recent / new)
-        loadHomeFeed(true);
-        // Load persisted lyrics settings
-        if (msg.lyricsFontScale != null) {
-          lyricsFontScale = msg.lyricsFontScale;
-          updateFontDisplay();
-          updateLyricFontSizes();
-        }
-        if (msg.lyricsHidden) {
-          setLyricsHidden(true);
+
+        // Fire-and-forget commands (id 0) also receive a response. Previously
+        // every one of them fell through to loadHomeFeed(true), so Play/Queue
+        // artist, volume, queue edits, etc. each triggered a full home-feed
+        // rebuild. Only the explicit musicPlayerReady response does that now.
+        if (!id) {
+          var payload = msg.result !== undefined && msg.result !== null ? msg.result : msg;
+          if (payload && payload.error) toast(payload.error, 'error');
+          if (!_expectingReadyResponse) return;
+          _expectingReadyResponse = false;
+
+          if (payload && payload.volume != null) {
+            const v = Math.round(payload.volume * 100);
+            const c = Math.round((payload.crossfade || 4) * 10);
+            volSliders.forEach(sl => { if (sl) sl.value = v; });
+            cfSliders.forEach(sl => { if (sl) sl.value = c; });
+            const iconName = v == 0 ? 'fa-volume-mute' : 'fa-volume-up';
+            volIcons.forEach(ic => { if (ic) ic.className = `fas ${iconName}`; });
+          }
+          if (payload && payload.aiVocalActive !== undefined)
+            applyAiBadge(payload.aiVocalActive === true, payload.aiVocalModelName || '');
+          if (payload && payload.lyricsFontScale != null) {
+            lyricsFontScale = payload.lyricsFontScale;
+            updateFontDisplay();
+            updateLyricFontSizes();
+          }
+          if (payload && payload.lyricsHidden) setLyricsHidden(true);
+          loadHomeFeed(true);
         }
       } else if (msg.type === 'event') {
         onEvent(msg.eventName, msg.data || {});
@@ -1698,7 +1762,10 @@
   }
 
   function sendReady() {
-    // Request initial state from C# (page is now loaded)
+    // Request initial state from C# (page is now loaded). This is the one
+    // fire-and-forget command whose response carries the initial volume,
+    // crossfade and lyrics settings.
+    _expectingReadyResponse = true;
     hostSend('musicPlayerReady');
     wireHomeImport();
     refreshLibrarySongCount().then(function() { loadHomeFeed(true); });
@@ -3306,15 +3373,25 @@
     '</div>';
   }
 
+  function runArtistAction(method, successMessage) {
+    if (!currentArtistId) return;
+    hostRequest(method, { artistId: currentArtistId }, 30000).then(function(result) {
+      if (result && result.error) toast(result.error, 'error');
+      else if (successMessage) toast(successMessage, 'success');
+    }).catch(function(error) {
+      toast(error && error.message ? error.message : 'Artist action failed', 'error');
+    });
+  }
+
   document.getElementById('artist-detail-back').addEventListener('click', closeArtistDetail);
   document.getElementById('artist-detail-play').addEventListener('click', function() {
-    if (currentArtistId) hostSend('playArtist', { artistId: currentArtistId });
+    runArtistAction('playArtist', 'Playing artist');
   });
   document.getElementById('artist-detail-shuffle').addEventListener('click', function() {
-    if (currentArtistId) hostSend('shuffleArtist', { artistId: currentArtistId });
+    runArtistAction('shuffleArtist', 'Shuffling artist');
   });
   document.getElementById('artist-detail-queue').addEventListener('click', function() {
-    if (currentArtistId) hostSend('queueArtist', { artistId: currentArtistId });
+    runArtistAction('queueArtist', 'Artist added to the queue');
   });
   document.getElementById('artist-detail-refresh').addEventListener('click', function() {
     if (!currentArtistId) return;

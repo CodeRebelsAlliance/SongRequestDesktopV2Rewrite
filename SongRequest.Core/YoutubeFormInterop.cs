@@ -147,6 +147,13 @@ public class YoutubeFormInterop
     private int _queueThumbnailRefreshes;
     private int _presentationArtworkLookupRunning;
 
+    /// <summary>How many queue rows include a data-URL thumbnail in one update.</summary>
+    private const int InlineQueueThumbnails = 120;
+    /// <summary>Artwork cache bound; a large library must not retain every cover forever.</summary>
+    private const int MaxRememberedQueueThumbnails = 600;
+    /// <summary>How many newly resolved thumbnails one queueThumbnails event carries.</summary>
+    private const int QueueThumbnailBatch = 40;
+
     /// <summary>Stops a pathological loop if the cache never makes progress.</summary>
     private const int MaxQueueThumbnailRefreshes = 120;
     private bool _musicPlayerSubscribed;
@@ -2494,9 +2501,17 @@ public class YoutubeFormInterop
                 if (!string.IsNullOrEmpty(song.songPath))
                     libByPath.TryGetValue(song.songPath, out lib);
 
-                var thumb = GetFastThumbnailForSongPath(song.songPath, lib);
+                // Only the first screenful carries artwork inline. Shipping every
+                // cover in every full-queue update was the main cause of the
+                // multi-megabyte WebKit messages; the rest arrive in small
+                // queueThumbnails batches.
+                string? thumb = null;
+                if (i < InlineQueueThumbnails)
+                {
+                    thumb = GetFastThumbnailForSongPath(song.songPath, lib);
+                    if (thumb != null) RememberQueueThumbnail(song.songPath, thumb);
+                }
                 if (thumb == null) anyThumbnailMissing = true;
-                else RememberQueueThumbnail(song.songPath, thumb);
 
                 var ext = !string.IsNullOrEmpty(song.songPath)
                     ? System.IO.Path.GetExtension(song.songPath).TrimStart('.').ToUpperInvariant()
@@ -2551,9 +2566,13 @@ public class YoutubeFormInterop
                 if (!string.IsNullOrEmpty(song.songPath))
                     libByPath.TryGetValue(song.songPath, out lib);
 
-                var thumb = GetFastThumbnailForSongPath(song.songPath, lib);
+                string? thumb = null;
+                if (i < InlineQueueThumbnails)
+                {
+                    thumb = GetFastThumbnailForSongPath(song.songPath, lib);
+                    if (thumb != null) RememberQueueThumbnail(song.songPath, thumb);
+                }
                 if (thumb == null) anyThumbnailMissing = true;
-                else RememberQueueThumbnail(song.songPath, thumb);
 
                 var ext = !string.IsNullOrEmpty(song.songPath)
                     ? System.IO.Path.GetExtension(song.songPath).TrimStart('.').ToUpperInvariant()
@@ -2612,7 +2631,11 @@ public class YoutubeFormInterop
                     autoplayEnabled = mp.AutoplayEnabled,
                     history = historyData,
                     currentSongPath = _currentSongPath,
-                    isPlaying = mp.IsPlaybackActive || mp.IsPreparingPlayback,
+                    // isPlaying is the actual transport state (a paused player is
+                    // not "playing"); isPlaybackActive keeps the queue's Now Playing
+                    // header while paused.
+                    isPlaying = mp.IsPlaying || mp.IsPreparingPlayback,
+                    isPlaybackActive = mp.IsPlaybackActive || mp.IsPreparingPlayback,
                     repeatEnabled = mp.RepeatEnabled
                 }
             });
@@ -2649,7 +2672,14 @@ public class YoutubeFormInterop
     private void RememberQueueThumbnail(string? songPath, string thumbnail)
     {
         if (string.IsNullOrEmpty(songPath)) return;
-        lock (_queueThumbnailSync) _queueThumbnailsSent[songPath] = thumbnail;
+        lock (_queueThumbnailSync)
+        {
+            // Simple bound: queueing many large playlists over a long session used
+            // to keep every artwork string alive for the whole process.
+            if (_queueThumbnailsSent.Count >= MaxRememberedQueueThumbnails)
+                _queueThumbnailsSent.Clear();
+            _queueThumbnailsSent[songPath] = thumbnail;
+        }
     }
 
     /// <summary>Repeats a small thumbnail-only update while the cache is still filling.</summary>
@@ -2712,6 +2742,12 @@ public class YoutubeFormInterop
 
                 lock (_queueThumbnailSync)
                     if (_queueThumbnailsSent.ContainsKey(path)) return;
+
+                if (items.Count >= QueueThumbnailBatch)
+                {
+                    anyMissing = true;
+                    return;
+                }
 
                 LibrarySong? lib = null;
                 libByPath.TryGetValue(path, out lib);
@@ -2791,8 +2827,10 @@ public class YoutubeFormInterop
                 });
             }
 
-            if (anyMissing && Thumbnails.PendingCount > 0)
+            if (anyMissing)
             {
+                // Keep sending small batches until every row has artwork or the
+                // retry budget is exhausted.
                 ScheduleQueueThumbnailRefresh();
             }
             else
@@ -7427,7 +7465,10 @@ public class YoutubeFormInterop
     }
 
     private List<Song> ResolveAlbumToSongs(string albumId)
-        => _albums.GetLocalSongs(albumId).Select(CreateSongFromLibrary).ToList();
+        => _albums.GetLocalSongs(albumId)
+            .Where(song => File.Exists(song.FilePath))
+            .Select(CreateSongFromLibrary)
+            .ToList();
 
     private object PlayAlbum(JObject msg)
     {
@@ -7472,7 +7513,10 @@ public class YoutubeFormInterop
     }
 
     private List<Song> ResolveArtistToSongs(string artistId)
-        => _artists.GetLocalSongs(artistId).Select(CreateSongFromLibrary).ToList();
+        => _artists.GetLocalSongs(artistId)
+            .Where(song => File.Exists(song.FilePath))
+            .Select(CreateSongFromLibrary)
+            .ToList();
 
     private object PlayArtist(JObject msg)
     {
@@ -7634,6 +7678,8 @@ public class YoutubeFormInterop
         foreach (var entry in playlist.Entries)
         {
             if (!byId.TryGetValue(entry.SongId, out var libSong)) continue;
+            // Stale library entries must not turn Play/Queue into a silent no-op.
+            if (string.IsNullOrEmpty(libSong.FilePath) || !File.Exists(libSong.FilePath)) continue;
 
             songs.Add(new Song(
                 libSong.Title ?? "Unknown",
