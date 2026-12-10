@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     // ────────────────────────────────────────────────────────
     //  Enums
     // ────────────────────────────────────────────────────────
@@ -633,4 +633,3 @@ namespace SongRequestDesktopV2Rewrite
             return results;
         }
     }
-}

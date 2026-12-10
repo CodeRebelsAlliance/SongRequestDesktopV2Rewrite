@@ -5,8 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>
     /// Checks GitHub releases for a newer build and selects the asset for the
     /// current platform (Windows = <c>.zip</c>, Linux/macOS = <c>.tar.gz</c>).
@@ -254,4 +254,3 @@ namespace SongRequestDesktopV2Rewrite
             }
         }
     }
-}

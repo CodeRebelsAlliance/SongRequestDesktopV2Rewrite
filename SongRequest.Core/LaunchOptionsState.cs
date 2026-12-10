@@ -2,8 +2,8 @@ using System;
 using System.IO;
 using Newtonsoft.Json;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     public enum StartupMode
     {
         SongRequests,
@@ -60,4 +60,3 @@ namespace SongRequestDesktopV2Rewrite
             }
         }
     }
-}

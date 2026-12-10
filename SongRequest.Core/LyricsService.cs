@@ -7,8 +7,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     public enum LyricsProvider
     {
         None,
@@ -278,4 +278,3 @@ namespace SongRequestDesktopV2Rewrite
             }
         }
     }
-}

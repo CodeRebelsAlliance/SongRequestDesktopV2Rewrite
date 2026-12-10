@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>
     /// Karaoke syllable timing shared through Music Share. Mirrors the payload
     /// consumed by the presentation's karaoke.js renderer.
@@ -140,4 +140,3 @@ namespace SongRequestDesktopV2Rewrite
         Error,
         Disconnected
     }
-}

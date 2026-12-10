@@ -7,8 +7,8 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>
     /// Manages the local music library: scanning folders, reading metadata,
     /// computing file hashes, detecting duplicates, and persisting state.
@@ -1076,4 +1076,3 @@ namespace SongRequestDesktopV2Rewrite
             Save();
         }
     }
-}

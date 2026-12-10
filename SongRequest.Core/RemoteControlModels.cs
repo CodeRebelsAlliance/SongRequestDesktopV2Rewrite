@@ -1,5 +1,5 @@
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     public class RemoteControlConfiguration
     {
         public KeyboardShortcutConfig PlayPauseKeybind { get; set; } = new KeyboardShortcutConfig();
@@ -50,4 +50,3 @@ namespace SongRequestDesktopV2Rewrite
             return value;
         }
     }
-}

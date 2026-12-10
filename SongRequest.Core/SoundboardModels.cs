@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>
     /// Represents a single page in the soundboard
     /// </summary>
@@ -444,4 +444,3 @@ namespace SongRequestDesktopV2Rewrite
 
         public bool IsConfigured => Note >= 0 && Note <= 127;
     }
-}

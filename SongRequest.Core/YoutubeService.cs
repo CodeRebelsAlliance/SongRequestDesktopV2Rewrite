@@ -13,8 +13,8 @@ using Newtonsoft.Json;
 using System.IO;
 using System.Threading.Tasks;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     public class YoutubeService
     {
         private YoutubeClient _youtubeClient = null!;
@@ -502,4 +502,3 @@ namespace SongRequestDesktopV2Rewrite
         public string Author { get; set; } = string.Empty;
         public TimeSpan? Duration { get; set; }
     }
-}

@@ -1,8 +1,8 @@
 using System;
 using NAudio.Wave;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>
     /// Sample provider that captures audio samples while passing them through
     /// </summary>
@@ -54,4 +54,3 @@ namespace SongRequestDesktopV2Rewrite
             return samplesRead;
         }
     }
-}

@@ -1,7 +1,7 @@
 using System.Reflection;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>
     /// Application-wide metadata (version etc.) without any WPF dependency.
     /// Replaces the <c>About.version</c> field that used to live on the WPF window.
@@ -42,4 +42,3 @@ namespace SongRequestDesktopV2Rewrite
             return "0.0";
         }
     }
-}

@@ -1,7 +1,7 @@
 using System;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>
     /// A queued/playable song. The model is intentionally WPF-free; the
     /// <see cref="thumbnail"/> is treated as an opaque platform object (a WPF
@@ -54,4 +54,3 @@ namespace SongRequestDesktopV2Rewrite
             EstimatedStartDisplay = "00:00";
         }
     }
-}

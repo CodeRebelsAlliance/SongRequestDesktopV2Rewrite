@@ -4,8 +4,8 @@ using System.IO;
 using System.Text;
 using System.Xml.Linq;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     class RekordboxService
     {
         public static void AddTrackToRekordbox(string trackPath, string creator)
@@ -106,4 +106,3 @@ namespace SongRequestDesktopV2Rewrite
             }
         }
     }
-}

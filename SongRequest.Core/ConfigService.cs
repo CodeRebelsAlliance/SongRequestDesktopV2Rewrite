@@ -6,8 +6,8 @@ using System.Runtime.CompilerServices;
 using Newtonsoft.Json;
 using System.Linq;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     public class Config : INotifyPropertyChanged
     {
         private int _fetchingTimer = 30;
@@ -769,4 +769,3 @@ namespace SongRequestDesktopV2Rewrite
             }
         }
     }
-}

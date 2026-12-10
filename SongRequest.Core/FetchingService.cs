@@ -4,8 +4,8 @@ using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     class FetchingService
     {
         private readonly HttpClient _httpClient;
@@ -106,4 +106,3 @@ namespace SongRequestDesktopV2Rewrite
             return parsedResponse;
         }
     }
-}

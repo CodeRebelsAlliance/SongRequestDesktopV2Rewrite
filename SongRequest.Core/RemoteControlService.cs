@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     public sealed class RemoteControlService : IDisposable
     {
         private static readonly Lazy<RemoteControlService> _instance = new(() => new RemoteControlService());
@@ -428,4 +428,3 @@ namespace SongRequestDesktopV2Rewrite
             AnnouncementDimDbAbsolute
         }
     }
-}

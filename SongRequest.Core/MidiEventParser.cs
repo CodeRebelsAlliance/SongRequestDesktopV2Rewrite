@@ -1,7 +1,7 @@
 using System;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>
     /// Parses a backend-independent <see cref="MidiMessage"/> into a
     /// browser-friendly shape for the web settings UI (MIDI assignment capture).
@@ -27,4 +27,3 @@ namespace SongRequestDesktopV2Rewrite
             }
         }
     }
-}

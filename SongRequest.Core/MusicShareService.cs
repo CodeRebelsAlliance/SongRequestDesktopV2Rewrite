@@ -9,8 +9,8 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     public class MusicShareService
     {
         private readonly HttpClient _httpClient;
@@ -474,4 +474,3 @@ namespace SongRequestDesktopV2Rewrite
 
         #endregion
     }
-}

@@ -3,8 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     internal static class LyricsQueryNormalizer
     {
         internal readonly struct LyricsQuery
@@ -108,4 +108,3 @@ namespace SongRequestDesktopV2Rewrite
             }
         }
     }
-}

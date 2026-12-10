@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>
     /// Taps the engine's captured audio for the visualization window.
     /// Frames are emitted at ~40 fps as Base64-encoded signed 8-bit samples to
@@ -131,4 +131,3 @@ namespace SongRequestDesktopV2Rewrite
             try { _engine.AudioSamplesCaptured -= OnSamplesCaptured; } catch { }
         }
     }
-}

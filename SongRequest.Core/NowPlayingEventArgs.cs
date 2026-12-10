@@ -1,7 +1,7 @@
 using System;
 
-namespace SongRequestDesktopV2Rewrite
-{
+namespace SongRequestDesktopV2Rewrite;
+
     /// <summary>Now-playing snapshot raised on playback ticks (for external displays / MusicShare).</summary>
     public class NowPlayingEventArgs : EventArgs
     {
@@ -9,4 +9,3 @@ namespace SongRequestDesktopV2Rewrite
         public TimeSpan CurrentTime { get; set; }
         public TimeSpan TotalTime { get; set; }
     }
-}
