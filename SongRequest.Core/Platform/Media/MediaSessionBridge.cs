@@ -127,7 +127,11 @@ public sealed class MediaSessionBridge : IDisposable
         PushState(force: true);
     }
 
-    private Song? CurrentSong() => _engine.CurrentSong;
+    private Song? CurrentSong()
+    {
+        try { return _engine.CurrentSong; }
+        catch { return null; }
+    }
 
     private void PushMetadata(Song? song)
     {
@@ -153,31 +157,40 @@ public sealed class MediaSessionBridge : IDisposable
             _hasMetadata = true;
         }
 
-        _session.UpdateMetadata(metadata);
+        try { _session.UpdateMetadata(metadata); }
+        catch { }
     }
 
     private void PushState(bool force = false)
     {
-        var state = _engine.IsPlaying ? MediaPlaybackState.Playing
-            : _engine.IsPlaybackActive ? MediaPlaybackState.Paused
-            : MediaPlaybackState.Stopped;
-
-        var position = _engine.CurrentReader?.CurrentTime ?? TimeSpan.Zero;
-        if (position < TimeSpan.Zero) position = TimeSpan.Zero;
-
-        lock (_gate)
+        try
         {
-            var now = DateTime.UtcNow;
-            if (!force && _hasPushedState && state == _lastPushedState &&
-                now - _lastStatePushUtc < TimeSpan.FromMilliseconds(900))
-                return;
+            var state = _engine.IsPlaying ? MediaPlaybackState.Playing
+                : _engine.IsPlaybackActive ? MediaPlaybackState.Paused
+                : MediaPlaybackState.Stopped;
 
-            _lastPushedState = state;
-            _lastStatePushUtc = now;
-            _hasPushedState = true;
+            var position = _engine.CurrentReader?.CurrentTime ?? TimeSpan.Zero;
+            if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+
+            lock (_gate)
+            {
+                var now = DateTime.UtcNow;
+                if (!force && _hasPushedState && state == _lastPushedState &&
+                    now - _lastStatePushUtc < TimeSpan.FromMilliseconds(900))
+                    return;
+
+                _lastPushedState = state;
+                _lastStatePushUtc = now;
+                _hasPushedState = true;
+            }
+
+            _session.UpdatePlayback(state, position);
         }
-
-        _session.UpdatePlayback(state, position);
+        catch
+        {
+            // Metadata/session backends can disappear while the app shuts down;
+            // a throwing OS integration must never stop the playback tick.
+        }
     }
 
     // ── session → engine ────────────────────────────────────────────────────

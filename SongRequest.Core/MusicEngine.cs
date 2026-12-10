@@ -185,33 +185,56 @@ public sealed class MusicEngine : IDisposable
         // got its wait time (the item then showed a stale value until the next update).
         Queue.CollectionChanged += (_, _) =>
         {
-            if (_bulkUpdateDepth > 0)
+            try
             {
-                _queueChangedDuringBatch = true;
-                return;
+                if (_bulkUpdateDepth > 0)
+                {
+                    _queueChangedDuringBatch = true;
+                    return;
+                }
+                ComputeQueueTimings();
+                QueueChanged?.Invoke(this, EventArgs.Empty);
+                RefillAutoplayIfNeeded();
             }
-            ComputeQueueTimings();
-            QueueChanged?.Invoke(this, EventArgs.Empty);
-            RefillAutoplayIfNeeded();
+            catch (Exception ex)
+            {
+                // Queue events can originate from background transitions; an
+                // escaping exception there used to terminate the process.
+                System.Diagnostics.Debug.WriteLine($"[MusicEngine] queue change handler failed: {ex.Message}");
+            }
         };
         PlaylistQueue.CollectionChanged += (_, _) =>
         {
-            if (_bulkUpdateDepth > 0)
+            try
             {
-                _playlistQueueChangedDuringBatch = true;
-                return;
+                if (_bulkUpdateDepth > 0)
+                {
+                    _playlistQueueChangedDuringBatch = true;
+                    return;
+                }
+                PlaylistQueueChanged?.Invoke(this, EventArgs.Empty);
+                RefillAutoplayIfNeeded();
             }
-            PlaylistQueueChanged?.Invoke(this, EventArgs.Empty);
-            RefillAutoplayIfNeeded();
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MusicEngine] playlist change handler failed: {ex.Message}");
+            }
         };
         AutoplayQueue.CollectionChanged += (_, _) =>
         {
-            if (_bulkUpdateDepth > 0)
+            try
             {
-                _autoplayQueueChangedDuringBatch = true;
-                return;
+                if (_bulkUpdateDepth > 0)
+                {
+                    _autoplayQueueChangedDuringBatch = true;
+                    return;
+                }
+                AutoplayQueueChanged?.Invoke(this, EventArgs.Empty);
             }
-            AutoplayQueueChanged?.Invoke(this, EventArgs.Empty);
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[MusicEngine] autoplay change handler failed: {ex.Message}");
+            }
         };
     }
 
@@ -2299,10 +2322,20 @@ public sealed class MusicEngine : IDisposable
         {
             if (song != null && !string.IsNullOrEmpty(song.songPath)) exclusions.Add(song.songPath);
         }
-        foreach (var song in Queue) Exclude(song);
-        foreach (var song in PlaylistQueue) Exclude(song);
-        foreach (var song in AutoplayQueue) Exclude(song);
-        Exclude(_currentPlaybackSong);
+
+        try
+        {
+            foreach (var song in Queue) Exclude(song);
+            foreach (var song in PlaylistQueue) Exclude(song);
+            foreach (var song in AutoplayQueue) Exclude(song);
+            Exclude(_currentPlaybackSong);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[MusicEngine] autoplay exclusion snapshot failed: {ex.Message}");
+            System.Threading.Interlocked.Exchange(ref _autoplayRefillBusy, 0);
+            return;
+        }
 
         var provider = AutoplayProvider;
         _ = System.Threading.Tasks.Task.Run(() =>
@@ -2476,6 +2509,15 @@ public sealed class MusicEngine : IDisposable
 
     public void ComputeQueueTimings()
     {
+        try { ComputeQueueTimingsCore(); }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[MusicEngine] queue timing update failed: {ex.Message}");
+        }
+    }
+
+    private void ComputeQueueTimingsCore()
+    {
         TimeSpan initialOffset = TimeSpan.Zero;
         if (CurrentReader != null)
         {
@@ -2560,16 +2602,23 @@ public sealed class MusicEngine : IDisposable
 
     public void ShuffleQueue()
     {
-        var rnd = new Random();
-        var items = Queue.ToList();
-        var nowPlaying = items.Count > 0 ? items[0] : null;
-        var remaining = items.Where(s => s != nowPlaying).OrderBy(x => rnd.Next()).ToList();
-
-        using (BeginBulkUpdate())
+        try
         {
-            Queue.Clear();
-            if (nowPlaying != null) Queue.Add(nowPlaying);
-            foreach (var song in remaining) Queue.Add(song);
+            var rnd = new Random();
+            var items = Queue.ToList();
+            var nowPlaying = items.Count > 0 ? items[0] : null;
+            var remaining = items.Where(s => s != nowPlaying).OrderBy(x => rnd.Next()).ToList();
+
+            using (BeginBulkUpdate())
+            {
+                Queue.Clear();
+                if (nowPlaying != null) Queue.Add(nowPlaying);
+                foreach (var song in remaining) Queue.Add(song);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[MusicEngine] shuffle failed: {ex.Message}");
         }
     }
 
@@ -2580,20 +2629,27 @@ public sealed class MusicEngine : IDisposable
     /// </summary>
     public void ClearQueue(bool keepCurrent = true)
     {
-        if (keepCurrent && IsPlaybackActive && Queue.Count > 0)
+        try
         {
-            // One notification for the whole clear. Removing the tail one row at
-            // a time fired a full queue serialization/DOM render per song, which
-            // made clearing a large queue freeze the desktop and could kill the
-            // WebKit renderer.
-            using (BeginBulkUpdate())
+            if (keepCurrent && IsPlaybackActive && Queue.Count > 0)
             {
-                while (Queue.Count > 1) Queue.RemoveAt(Queue.Count - 1);
+                // One notification for the whole clear. Removing the tail one row at
+                // a time fired a full queue serialization/DOM render per song, which
+                // made clearing a large queue freeze the desktop and could kill the
+                // WebKit renderer.
+                using (BeginBulkUpdate())
+                {
+                    while (Queue.Count > 1) Queue.RemoveAt(Queue.Count - 1);
+                }
+                return;
             }
-            return;
-        }
 
-        Queue.Clear();
+            Queue.Clear();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[MusicEngine] clear queue failed: {ex.Message}");
+        }
     }
 
     public void LoadPlaylist(IEnumerable<Song> songs, bool shuffle)
