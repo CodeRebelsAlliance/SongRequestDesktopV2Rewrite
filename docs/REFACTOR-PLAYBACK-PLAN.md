@@ -28,8 +28,10 @@ Scope: desktop (Linux/Windows/macOS), shared core, Android; no intentional featu
 - **Follow-up hardening (`7158b65`, `405060d`, `2fe089c`).** Media-session queue
   and artwork are bounded; background queue/media exceptions are contained; a
   5000-song clear/reorder soak test guards the scaling fix.
-- **Phase 8 — documentation/style/docs partially done; the large interop split
-  remains a follow-up refactor.**
+- **Phase 8 — started (`99375d0`, `1716999`).** File-scoped namespaces completed,
+  `.editorconfig` added, docs refreshed, and the interop's queue/artwork and
+  artist/album payload domains split into partial files. The remaining command
+  domains (library/metadata/settings/soundboard) can follow the same pattern.
 - Not executed locally: Android build (MAUI workload is not installed on this
   machine); the Android changes must be verified by the Android CI job/device.
 
