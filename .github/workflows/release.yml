@@ -83,11 +83,46 @@ jobs:
 
           # ffmpeg + ffprobe — required for audio playback and metadata.
           if [[ "$rid" == linux-* ]]; then
-            if [[ "$rid" == linux-arm64 ]]; then arch=arm64; else arch=amd64; fi
-            curl -fsSL -o /tmp/ff.tar.xz \
-              "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-${arch}-static.tar.xz"
-            mkdir -p /tmp/ff && tar -xf /tmp/ff.tar.xz -C /tmp/ff --strip-components=1
-            cp /tmp/ff/ffmpeg /tmp/ff/ffprobe publish/tools/
+            if [[ "$rid" == linux-arm64 ]]; then
+              arch=arm64
+              btn_arch=linuxarm64
+            else
+              arch=amd64
+              btn_arch=linux64
+            fi
+
+            # Try the BtbN GitHub release first; johnvansickle is a fallback.
+            # Both have served HTML/rate-limit pages instead of an archive, so
+            # validate the tar before extracting and retry on another host.
+            fetch_linux_ffmpeg() {
+              local url="$1"
+              rm -rf /tmp/ff /tmp/ff.tar.xz
+              mkdir -p /tmp/ff
+              if ! curl -fL --retry 3 --retry-delay 2 -o /tmp/ff.tar.xz "$url"; then
+                return 1
+              fi
+              if ! tar -tf /tmp/ff.tar.xz >/dev/null 2>&1; then
+                return 1
+              fi
+              tar -xf /tmp/ff.tar.xz -C /tmp/ff --strip-components=1
+              if [[ -x /tmp/ff/bin/ffmpeg ]]; then
+                cp /tmp/ff/bin/ffmpeg /tmp/ff/bin/ffprobe publish/tools/
+              elif [[ -x /tmp/ff/ffmpeg ]]; then
+                cp /tmp/ff/ffmpeg /tmp/ff/ffprobe publish/tools/
+              else
+                return 1
+              fi
+            }
+
+            if ! fetch_linux_ffmpeg \
+              "https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-${btn_arch}-gpl.tar.xz"; then
+              if ! fetch_linux_ffmpeg \
+                "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-${arch}-static.tar.xz"; then
+                echo "::error title=Linux FFmpeg download failed::Could not obtain a valid static FFmpeg archive for ${rid}."
+                exit 1
+              fi
+            fi
+            chmod +x publish/tools/ffmpeg publish/tools/ffprobe
           elif [[ "$rid" == win-* ]]; then
             curl -fsSL -o /tmp/ff.zip \
               "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
