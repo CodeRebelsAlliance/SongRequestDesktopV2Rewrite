@@ -8,6 +8,14 @@ const path = require('node:path');
 
 const ui = path.join(__dirname, '..', '..', 'SongRequestDesktopV2Rewrite', 'newui');
 const read = (name) => fs.readFileSync(path.join(ui, name), 'utf8');
+// The interop class is split across partial files; source guards must read all
+// of them, not just the main file.
+const readInterop = (base) => fs.readdirSync(path.join(base, 'SongRequest.Core'))
+  .filter((name) => /^YoutubeFormInterop.*\.cs$/.test(name))
+  .sort()
+  .map((name) => fs.readFileSync(path.join(base, 'SongRequest.Core', name), 'utf8'))
+  .join('\n');
+
 
 test('mobile requests page loads its own layout and keeps the full desktop feature DOM', () => {
   const html = read('mobilerequests.html');
@@ -47,7 +55,7 @@ test('mobile player applies the new artwork after resetting the previous song', 
 
 test('soundboard uses a dedicated single audio file picker', () => {
   const root = path.join(__dirname, '..', '..');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
   const pickers = fs.readFileSync(path.join(root, 'SongRequest.Mobile', 'Platforms', 'Android', 'AndroidFilePickers.cs'), 'utf8');
 
   assert.match(interop, /PickSoundFile/);
@@ -95,7 +103,7 @@ test('Linux releases build AppImage and Flatpak packages', () => {
 
 test('startup update checks are capped and flatpak updates stay managed', () => {
   const app = read('app.js');
-  const interop = fs.readFileSync(path.join(__dirname, '..', '..', 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(path.join(__dirname, '..', '..'));
 
   // Both launch flows race the GitHub check against a short deadline instead of
   // awaiting the full network timeout while the intro is on screen.
@@ -144,7 +152,7 @@ test('player state and previous-track history survive restarts', () => {
   const root = path.join(__dirname, '..', '..');
   const session = fs.readFileSync(path.join(root, 'SongRequest.Core', 'PlayerSessionService.cs'), 'utf8');
   const engine = fs.readFileSync(path.join(root, 'SongRequest.Core', 'MusicEngine.cs'), 'utf8');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
   const desktop = read('musicplayer.js');
   const mobile = read('mobilemusic.js');
 
@@ -177,7 +185,7 @@ test('player settings are consolidated into a shared tab on both platforms', () 
   const mobile = read('mobilemusic.html');
   const mobileJs = read('mobilemusic.js');
   const index = read('index.html');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
 
   for (const id of ['ps-volume', 'ps-crossfade', 'ps-normalize', 'ps-karaoke', 'ps-ai-toggle',
     'ps-lib-start', 'ps-prov-mb', 'ps-prov-deezer', 'ps-prov-discogs', 'ps-provider-priority']) {
@@ -235,7 +243,7 @@ test('music settings sheet shows library import progress and current item', () =
 
 test('blacklist rows are enriched with metadata, not just artwork', () => {
   const root = path.join(__dirname, '..', '..');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
   const cache = fs.readFileSync(path.join(root, 'SongRequest.Core', 'VideoCache.cs'), 'utf8');
 
   assert.match(interop, /EnrichBlacklistMetadataAsync/);
@@ -267,7 +275,7 @@ test('mobile startup and request navigation use the Material layout', () => {
 
 test('requests offer Play Now and playlists start immediately', () => {
   const app = read('app.js');
-  const interop = fs.readFileSync(path.join(__dirname, '..', '..', 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(path.join(__dirname, '..', '..'));
   assert.match(app, /data-action="playNow"/);
   assert.match(app, /action === 'playNow'/);
   assert.match(interop, /actionToTake == "play"/);
@@ -378,7 +386,7 @@ test('mobile visualization starts and stops the audio streamer', () => {
 });
 
 test('playlists support queueing and dynamic mixes', () => {
-  const interop = fs.readFileSync(path.join(__dirname, '..', '..', 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(path.join(__dirname, '..', '..'));
   assert.match(interop, /queuePlaylist/);
   assert.match(interop, /DynamicRandomMixId/);
   assert.match(interop, /dynamic:random-mix/);
@@ -393,7 +401,7 @@ test('automatic sign-in opens the in-app YouTube page', () => {
 
 test('startup updater stays open while the package installs', () => {
   const app = read('app.js');
-  const interop = fs.readFileSync(path.join(__dirname, '..', '..', 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(path.join(__dirname, '..', '..'));
   assert.doesNotMatch(app, /setTimeout\(resolve, 2500\)/);
   assert.match(app, /Continue without updating/);
   assert.match(interop, /await packageInstaller\(downloadUrl, progress\)/);
@@ -615,7 +623,7 @@ test('new launch experience is opt-in and assembles the large logo', () => {
   const music = read('mobilemusic.js');
   const requests = read('mobilerequests.html');
   const config = fs.readFileSync(path.join(__dirname, '..', '..', 'SongRequest.Core', 'ConfigService.cs'), 'utf8');
-  const interop = fs.readFileSync(path.join(__dirname, '..', '..', 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(path.join(__dirname, '..', '..'));
 
   assert.match(config, /NewLaunchExperience/);
   assert.match(interop, /newLaunchExperience/);
@@ -764,7 +772,7 @@ test('presentation gradient drift matches the expanded music player', () => {
 
 test('presentation keeps queue artwork and ticks without the music player window', () => {
   const root = path.join(__dirname, '..', '..');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
 
   function body(signature) {
     const start = interop.indexOf(signature);
@@ -845,7 +853,7 @@ test('album search, home rows and detail views are wired on desktop and mobile',
   const mobileHtml = read('mobilemusic.html');
   const mobileJs = read('mobilemusic.js');
   const mobileCss = read('mobilemusic.css');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
   const catalog = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Integration', 'CommandCatalog.cs'), 'utf8');
 
   for (const id of ['home-row-albums', 'home-row-album-recommended', 'view-album-detail',
@@ -888,7 +896,7 @@ test('artist search, home rows and detail views are wired on desktop and mobile'
   const mobileHtml = read('mobilemusic.html');
   const mobileJs = read('mobilemusic.js');
   const mobileCss = read('mobilemusic.css');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
   const catalog = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Integration', 'CommandCatalog.cs'), 'utf8');
 
   for (const id of ['home-row-artists', 'home-row-artist-recommended', 'view-artist-detail',

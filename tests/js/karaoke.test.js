@@ -8,6 +8,14 @@ const path = require('node:path');
 const root = path.join(__dirname, '..', '..');
 const ui = path.join(root, 'SongRequestDesktopV2Rewrite', 'newui');
 const read = (name) => fs.readFileSync(path.join(ui, name), 'utf8');
+// The interop class is split across partial files; source guards must read all
+// of them, not just the main file.
+const readInterop = (base) => fs.readdirSync(path.join(base, 'SongRequest.Core'))
+  .filter((name) => /^YoutubeFormInterop.*\.cs$/.test(name))
+  .sort()
+  .map((name) => fs.readFileSync(path.join(base, 'SongRequest.Core', name), 'utf8'))
+  .join('\n');
+
 
 test('karaoke mode is available on desktop, mobile and presentation pages', () => {
   for (const page of ['musicplayer.html', 'mobilemusic.html', 'presentation.html']) {
@@ -76,7 +84,7 @@ test('karaoke toggle is exposed in settings and persisted', () => {
   const desktopJs = read('app.js');
   const mobile = read('mobilemusic.js');
   const settings = read('playersettings.js');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
 
   assert.match(config, /KaraokeMode/);
   assert.match(desktop, /id="s-karaoke-mode"/);
@@ -91,7 +99,7 @@ test('karaoke version generation is linked, versioned and shown as a loading pil
   const service = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Audio', 'KaraokeVersionService.cs'), 'utf8');
   const remover = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Audio', 'VocalRemover.cs'), 'utf8');
   const engine = fs.readFileSync(path.join(root, 'SongRequest.Core', 'MusicEngine.cs'), 'utf8');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
   const js = read('advancedaudio.js');
   const desktop = read('index.html');
   const mobile = read('mobilemusic.js');
@@ -115,7 +123,7 @@ test('karaoke version generation is linked, versioned and shown as a loading pil
 test('karaoke timings are generated in the core from analysis and timed lyrics', () => {
   const core = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Audio', 'KaraokeLyrics.cs'), 'utf8');
   const analyzer = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Audio', 'SongAnalyzer.cs'), 'utf8');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
 
   assert.match(core, /KaraokeLyricsData/);
   assert.match(core, /KaraokeSyllable/);
@@ -155,7 +163,7 @@ test('enhanced AI vocal removal is a settings-managed local model feature', () =
   const separator = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Audio', 'AiVocalSeparation.cs'), 'utf8');
   const service = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Audio', 'KaraokeVersionService.cs'), 'utf8');
   const config = fs.readFileSync(path.join(root, 'SongRequest.Core', 'ConfigService.cs'), 'utf8');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
   const catalog = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Integration', 'CommandCatalog.cs'), 'utf8');
   const desktop = read('index.html');
   const desktopJs = read('app.js');

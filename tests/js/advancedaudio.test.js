@@ -8,6 +8,14 @@ const path = require('node:path');
 const root = path.join(__dirname, '..', '..');
 const ui = path.join(root, 'SongRequestDesktopV2Rewrite', 'newui');
 const read = (name) => fs.readFileSync(path.join(ui, name), 'utf8');
+// The interop class is split across partial files; source guards must read all
+// of them, not just the main file.
+const readInterop = (base) => fs.readdirSync(path.join(base, 'SongRequest.Core'))
+  .filter((name) => /^YoutubeFormInterop.*\.cs$/.test(name))
+  .sort()
+  .map((name) => fs.readFileSync(path.join(base, 'SongRequest.Core', name), 'utf8'))
+  .join('\n');
+
 
 test('desktop and mobile player load the shared advanced-audio panel', () => {
   for (const page of ['musicplayer.html', 'mobilemusic.html']) {
@@ -92,7 +100,7 @@ test('mobile visualization announces readiness and re-measures its canvas', () =
 
 test('mobile shell starts the tap and the page handshake re-arms it', () => {
   const shell = fs.readFileSync(path.join(root, 'SongRequest.Mobile', 'MobileShell.cs'), 'utf8');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
 
   assert.match(shell, /ShowFileInTab\("visualization\.html", "stage"\)[\s\S]*?StartVisualizationStreaming\(\)/);
   assert.match(interop, /case "visualizationReady":/);
@@ -177,7 +185,7 @@ test('auto-analysis has a setting on desktop and mobile', () => {
   const desktopJs = read('app.js');
   const mobile = read('mobilemusic.js');
   const config = fs.readFileSync(path.join(root, 'SongRequest.Core', 'ConfigService.cs'), 'utf8');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
 
   assert.match(config, /AutoAnalyzeSongs/);
   assert.match(interop, /SendOrStartSongAnalysis/);
@@ -215,7 +223,7 @@ test('automatic analysis shows a loading indicator in both players', () => {
 });
 
 test('auto analysis is driven by the engine, not the player page', () => {
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
   assert.match(interop, /mp\.NowPlayingChanged \+= song/);
   assert.match(interop, /SendOrStartSongAnalysis\(song\)/);
 });
@@ -244,7 +252,7 @@ test('chapter markers are added to every lyrics view', () => {
 
 test('timed lyrics refine chapters but YouTube captions are excluded', () => {
   const analyzer = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Audio', 'SongAnalyzer.cs'), 'utf8');
-  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(root);
   const models = fs.readFileSync(path.join(root, 'SongRequest.Core', 'Audio', 'SongAnalysisModels.cs'), 'utf8');
 
   assert.match(analyzer, /RefinePartsWithLyrics/);
