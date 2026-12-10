@@ -58,6 +58,34 @@ public class MusicEngineTransitionTests
     }
 
     [SkippableFact]
+    public void TrackEnd_WithCrossfadeOff_AdvancesThroughTheQueue()
+    {
+        Skip.IfNot(Fixtures.FfmpegAvailable, "ffmpeg not available");
+        Skip.IfNot(Fixtures.OpenAlAvailable, "OpenAL cannot open an output device here");
+
+        var engine = new MusicEngine { ConfigAccessor = () => new Config { NormalizeVolume = false } };
+        var played = new List<string>();
+        var emptied = new ManualResetEventSlim(false);
+
+        engine.NowPlayingChanged = song =>
+        {
+            if (song == null) return;
+            lock (played) played.Add(song.Title);
+        };
+        engine.QueueEmptied = () => emptied.Set();
+
+        engine.AddSong(new Song("First", "Test", null, TimeSpan.FromSeconds(3), Fixtures.Audio.Mp3) { PerceivedLoudness = -14 });
+        engine.AddSong(new Song("Second", "Test", null, TimeSpan.FromSeconds(3), Fixtures.Audio.Mp3) { PerceivedLoudness = -14 });
+        engine.SetCrossfade(0);
+
+        engine.PlaySong(engine.Queue[0]);
+
+        Assert.True(emptied.Wait(30000), $"playback never finished the queue; state={engine.IsPlaying}, queue={engine.Queue.Count}");
+        lock (played) Assert.Equal("Second", played[^1]);
+        Assert.False(engine.IsPlaying, "engine still reports playback after the queue drained");
+    }
+
+    [SkippableFact]
     public void LastQueueTrack_CrossfadesIntoThePlaylist()
     {
         Skip.IfNot(Fixtures.FfmpegAvailable, "ffmpeg not available");

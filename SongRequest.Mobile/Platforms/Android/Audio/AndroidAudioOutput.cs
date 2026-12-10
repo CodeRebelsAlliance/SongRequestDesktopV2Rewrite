@@ -102,15 +102,20 @@ internal sealed class AndroidAudioOutput : IAudioOutput
 
     public void Init(IWaveProvider source) => Init(source.ToSampleProvider());
 
-    public void Play()
+    public bool Play()
     {
         lock (_sync)
         {
-            if (_source == null) return;
+            if (_source == null) return false;
 
-            if (_track == null)
+            // A render thread that died (write/route failure) must be replaced, not
+            // silently reused: the old track can look "playing" while nothing pulls
+            // samples from the engine.
+            if (_track == null || _renderThread == null || !_running)
             {
-                if (!TryCreateTrack(_source.WaveFormat)) return;
+                try { _track?.Release(); } catch { }
+                _track = null;
+                if (!TryCreateTrack(_source.WaveFormat)) return false;
                 _running = true;
                 _paused = false;
                 _renderThread = new Thread(RenderLoop)
@@ -127,10 +132,17 @@ internal sealed class AndroidAudioOutput : IAudioOutput
                 _track?.Play();
                 _paused = false;
                 _state = NAudio.Wave.PlaybackState.Playing;
+                if (_track == null || _track.PlaybackState != PlayState.Playing)
+                {
+                    _state = NAudio.Wave.PlaybackState.Stopped;
+                    return false;
+                }
             }
             catch (Exception ex)
             {
                 Android.Util.Log.Debug("SongRequest", $"AudioTrack play failed: {ex.Message}");
+                _state = NAudio.Wave.PlaybackState.Stopped;
+                return false;
             }
         }
 
@@ -140,6 +152,7 @@ internal sealed class AndroidAudioOutput : IAudioOutput
         // first time the user actually starts something — not at launch, where the
         // dialog would block the first interaction for no reason.
         AndroidPlatform.RequestNotificationPermissionOnce();
+        return true;
     }
 
     public void Pause()
@@ -272,7 +285,7 @@ internal sealed class AndroidAudioOutput : IAudioOutput
                 // End of stream: the mixer used for music pads with silence and
                 // never reports 0, so this is a real end (chime, clip, preview).
                 Android.Util.Log.Debug("SongRequest", $"AudioTrack source returned 0 after {_samplesWritten} samples -> stopping");
-                Stop();
+                TerminateRender("end of stream");
                 return;
             }
 
@@ -280,9 +293,10 @@ internal sealed class AndroidAudioOutput : IAudioOutput
 
             try
             {
+                int written;
                 if (_useFloat)
                 {
-                    track.Write(_buffer, 0, read, WriteMode.Blocking);
+                    written = track.Write(_buffer, 0, read, WriteMode.Blocking);
                 }
                 else
                 {
@@ -293,15 +307,52 @@ internal sealed class AndroidAudioOutput : IAudioOutput
                         if (v > 1f) v = 1f; else if (v < -1f) v = -1f;
                         shorts[i] = (short)Math.Round(v * 32767f);
                     }
-                    track.Write(shorts, 0, read, WriteMode.Blocking);
+                    written = track.Write(shorts, 0, read, WriteMode.Blocking);
                 }
+
+                if (written < 0)
+                    throw new InvalidOperationException($"AudioTrack.Write returned {written}.");
             }
             catch (Exception ex)
             {
                 Android.Util.Log.Debug("SongRequest", $"AudioTrack write failed after {_samplesWritten} samples: {ex}");
+                // Leaving _state as Playing here was the "stuck on playing with
+                // silence" bug: the engine's tick kept waiting for a position that
+                // could never advance. Report the failure so it can recover.
+                TerminateRender("write failed");
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// Tears down a failed/finished render loop from the render thread itself.
+    /// It must not call <see cref="Stop"/> (self-join/re-entrancy); instead it
+    /// releases the track and raises <see cref="PlaybackStopped"/> on the pool.
+    /// </summary>
+    private void TerminateRender(string reason)
+    {
+        AudioTrack? track;
+        lock (_sync)
+        {
+            if (_state == NAudio.Wave.PlaybackState.Stopped && _track == null) return;
+            _running = false;
+            _paused = false;
+            _state = NAudio.Wave.PlaybackState.Stopped;
+            track = _track;
+            _track = null;
+            _renderThread = null;
+        }
+
+        Android.Util.Log.Debug("SongRequest", $"AudioTrack render stopped: {reason}");
+        try { track?.Pause(); } catch { }
+        try { track?.Flush(); } catch { }
+        try { track?.Release(); } catch { }
+
+        System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try { PlaybackStopped?.Invoke(this, EventArgs.Empty); } catch { }
+        });
     }
 
     // ── Audio focus ─────────────────────────────────────────────────────────

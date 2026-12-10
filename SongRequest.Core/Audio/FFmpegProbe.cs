@@ -42,8 +42,17 @@ internal static class FFmpegProbe
             using var p = Process.Start(psi);
             if (p == null) return null;
 
+            // Drain stderr concurrently: a full stderr pipe used to deadlock
+            // ffprobe while ReadToEnd() waited forever on stdout.
+            var stderrTask = p.StandardError.ReadToEndAsync();
             var output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(5000);
+            if (!p.WaitForExit(5000))
+            {
+                try { p.Kill(true); } catch { }
+                try { p.WaitForExit(1000); } catch { }
+                return null;
+            }
+            try { stderrTask.Wait(250); } catch { }
 
             int rate = 0, channels = 0;
             double duration = 0;

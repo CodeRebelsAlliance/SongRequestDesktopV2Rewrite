@@ -307,8 +307,13 @@ public class AutoAdvancePrefetchTests : IDisposable
         var openedPaths = new System.Collections.Concurrent.ConcurrentQueue<string>();
         AudioSourceFactory.Provider = path =>
         {
-            Interlocked.Increment(ref opens);
-            openedPaths.Enqueue(path);
+            // Count only this test's files: an engine left ticking by an earlier
+            // test can still call the process-wide provider with its own paths.
+            if (path.StartsWith(_dir, StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref opens);
+                openedPaths.Enqueue(path);
+            }
             return new FakeAudioSource(frames: 44100 * 10);
         };
 

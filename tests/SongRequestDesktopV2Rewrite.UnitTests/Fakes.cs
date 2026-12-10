@@ -22,15 +22,25 @@ internal sealed class FakeAudioOutput : IAudioOutput
     /// <summary>When true, <see cref="Play"/> immediately reports PlaybackStopped (end of stream).</summary>
     public bool StopOnPlay { get; set; }
 
+    /// <summary>When true, the backend cannot start (e.g. Android AudioTrack init failed).</summary>
+    public bool FailPlay { get; set; }
+
     public void Init(ISampleProvider source) => Source = source;
 
     public void Init(IWaveProvider source) => WaveSource = source;
 
-    public void Play()
+    public bool Play()
     {
         PlayCount++;
+        if (FailPlay)
+        {
+            PlaybackState = PlaybackState.Stopped;
+            return false;
+        }
+
         PlaybackState = PlaybackState.Playing;
         if (StopOnPlay) RaiseStopped();
+        return PlaybackState == PlaybackState.Playing;
     }
 
     public void Pause()
@@ -69,7 +79,13 @@ internal sealed class FakeAudioSource : IAudioSource, ISampleProvider
 
     public WaveFormat WaveFormat { get; }
 
-    public TimeSpan TotalTime => TimeSpan.FromSeconds((double)_samples.Length / (WaveFormat.SampleRate * WaveFormat.Channels));
+    public TimeSpan? TotalTimeOverride { get; set; }
+    public bool ForceEndOfStream { get; set; }
+
+    public TimeSpan TotalTime => TotalTimeOverride ??
+        TimeSpan.FromSeconds((double)_samples.Length / (WaveFormat.SampleRate * WaveFormat.Channels));
+
+    public bool IsEndOfStream => ForceEndOfStream;
 
     public TimeSpan CurrentTime { get; set; }
 

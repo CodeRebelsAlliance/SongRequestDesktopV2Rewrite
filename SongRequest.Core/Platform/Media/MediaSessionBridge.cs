@@ -25,6 +25,13 @@ public sealed class MediaSessionBridge : IDisposable
     private DateTime _artworkRetryAtUtc;
     private int _artworkRetries;
 
+    // The engine ticks at 10 Hz. Publishing a position update that often makes
+    // Android rebuild/post its media notification ten times per second, which is
+    // throttled by the OS and can leave the notification showing stale controls.
+    private MediaPlaybackState _lastPushedState;
+    private DateTime _lastStatePushUtc;
+    private bool _hasPushedState;
+
     /// <summary>Raised when the OS asks to surface the app window (MPRIS <c>Raise</c>).</summary>
     public event EventHandler? RaiseRequested;
 
@@ -69,7 +76,7 @@ public sealed class MediaSessionBridge : IDisposable
         var song = CurrentSong();
         _lastSong = song;
         PushMetadata(song);
-        PushState();
+        PushState(force: true);
     }
 
     // ── engine → session ────────────────────────────────────────────────────
@@ -115,10 +122,10 @@ public sealed class MediaSessionBridge : IDisposable
         // The engine reports play state through a field, not an event carrying the
         // full picture; re-derive from the engine so pause/stop are reported too.
         _ = playing;
-        PushState();
+        PushState(force: true);
     }
 
-    private Song? CurrentSong() => _engine.Queue.Count > 0 ? _engine.Queue[0] : null;
+    private Song? CurrentSong() => _engine.CurrentSong;
 
     private void PushMetadata(Song? song)
     {
@@ -147,7 +154,7 @@ public sealed class MediaSessionBridge : IDisposable
         _session.UpdateMetadata(metadata);
     }
 
-    private void PushState()
+    private void PushState(bool force = false)
     {
         var state = _engine.IsPlaying ? MediaPlaybackState.Playing
             : _engine.IsPlaybackActive ? MediaPlaybackState.Paused
@@ -155,6 +162,18 @@ public sealed class MediaSessionBridge : IDisposable
 
         var position = _engine.CurrentReader?.CurrentTime ?? TimeSpan.Zero;
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+
+        lock (_gate)
+        {
+            var now = DateTime.UtcNow;
+            if (!force && _hasPushedState && state == _lastPushedState &&
+                now - _lastStatePushUtc < TimeSpan.FromMilliseconds(900))
+                return;
+
+            _lastPushedState = state;
+            _lastStatePushUtc = now;
+            _hasPushedState = true;
+        }
 
         _session.UpdatePlayback(state, position);
     }

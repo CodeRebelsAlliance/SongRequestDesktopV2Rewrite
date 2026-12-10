@@ -22,6 +22,13 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
 {
     private const int ChunkSize = 1 << 16; // 64 KiB
 
+    /// <summary>
+    /// FFmpeg decodes much faster than real time. Without backpressure a long
+    /// track is buffered entirely in RAM (a one-hour stereo float stream is
+    /// ~600 MB); cap the producer at roughly 8 MiB queued instead.
+    /// </summary>
+    private const int MaxQueuedChunks = 128;
+
     private readonly string _path;
     private readonly string _ffmpegPath;
     private readonly int _sampleRate;
@@ -41,6 +48,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
     private bool _decodeStarted;
     private volatile bool _producerDone;
     private volatile bool _disposed;
+    private int _queuedChunks;
 
     // Consumer-side cursor (only touched while holding _readLock).
     private byte[]? _current;
@@ -76,6 +84,16 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
     public TimeSpan TotalTime => _totalTime;
 
     public long Length => _totalBytes;
+
+    public bool IsEndOfStream
+    {
+        get
+        {
+            if (_disposed) return true;
+            if (!_producerDone || !_chunks.IsEmpty) return false;
+            return _current == null || _currentOffset >= _current.Length;
+        }
+    }
 
     public float Volume
     {
@@ -163,7 +181,11 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
     {
         while (true)
         {
-            if (_chunks.TryDequeue(out chunk)) return true;
+            if (_chunks.TryDequeue(out chunk))
+            {
+                System.Threading.Interlocked.Decrement(ref _queuedChunks);
+                return true;
+            }
             if (_disposed || (_producerDone && _chunks.IsEmpty))
             {
                 chunk = null;
@@ -231,13 +253,58 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
         {
             var stdout = process.StandardOutput.BaseStream;
             var buffer = new byte[ChunkSize];
+            var pending = new byte[ChunkSize + 3];
+            int pendingLength = 0;
             int read;
+
             while ((read = stdout.Read(buffer, 0, buffer.Length)) > 0)
             {
-                var copy = new byte[read];
-                Buffer.BlockCopy(buffer, 0, copy, 0, read);
-                _chunks.Enqueue(copy);
-                _chunkSignal.Release();
+                if (_disposed || generation != _generation) break;
+
+                // A pipe read is not guaranteed to end on a float boundary. Carry
+                // the 1–3 trailing bytes into the next chunk instead of dropping
+                // them, which would misalign the rest of the stream (audible noise).
+                byte[] source;
+                int sourceLength;
+                if (pendingLength == 0)
+                {
+                    source = buffer;
+                    sourceLength = read;
+                }
+                else
+                {
+                    var combined = new byte[pendingLength + read];
+                    Buffer.BlockCopy(pending, 0, combined, 0, pendingLength);
+                    Buffer.BlockCopy(buffer, 0, combined, pendingLength, read);
+                    source = combined;
+                    sourceLength = combined.Length;
+                    pendingLength = 0;
+                }
+
+                int usable = sourceLength - (sourceLength % 4);
+                if (usable > 0)
+                {
+                    while (!_disposed && generation == _generation &&
+                           System.Threading.Volatile.Read(ref _queuedChunks) >= MaxQueuedChunks)
+                        System.Threading.Thread.Sleep(15);
+                    if (_disposed || generation != _generation) break;
+
+                    var copy = new byte[usable];
+                    Buffer.BlockCopy(source, 0, copy, 0, usable);
+                    _chunks.Enqueue(copy);
+                    System.Threading.Interlocked.Increment(ref _queuedChunks);
+                    _chunkSignal.Release();
+                }
+
+                int remainder = sourceLength - usable;
+                if (remainder > 0)
+                {
+                    if (pendingLength == 0)
+                    {
+                        Buffer.BlockCopy(source, usable, pending, 0, remainder);
+                        pendingLength = remainder;
+                    }
+                }
             }
         }
         catch
@@ -276,6 +343,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
 
         while (_chunks.TryDequeue(out _)) { }
         while (_chunkSignal.Wait(0)) { }
+        System.Threading.Interlocked.Exchange(ref _queuedChunks, 0);
 
         _current = null;
         _currentOffset = 0;

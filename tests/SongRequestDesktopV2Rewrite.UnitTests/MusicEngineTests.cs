@@ -144,20 +144,44 @@ public class MusicEngineTests
     [Fact]
     public void AdvanceFromPlaylistQueue_SendsOneCombinedUpdate()
     {
-        var engine = new MusicEngine { ConfigAccessor = () => NoNormalization() };
-        engine.LoadPlaylist(new[] { Track("a"), Track("b"), Track("c") }, shuffle: false);
+        var previous = AudioSourceFactory.Provider;
+        var dir = TestSupport.NewTempDir("playlist-advance");
+        AudioSourceFactory.Provider = _ => new FakeAudioSource(frames: 44100);
+        try
+        {
+            string MakeFile(string name)
+            {
+                var path = Path.Combine(dir, name + ".mp3");
+                File.WriteAllBytes(path, new byte[16]);
+                return path;
+            }
 
-        int combined = 0, single = 0;
-        engine.QueuesChanged += (_, _) => combined++;
-        engine.QueueChanged += (_, _) => single++;
-        engine.PlaylistQueueChanged += (_, _) => single++;
+            var engine = new MusicEngine { ConfigAccessor = () => NoNormalization() };
+            engine.OutputFactory = () => new FakeAudioOutput();
+            engine.LoadPlaylist(new[]
+            {
+                new Song("a", "artist", null, TimeSpan.FromSeconds(3), MakeFile("a")),
+                new Song("b", "artist", null, TimeSpan.FromSeconds(3), MakeFile("b")),
+                new Song("c", "artist", null, TimeSpan.FromSeconds(3), MakeFile("c")),
+            }, shuffle: false);
 
-        Assert.True(engine.AdvanceFromPlaylistQueue());
+            int combined = 0, single = 0;
+            engine.QueuesChanged += (_, _) => combined++;
+            engine.QueueChanged += (_, _) => single++;
+            engine.PlaylistQueueChanged += (_, _) => single++;
 
-        Assert.Equal(1, combined);
-        Assert.Equal(0, single);
-        Assert.Equal(new[] { "a", "b" }, engine.Queue.Select(s => s.Title));
-        Assert.Single(engine.PlaylistQueue);
+            Assert.True(engine.AdvanceFromPlaylistQueue());
+
+            Assert.Equal(1, combined);
+            Assert.Equal(0, single);
+            Assert.Equal(new[] { "a", "b" }, engine.Queue.Select(s => s.Title));
+            Assert.Single(engine.PlaylistQueue);
+        }
+        finally
+        {
+            AudioSourceFactory.Provider = previous;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
     }
 
     [Fact]

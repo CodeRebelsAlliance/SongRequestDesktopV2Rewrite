@@ -146,7 +146,8 @@ internal sealed class AndroidSystemMediaSession : ISystemMediaSession
                                 PlaybackState.ActionPlayPause | PlaybackState.ActionSkipToNext |
                                 PlaybackState.ActionSkipToPrevious | PlaybackState.ActionStop |
                                 PlaybackState.ActionSeekTo);
-            playback.SetState(code, (long)position.TotalMilliseconds, 1f);
+            playback.SetState(code, (long)position.TotalMilliseconds,
+                state == MediaPlaybackState.Playing ? 1f : 0f);
 
             session.SetPlaybackState(playback.Build());
 
@@ -222,7 +223,7 @@ internal sealed class AndroidSystemMediaSession : ISystemMediaSession
         public override void OnSkipToPrevious() => _owner.PreviousRequested?.Invoke(_owner, EventArgs.Empty);
 
         public override void OnSeekTo(long pos)
-            => _owner.SeekRequested?.Invoke(_owner, TimeSpan.FromMilliseconds(pos));
+            => _owner.PositionSetRequested?.Invoke(_owner, TimeSpan.FromMilliseconds(pos));
 
         public override void OnPlayFromMediaId(string? mediaId, Bundle? extras)
         {

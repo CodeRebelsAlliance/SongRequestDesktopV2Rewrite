@@ -25,7 +25,11 @@ public sealed class NullAudioOutput : IAudioOutput
 
     public void Init(IWaveProvider source) { }
 
-    public void Play() => PlaybackState = PlaybackState.Playing;
+    public bool Play()
+    {
+        PlaybackState = PlaybackState.Playing;
+        return true;
+    }
 
     public void Pause() => PlaybackState = PlaybackState.Paused;
 

@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using SongRequestDesktopV2Rewrite;
+using Xunit;
+
+namespace SongRequestDesktopV2Rewrite.UnitTests;
+
+/// <summary>
+/// Failure-injection coverage for the playback state machine. These are the
+/// scenarios that used to leave the UI on "playing" while no audio was produced
+/// and no next track was ever selected.
+/// </summary>
+public class PlaybackRecoveryTests
+{
+    private static Config NoNormalization() => new() { NormalizeVolume = false };
+
+    [Fact]
+    public void OutputThatCannotStart_DoesNotClaimPlaybackStarted()
+    {
+        var engine = new MusicEngine { ConfigAccessor = NoNormalization, AutoTick = false };
+        var output = new FakeAudioOutput { FailPlay = true };
+        engine.OutputFactory = () => output;
+
+        bool? lastPlaying = null;
+        engine.PlayStateChanged = playing => lastPlaying = playing;
+
+        engine.AddSong(new Song("a", "artist", null, TimeSpan.FromSeconds(2), "/tmp/a.mp3") { PerceivedLoudness = -14 });
+
+        Assert.Throws<InvalidOperationException>(() => engine.StartPlayback(new FakeAudioSource(frames: 44100)));
+
+        Assert.Null(engine.Output);
+        Assert.False(engine.IsPlaying);
+        Assert.False(engine.IsPlaybackActive);
+        Assert.False(lastPlaying ?? true);
+    }
+
+    [Fact]
+    public async Task AutoAdvance_DoesNotRequireTheUiThread()
+    {
+        var dir = TestSupport.NewTempDir("ui-independent-advance");
+        var a = Path.Combine(dir, "a.mp3");
+        var b = Path.Combine(dir, "b.mp3");
+        File.WriteAllBytes(a, new byte[16]);
+        File.WriteAllBytes(b, new byte[16]);
+
+        var previous = AudioSourceFactory.Provider;
+        AudioSourceFactory.Provider = _ => new FakeAudioSource(frames: 44100 * 10);
+        try
+        {
+            var engine = new MusicEngine
+            {
+                ConfigAccessor = NoNormalization,
+                AutoTick = false,
+                CrossfadeSeconds = 0,
+                // Simulates a suspended/blocked host UI thread. Playback must not
+                // wait for this action to run.
+                InvokeOnUi = _ => { }
+            };
+            engine.OutputFactory = () => new FakeAudioOutput();
+            engine.AddSong(new Song("a", "artist", null, TimeSpan.FromSeconds(10), a) { PerceivedLoudness = -14 });
+            engine.AddSong(new Song("b", "artist", null, TimeSpan.FromSeconds(10), b) { PerceivedLoudness = -14 });
+
+            var first = new FakeAudioSource(frames: 44100 * 10) { CurrentTime = TimeSpan.FromSeconds(9.95) };
+            engine.StartPlayback(first);
+
+            engine.ProcessTick();
+
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (engine.Queue.Count == 0 || engine.Queue[0].Title != "b")
+            {
+                if (DateTime.UtcNow > deadline) break;
+                await Task.Delay(10);
+            }
+
+            Assert.Equal("b", engine.Queue[0].Title);
+            Assert.True(engine.IsPlaying, "the next track should be playing without the UI thread");
+            Assert.Equal("b", engine.CurrentSong?.Title);
+        }
+        finally
+        {
+            AudioSourceFactory.Provider = previous;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task MissingNextTrack_IsSkippedInsteadOfWedgingTheQueue()
+    {
+        var dir = TestSupport.NewTempDir("skip-missing");
+        var a = Path.Combine(dir, "a.mp3");
+        var c = Path.Combine(dir, "c.mp3");
+        var b = Path.Combine(dir, "b-missing.mp3");
+        File.WriteAllBytes(a, new byte[16]);
+        File.WriteAllBytes(c, new byte[16]);
+
+        var previous = AudioSourceFactory.Provider;
+        AudioSourceFactory.Provider = _ => new FakeAudioSource(frames: 44100 * 10);
+        try
+        {
+            var engine = new MusicEngine
+            {
+                ConfigAccessor = NoNormalization,
+                AutoTick = false,
+                CrossfadeSeconds = 0
+            };
+            engine.OutputFactory = () => new FakeAudioOutput();
+            engine.AddSong(new Song("a", "artist", null, TimeSpan.FromSeconds(10), a) { PerceivedLoudness = -14 });
+            engine.AddSong(new Song("b", "artist", null, TimeSpan.FromSeconds(10), b) { PerceivedLoudness = -14 });
+            engine.AddSong(new Song("c", "artist", null, TimeSpan.FromSeconds(10), c) { PerceivedLoudness = -14 });
+
+            var first = new FakeAudioSource(frames: 44100 * 10) { CurrentTime = TimeSpan.FromSeconds(9.95) };
+            engine.StartPlayback(first);
+            engine.ProcessTick();
+
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (engine.Queue.Count == 0 || engine.Queue[0].Title != "c")
+            {
+                if (DateTime.UtcNow > deadline) break;
+                await Task.Delay(10);
+            }
+
+            Assert.Equal("c", engine.Queue[0].Title);
+            Assert.DoesNotContain(engine.Queue, song => song.Title == "b");
+            Assert.True(engine.IsPlaying);
+        }
+        finally
+        {
+            AudioSourceFactory.Provider = previous;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ClearingALargeQueue_RaisesOneQueueChangedNotification()
+    {
+        var engine = new MusicEngine { ConfigAccessor = NoNormalization, AutoTick = false };
+        engine.OutputFactory = () => new FakeAudioOutput();
+        engine.AddSongs(Enumerable.Range(0, 200)
+            .Select(i => new Song("s" + i, "artist", null, TimeSpan.FromSeconds(60), "/tmp/s" + i + ".mp3")));
+        engine.StartPlayback(new FakeAudioSource(frames: 44100));
+
+        int notifications = 0;
+        engine.QueueChanged += (_, _) => notifications++;
+
+        engine.ClearQueue();
+
+        Assert.Single(engine.Queue);
+        Assert.Equal(1, notifications);
+    }
+
+    [Fact]
+    public async Task UnknownDuration_StillAdvancesWhenTheDecoderReachesEof()
+    {
+        var dir = TestSupport.NewTempDir("unknown-duration");
+        var a = Path.Combine(dir, "a.mp3");
+        var b = Path.Combine(dir, "b.mp3");
+        File.WriteAllBytes(a, new byte[16]);
+        File.WriteAllBytes(b, new byte[16]);
+
+        var previous = AudioSourceFactory.Provider;
+        AudioSourceFactory.Provider = _ => new FakeAudioSource(frames: 44100 * 10);
+        try
+        {
+            var engine = new MusicEngine
+            {
+                ConfigAccessor = NoNormalization,
+                AutoTick = false,
+                CrossfadeSeconds = 0
+            };
+            engine.OutputFactory = () => new FakeAudioOutput();
+            engine.AddSong(new Song("a", "artist", null, TimeSpan.Zero, a) { PerceivedLoudness = -14 });
+            engine.AddSong(new Song("b", "artist", null, TimeSpan.FromSeconds(10), b) { PerceivedLoudness = -14 });
+
+            var first = new FakeAudioSource(frames: 44100 * 10)
+            {
+                TotalTimeOverride = TimeSpan.Zero,
+                ForceEndOfStream = false,
+                CurrentTime = TimeSpan.FromSeconds(3)
+            };
+            engine.StartPlayback(first);
+
+            // No duration and no EOF yet: must not invent an end.
+            engine.ProcessTick();
+            Assert.Equal("a", engine.Queue[0].Title);
+
+            first.ForceEndOfStream = true;
+            engine.ProcessTick();
+
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (engine.Queue.Count == 0 || engine.Queue[0].Title != "b")
+            {
+                if (DateTime.UtcNow > deadline) break;
+                await Task.Delay(10);
+            }
+
+            Assert.Equal("b", engine.Queue[0].Title);
+        }
+        finally
+        {
+            AudioSourceFactory.Provider = previous;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+}

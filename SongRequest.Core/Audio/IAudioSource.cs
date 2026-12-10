@@ -24,6 +24,13 @@ public interface IAudioSource : IDisposable
     /// <summary>Raw byte position (used by looping and loudness sampling).</summary>
     long Position { get; set; }
 
+    /// <summary>
+    /// True once the decoder has delivered its final sample. The engine uses
+    /// this to advance even when container/tag duration disagrees with the
+    /// decoded stream. Backends without an EOF signal can leave the default.
+    /// </summary>
+    bool IsEndOfStream => false;
+
     /// <summary>Per-source gain. May exceed 1.0 (the soundboard boosts up to 3×).</summary>
     float Volume { get; set; }
 

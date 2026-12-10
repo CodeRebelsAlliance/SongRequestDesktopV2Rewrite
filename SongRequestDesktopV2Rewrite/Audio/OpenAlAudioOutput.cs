@@ -182,12 +182,12 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
         }
     }
 
-    public void Play()
+    public bool Play()
     {
         lock (AlGate)
         lock (_sync)
         {
-            if (!_started || _disposed) return;
+            if (!_started || _disposed) return false;
             _stoppedRaised = false;
             _sourceExhausted = false;
             _state = PlaybackState.Playing;
@@ -197,6 +197,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
             if (queued == 0) PrimeBuffers();
 
             EnsureSourcePlaying();
+            return _state == PlaybackState.Playing;
         }
     }
 

@@ -113,6 +113,16 @@ internal sealed class AndroidAudioSource : IAudioSource
         ? (long)(_duration.TotalSeconds * _exposedRate * _exposedChannels * 4)
         : 0;
 
+    public bool IsEndOfStream
+    {
+        get
+        {
+            lock (_sync)
+                return _outputDone && _queue.Count == 0 &&
+                       (_current == null || _currentOffset >= _current.Length);
+        }
+    }
+
     public TimeSpan CurrentTime
     {
         get { lock (_sync) return FramesToTime(_seekBaseFrames + _framesConsumed); }

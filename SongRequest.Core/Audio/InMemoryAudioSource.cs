@@ -28,6 +28,8 @@ internal sealed class InMemoryAudioSource : IAudioSource, ISampleProvider
 
     public long Length => _clip.Samples.LongLength * 4L;
 
+    public bool IsEndOfStream => _position >= _clip.Samples.LongLength;
+
     public long Position
     {
         get => _position * 4L;

@@ -93,6 +93,7 @@ public static class CommandCatalog
         Add("playNext", "Queue", "Insert a downloaded song after the current one.", new[] { "ytid" });
         Add("playLibrarySong", "Queue", "Play a library song now.", new[] { "songId" });
         Add("queueLibrarySong", "Queue", "Append a library song to the queue.", new[] { "songId" });
+        Add("queueLibrarySongs", "Queue", "Append several library songs to the queue.", new[] { "songIds" });
         Add("playLibrarySongNext", "Queue", "Insert a library song after the current one.", new[] { "songId" });
         Add("downloadAndPlayYouTube", "Queue", "Download a YouTube video and play or queue it.", new[] { "videoUrl", "action" });
         Add("downloadVideo", "Queue", "Download a YouTube video without queueing it.", new[] { "videoUrl" });

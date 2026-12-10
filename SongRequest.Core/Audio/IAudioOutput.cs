@@ -26,7 +26,12 @@ public interface IAudioOutput : IDisposable
 
     void Init(IWaveProvider source);
 
-    void Play();
+    /// <summary>
+    /// Starts (or resumes) playback. Returns false when the backend could not
+    /// actually start (for example an Android <c>AudioTrack</c> that failed to
+    /// initialise). Callers must not report "playing" unless this returns true.
+    /// </summary>
+    bool Play();
 
     void Pause();
 
