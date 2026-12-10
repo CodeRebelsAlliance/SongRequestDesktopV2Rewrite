@@ -13,7 +13,7 @@ How the code is layered after the mobile-ready core extraction (plan:
                │                                        │
                ▼                                        ▼
         ┌──────────────────────────────────────────────────────┐
-        │ SongRequest.Core  (net10.0, no native dependencies)  │
+        │ SongRequest.Core  (net10.0, platform-neutral)        │
         │  engines: MusicEngine, SoundboardEngine,             │
         │           AnnouncementEngine, MusicShare*,           │
         │           SongRequestEngine, RemoteControlService    │
@@ -21,7 +21,7 @@ How the code is layered after the mobile-ready core extraction (plan:
         │           ConfigService, YoutubeService,             │
         │           FetchingService, UpdateService,            │
         │           ThumbnailStore, LibraryRecommendations     │
-        │  interop: YoutubeFormInterop (the ~150 commands)     │
+        │  interop: YoutubeFormInterop (+ CommandCatalog, 216) │
         │  integration: optional HTTP/WebSocket API + MCP      │
         │  abstractions + provider hooks (see below)           │
         └──────────────────────────────────────────────────────┘
@@ -53,7 +53,7 @@ Core is free of native dependencies. Each seam has a static provider that the
 host registers once at startup; without a registration the core degrades
 gracefully instead of throwing.
 
-| Seam | Core type | Desktop registration | Mobile (planned) |
+| Seam | Core type | Desktop registration | Mobile (Android implemented; iOS planned) |
 |---|---|---|---|
 | Audio output + device list | `AudioOutputFactory.Provider`, `.DeviceEnumerator` | OpenAL Soft (`DesktopPlatform`) | `AudioTrack` + `AudioManager` (`AndroidPlatform`, done) / `AVAudioEngine` (M7) |
 | Audio decode | `AudioSourceFactory.Provider` (default: FFmpeg subprocess) | FFmpeg (default) | `MediaExtractor`+`MediaCodec` (done) / `AVAssetReader` (M7) |
@@ -93,9 +93,11 @@ The reference is [`API-AND-MCP.md`](API-AND-MCP.md).
 
 1. **Platform code belongs in a host**, behind an interface or a provider hook —
    never in Core.
-2. **No native NuGet dependencies in Core** (OpenAL, RtMidi, Photino, Tmds.DBus,
-   GTK stay in the desktop project; mobile equivalents go in the mobile
-   projects).
+2. **No host-native UI/audio dependencies in Core** (OpenAL, RtMidi, Photino,
+   Tmds.DBus, GTK stay in the desktop project; mobile equivalents go in the
+   mobile projects). The optional local AI vocal-separation package
+   (`org.k2fsa.sherpa.onnx`) is a deliberate cross-platform inference exception;
+   FFmpeg remains an external process on desktop.
 3. **The UI is shared**: pages talk JSON over the host bridge
    (`newui/hostbridge.js`). A new host adds a transport there, not a new UI.
 4. **Desktop behaviour is the regression baseline**: the `Tests` job must stay

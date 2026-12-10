@@ -11,6 +11,25 @@ Owner decisions:
 Date: 2026-12-10
 Scope: desktop (Linux/Windows/macOS), shared core, Android; no intentional feature removal.
 
+## Progress log
+
+- **Phase 0/1 — done (`0cc88c6`).** UI-independent track transitions, output-start
+  failure reporting/recovery, decoded EOF handling, tick re-entry guard, stall
+  watchdog, stale PlaybackStopped filtering, missing-file skipping, decoder
+  backpressure/alignment and playback failure-injection tests.
+- **Phase 2 — done (`a777e2d`).** 48 kHz (Auto/44.1/96 selectable) single-stage
+  FFmpeg conversion, float path preserved, TPDF dither for PCM16, config/UI.
+- **Phase 3 — done (`f0ef8c1`).** True EQ bypass, combined-response headroom,
+  soft knee instead of the pumping limiter, Nyquist guards and tests.
+- **Phases 4–7 — done (`42bfc17`).** Queue clear/probe/payload/DOM/listener
+  scaling, Android media throttling/transition guard/wake lock/seek fix, smart
+  artist comma handling, artist feedback/missing-file skips, overflow top bar
+  and bounded queue rendering.
+- **Phase 8 — documentation/style/docs partially done; the large interop split
+  remains a follow-up refactor.**
+- Not executed locally: Android build (MAUI workload is not installed on this
+  machine); the Android changes must be verified by the Android CI job/device.
+
 This plan is based on a static assessment of the current tree plus executable
 checks. The existing suites are green, but they do not currently prove the
 behaviour users rely on (see §2). The plan therefore starts with a safety net,

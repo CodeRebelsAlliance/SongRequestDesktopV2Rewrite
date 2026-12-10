@@ -9,15 +9,18 @@ remaining work. For how to run them, see [`../tests/README.md`](../tests/README.
 
 ## 1. Current state
 
-- **`tests/SongRequestDesktopV2Rewrite.UnitTests/`** (xUnit, `net10.0`) — **362 tests**.
-- **`tests/SongRequestDesktopV2Rewrite.IntegrationTests/`** — **39 tests** (FFmpeg
-  decode/seek, OpenAL Soft null driver, library scan/import/missing, tagged-lyrics,
-  RtMidi, interop event bus, Linux MPRIS on the session bus, loopback checks that
-  backend requests carry the identifying User-Agent; skipped automatically when
-  FFmpeg/devices/a bus are absent).
-- **`tests/js/`** — **10 tests** via `node --test tests/js`: `keys.test.js`
-  (keyboard-gesture mapping) and `hostbridge.test.js` (the Photino host↔page
-  message bridge).
+- **`tests/SongRequestDesktopV2Rewrite.UnitTests/`** (xUnit, `net10.0`) — **729 tests**
+  (including playback failure injection, queue scaling/clearing, feature inventory,
+  smart artist names and equalizer bypass/headroom).
+- **`tests/SongRequestDesktopV2Rewrite.IntegrationTests/`** — **53 tests** (FFmpeg
+  decode/seek, 48 kHz playback target, OpenAL Soft null driver, zero-crossfade
+  end-of-track, library scan/import/missing, tagged-lyrics, RtMidi, interop event
+  bus, Linux MPRIS on the session bus, loopback checks that backend requests carry
+  the identifying User-Agent; skipped automatically when FFmpeg/devices/a bus are
+  absent).
+- **`tests/js/`** — **152 tests** in 9 files via `node --test tests/js`
+  (hostbridge, keys, markdown, vizmath, karaoke runtime, stage bridge and the
+  desktop/mobile page guards).
 - CI (`.github/workflows/release.yml`) runs a **`Tests` job** (unit + integration +
   JS + coverage floors) alongside the multi-platform `build`/`release` jobs, and
   writes a detailed failure report to the job summary.
@@ -153,7 +156,7 @@ Run everything locally:
 tests/
   SongRequestDesktopV2Rewrite.UnitTests/        # fast, no OS deps
   SongRequestDesktopV2Rewrite.IntegrationTests/ # real FFmpeg / OpenAL-null / RtMidi loopback
-  SongRequestDesktopV2Rewrite.JsTests/          # node --test for newui/*.js
+  js/                                           # node --test for newui/*.js
 SongRequestDesktopV2Rewrite.slnx                 # add projects
 ```
 
@@ -165,7 +168,8 @@ SongRequestDesktopV2Rewrite.slnx                 # add projects
 - **Coverage**: `coverlet.collector` + a coverage threshold on the core
   namespaces (start at “no drop”, ratchet up); report with
   `dotnet test --collect:"XPlat Code Coverage"`.
-- **JS**: `node --test newui/*.test.js` (only `keys.js` is pure enough today).
+- **JS**: `node --test tests/js` (transport/keys/markdown/vizmath/karaoke execute
+  production code; page tests guard wiring and layout).
 
 ### Fakes to write once
 

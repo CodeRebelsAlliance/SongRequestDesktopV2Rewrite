@@ -6,7 +6,7 @@ Automated tests for SongRequest Desktop. Three suites:
 |---|---|---|---|
 | Unit | `SongRequestDesktopV2Rewrite.UnitTests` | nothing | fast, hermetic logic tests |
 | Integration | `SongRequestDesktopV2Rewrite.IntegrationTests` | **FFmpeg**, OpenAL | real decode/output/library/MIDI/interop |
-| JavaScript | `tests/js` | **Node 18+** | `newui/keys.js` gesture mapping + `newui/hostbridge.js` host bridge |
+| JavaScript | `tests/js` | **Node 18+** | 152 tests: hostbridge/keys/markdown/vizmath/karaoke runtime plus desktop/mobile page guards |
 
 The full plan, feature matrix and remaining work live in
 [`../docs/TESTING.md`](../docs/TESTING.md).
@@ -33,7 +33,7 @@ Coverage (coverlet, Cobertura):
 ```bash
 dotnet test tests/SongRequestDesktopV2Rewrite.UnitTests/UnitTests.csproj \
   --collect:"XPlat Code Coverage" --results-directory TestResults/unit
-python3 tests/check-coverage.py TestResults/unit 0.27
+python3 tests/check-coverage.py TestResults/unit 0.36
 ```
 
 ## Prerequisites

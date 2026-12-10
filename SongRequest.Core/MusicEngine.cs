@@ -14,7 +14,7 @@ namespace SongRequestDesktopV2Rewrite;
 /// Playback uses the cross-platform OpenAL Soft output and the FFmpeg decoder;
 /// NAudio.Core supplies only the portable sample graph.
 /// </summary>
-public sealed class MusicEngine
+public sealed class MusicEngine : IDisposable
 {
     public ObservableCollection<Song> Queue { get; } = new();
 
@@ -1458,6 +1458,14 @@ public sealed class MusicEngine
         CancelPendingPlayback();
         StopPlayback();
         QueueEmptied?.Invoke();
+    }
+
+    /// <summary>Stops playback and releases the timer/semaphore owned by the engine.</summary>
+    public void Dispose()
+    {
+        try { CancelPendingPlayback(); } catch { }
+        try { StopPlayback(); } catch { }
+        try { _announcementVolumeGate.Dispose(); } catch { }
     }
 
     public void StopPlayback()
