@@ -28,6 +28,24 @@ public class FFmpegAudioSourceTests
     }
 
     [SkippableFact]
+    public void PlaybackTargetFormat_IsConvertedOnceByFfmpeg()
+    {
+        Skip.IfNot(Fixtures.FfmpegAvailable, "ffmpeg not available");
+
+        var ffmpeg = Fixtures.FfmpegExe;
+        using var source = new FFmpegAudioSource(
+            Fixtures.Audio.M4a, ffmpeg, "ffprobe", targetSampleRate: 48000, targetChannels: 2);
+
+        Assert.Equal(48000, source.WaveFormat.SampleRate);
+        Assert.Equal(2, source.WaveFormat.Channels);
+
+        var buffer = new float[48000 * 2];
+        int read = source.Read(buffer, 0, buffer.Length);
+        Assert.True(read > 0);
+        Assert.InRange(source.TotalTime.TotalSeconds, 2.7, 3.3);
+    }
+
+    [SkippableFact]
     public void Decodes_Wav_Mp3_M4a_Flac()
     {
         Skip.IfNot(Fixtures.FfmpegAvailable, "ffmpeg not available");

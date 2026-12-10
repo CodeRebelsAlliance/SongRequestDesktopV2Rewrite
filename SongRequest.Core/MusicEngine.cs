@@ -102,8 +102,25 @@ public sealed class MusicEngine
 
     public bool CurrentIsPlaying => IsPlaying;
 
-    /// <summary>Common mixer format (44.1 kHz stereo float).</summary>
-    public WaveFormat Format { get; } = WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
+    /// <summary>
+    /// Common mixer format. 48 kHz is the default because it matches most modern
+    /// desktop and Android devices; keeping the graph at the device rate avoids
+    /// the old 48 → 44.1 → 48 double resample for FLAC. Hosts can configure
+    /// 44.1/48/96 kHz or Auto before playback starts.
+    /// </summary>
+    public WaveFormat Format { get; private set; } = WaveFormat.CreateIeeeFloatWaveFormat(48000, 2);
+
+    /// <summary>Applies a user/host sample-rate choice before playback starts.</summary>
+    public void SetOutputSampleRate(int sampleRate)
+    {
+        if (sampleRate <= 0) return;
+        sampleRate = Math.Clamp(sampleRate, 8000, 192000);
+        if (IsPlaybackActive || IsPreparingPlayback || sampleRate == Format.SampleRate) return;
+        Format = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 2);
+    }
+
+    private IAudioSource OpenPlaybackSource(string path)
+        => AudioSourceFactory.OpenForPlayback(path, Format.SampleRate, Format.Channels);
 
     /// <summary>Target loudness in LUFS used by volume normalization.</summary>
     public double TargetLoudness { get; set; } = -14.0;
@@ -902,7 +919,7 @@ public sealed class MusicEngine
                     lock (_prefetchGate) _prefetchBusy = 0;
                     return;
                 }
-                reader = AudioSourceFactory.Open(path);
+                reader = OpenPlaybackSource(path);
                 // Android's decoder chain is built lazily on the first sample read;
                 // build it here on the worker so the transition itself is instant.
                 try { reader.ToSampleProvider(); } catch { }
@@ -1171,7 +1188,7 @@ public sealed class MusicEngine
                 return;
             }
 
-            var reader = AudioSourceFactory.Open(path);
+            var reader = OpenPlaybackSource(path);
             if (request != System.Threading.Volatile.Read(ref _playRequestVersion))
             {
                 try { reader.Dispose(); } catch { }
@@ -1243,7 +1260,7 @@ public sealed class MusicEngine
         {
             var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
             if (!System.IO.File.Exists(path)) return false;
-            var reader = AudioSourceFactory.Open(path);
+            var reader = OpenPlaybackSource(path);
             RunOnUiThread(() => StartPlayback(reader, position, autoPlay, fromHistory: true));
             return true;
         }
@@ -1545,7 +1562,7 @@ public sealed class MusicEngine
             var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch)) return;
             if (!System.IO.File.Exists(path)) { StopPlayback(); QueueEmptied?.Invoke(); return; }
-            var reader = AudioSourceFactory.Open(path);
+            var reader = OpenPlaybackSource(path);
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
             {
                 reader.Dispose();
@@ -1742,7 +1759,7 @@ public sealed class MusicEngine
             int epoch = System.Threading.Volatile.Read(ref _playbackEpoch);
             var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch)) return;
-            var reader = AudioSourceFactory.Open(path);
+            var reader = OpenPlaybackSource(path);
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
             {
                 reader.Dispose();
@@ -1869,7 +1886,7 @@ public sealed class MusicEngine
         float targetNextVolume = CalculateNormalizedVolume(nextSong, Volume);
 
         var prefetched = TakePrefetched(nextSong);
-        NextReader = prefetched ?? AudioSourceFactory.Open(
+        NextReader = prefetched ?? OpenPlaybackSource(
             await ResolvePlaybackPathAsync(nextSong, CancellationToken.None).ConfigureAwait(false));
         if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
         {
@@ -2032,7 +2049,7 @@ public sealed class MusicEngine
                     {
                         var nextPath = await ResolvePlaybackPathAsync(nextSong, CancellationToken.None).ConfigureAwait(false);
                         if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch)) return;
-                        reader = AudioSourceFactory.Open(nextPath);
+                        reader = OpenPlaybackSource(nextPath);
                     }
 
                     if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
@@ -2347,7 +2364,7 @@ public sealed class MusicEngine
             {
                 var path = await ResolvePlaybackPathAsync(next, CancellationToken.None).ConfigureAwait(false);
                 if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch)) return;
-                reader = AudioSourceFactory.Open(path);
+                reader = OpenPlaybackSource(path);
             }
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
             {

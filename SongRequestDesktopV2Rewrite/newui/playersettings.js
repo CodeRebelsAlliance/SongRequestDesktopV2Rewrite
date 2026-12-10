@@ -163,6 +163,12 @@
           '<h3><i class="fas fa-sliders"></i> Playback</h3>' +
           rowRange('ps-volume', 'Volume', 'Main player volume', Math.round((playback.volume || 0) * 100), 0, 100, 1, Math.round((playback.volume || 0) * 100) + '%') +
           rowRange('ps-crossfade', 'Crossfade', 'Overlap between tracks', Number(playback.crossfade || 0), 0, 12, 0.5, Number(playback.crossfade || 0).toFixed(1) + ' s') +
+          rowSelect('ps-sample-rate', 'Output quality', 'Sample rate used by the playback mixer (applies to the next track)', String(cfg.audioSampleRate || 0), [
+            ['0', 'Auto (48 kHz)'],
+            ['44100', '44.1 kHz'],
+            ['48000', '48 kHz'],
+            ['96000', '96 kHz']
+          ]) +
           rowCheck('ps-normalize', 'Normalize volume', 'Even out loudness between tracks', cfg.normalizeVolume) +
           rowCheck('ps-fullscreen', 'Presentation fullscreen', 'Open presentation/HDMI screens in fullscreen', cfg.presentationFullscreen) +
           rowCheck('ps-auto-analyze', 'Analyse playing songs', 'BPM, chapters and drops on the progress bar', cfg.autoAnalyzeSongs !== false) +
@@ -280,6 +286,18 @@
         '<span class="ps-value" id="' + id + '-value">' + esc(display) + '</span></div>';
     }
 
+    function rowSelect(id, label, sub, value, options) {
+      var html = '<div class="ps-row"><div class="ps-label">' + esc(label) +
+        '<span class="ps-sub">' + esc(sub) + '</span></div>' +
+        '<select id="' + id + '" class="ps-select">';
+      for (var i = 0; i < options.length; i++) {
+        var option = options[i];
+        html += '<option value="' + esc(option[0]) + '"' + (String(option[0]) === String(value) ? ' selected' : '') + '>' +
+          esc(option[1]) + '</option>';
+      }
+      return html + '</select></div>';
+    }
+
     function rowCheck(id, label, sub, value) {
       return '<label class="ps-check"><input type="checkbox" id="' + id + '"' + (value ? ' checked' : '') + '>' +
         '<span>' + esc(label) + '<span class="ps-sub">' + esc(sub) + '</span></span></label>';
@@ -306,6 +324,12 @@
         var out = $('ps-volume-value'); if (out) out.textContent = this.value + '%';
         send('setVolume', { value: value });
         if (opts.onVolume) opts.onVolume(value);
+      });
+      var sampleRate = $('ps-sample-rate');
+      if (sampleRate) sampleRate.addEventListener('change', function () {
+        var value = parseInt(this.value, 10) || 0;
+        cfg.audioSampleRate = value;
+        saveOne('audioSampleRate', value).catch(function (e) { toast(e.message, 'error'); });
       });
       var crossfade = $('ps-crossfade');
       if (crossfade) crossfade.addEventListener('input', function () {

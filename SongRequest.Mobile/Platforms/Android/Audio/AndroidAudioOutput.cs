@@ -52,6 +52,7 @@ internal sealed class AndroidAudioOutput : IAudioOutput
     private NAudio.Wave.PlaybackState _state = NAudio.Wave.PlaybackState.Stopped;
 
     private long _samplesWritten;
+    private uint _ditherState = 0x9E3779B9u;
     private AudioFocusRequestClass? _focusRequest;
     private bool _resumeOnFocusGain;
     private readonly bool _requestAudioFocus;
@@ -252,6 +253,17 @@ internal sealed class AndroidAudioOutput : IAudioOutput
         catch { return false; }
     }
 
+    /// <summary>Uniform [0,1) sample for TPDF dither (xorshift).</summary>
+    private double NextDither()
+    {
+        uint x = _ditherState;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        _ditherState = x;
+        return (x & 0xFFFFFF) / 16777216.0;
+    }
+
     private void RenderLoop()
     {
         while (true)
@@ -305,7 +317,12 @@ internal sealed class AndroidAudioOutput : IAudioOutput
                     {
                         var v = _buffer[i];
                         if (v > 1f) v = 1f; else if (v < -1f) v = -1f;
-                        shorts[i] = (short)Math.Round(v * 32767f);
+                        // TPDF dither for devices without float PCM support.
+                        double dither = NextDither() - NextDither();
+                        int sample = (int)Math.Round(v * 32767.0 + dither);
+                        if (sample > 32767) sample = 32767;
+                        else if (sample < -32768) sample = -32768;
+                        shorts[i] = (short)sample;
                     }
                     written = track.Write(shorts, 0, read, WriteMode.Blocking);
                 }

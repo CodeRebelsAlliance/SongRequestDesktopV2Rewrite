@@ -50,6 +50,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
     private int _channels = 2;
     private int _sampleRate = 44100;
     private bool _useFloat;
+    private uint _ditherState = 0x9E3779B9u;
 
     private Thread? _thread;
     private volatile bool _running;
@@ -342,7 +343,17 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
             if (v > 1f) v = 1f;
             else if (v < -1f) v = -1f;
             _floatScratch[i] = v;
-            _shortScratch[i] = (short)(v * 32767f);
+
+            if (!_useFloat)
+            {
+                // TPDF dither keeps 24-bit sources from developing quantization
+                // distortion when the device only accepts 16-bit PCM.
+                double dither = NextDither() - NextDither();
+                int sample = (int)Math.Round(v * 32767.0 + dither);
+                if (sample > 32767) sample = 32767;
+                else if (sample < -32768) sample = -32768;
+                _shortScratch[i] = (short)sample;
+            }
         }
 
         int frames = read / _channels;
@@ -377,6 +388,17 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
     {
         if (_alc.GetCurrentContext() != _context)
             _alc.MakeContextCurrent(_context);
+    }
+
+    /// <summary>Uniform [0,1) sample for TPDF dither (xorshift, no shared Random).</summary>
+    private double NextDither()
+    {
+        uint x = _ditherState;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        _ditherState = x;
+        return (x & 0xFFFFFF) / 16777216.0;
     }
 
     private void RaiseStopped()

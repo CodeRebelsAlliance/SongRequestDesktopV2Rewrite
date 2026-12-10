@@ -60,14 +60,23 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
 
     private float _volume = 1f;
 
-    public FFmpegAudioSource(string path, string ffmpegPath, string? ffprobePath)
+    public FFmpegAudioSource(
+        string path,
+        string ffmpegPath,
+        string? ffprobePath,
+        int targetSampleRate = 0,
+        int targetChannels = 0)
     {
         _path = path;
         _ffmpegPath = ffmpegPath;
 
         var info = FFmpegProbe.Probe(ffprobePath, path);
-        _sampleRate = info.HasValue && info.Value.SampleRate > 0 ? info.Value.SampleRate : 44100;
-        _channels = info.HasValue && info.Value.Channels > 0 ? info.Value.Channels : 2;
+        _sampleRate = targetSampleRate > 0
+            ? targetSampleRate
+            : info.HasValue && info.Value.SampleRate > 0 ? info.Value.SampleRate : 44100;
+        _channels = targetChannels > 0
+            ? targetChannels
+            : info.HasValue && info.Value.Channels > 0 ? info.Value.Channels : 2;
         _bytesPerSecond = (long)_sampleRate * _channels * 4;
 
         var duration = info?.Duration ?? TimeSpan.Zero;

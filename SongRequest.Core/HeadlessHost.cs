@@ -58,6 +58,10 @@ public sealed class HeadlessHost : ISongRequestHost
         YoutubeService = new YoutubeService(effective);
         Engine.Cache.Changed += () => OnDataRefreshed?.Invoke();
 
+        // 0 = Auto. The shared default is 48 kHz; the setting exists for devices
+        // that are happiest at 44.1/96 kHz.
+        var configuredRate = ConfigService.Instance.Current?.AudioSampleRate ?? 0;
+        if (configuredRate > 0) Music.SetOutputSampleRate(configuredRate);
     }
 
 

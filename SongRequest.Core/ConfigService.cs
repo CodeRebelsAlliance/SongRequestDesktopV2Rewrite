@@ -20,7 +20,9 @@ namespace SongRequestDesktopV2Rewrite
         private bool _normalizeVolume = false;
         private float _defaultVolume = -1f; // -1 means not set
         private bool _normalizationActive = false;
-        private int _audioOutputDeviceNumber = -1;        private bool _autoEnqueue = false;
+        private int _audioOutputDeviceNumber = -1;
+        private int _audioSampleRate = 0; // 0 = Auto (currently 48 kHz), otherwise 44100/48000/96000
+        private bool _autoEnqueue = false;
         private bool _useCaptionLyricsFallback = true;
         private bool _enableAnnouncements = true;
         private bool _useNewUI = false;
@@ -156,6 +158,16 @@ namespace SongRequestDesktopV2Rewrite
         {
             get => _audioOutputDeviceNumber;
             set => SetField(ref _audioOutputDeviceNumber, value);
+        }
+
+        /// <summary>
+        /// Playback graph sample rate: 0 = Auto (48 kHz), otherwise an explicit
+        /// rate such as 44100, 48000 or 96000. Applied before playback starts.
+        /// </summary>
+        public int AudioSampleRate
+        {
+            get => _audioSampleRate;
+            set => SetField(ref _audioSampleRate, value);
         }
 
         public bool AutoEnqueue

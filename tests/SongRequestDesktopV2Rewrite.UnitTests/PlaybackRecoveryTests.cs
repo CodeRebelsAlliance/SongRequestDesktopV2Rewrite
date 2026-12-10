@@ -88,6 +88,24 @@ public class PlaybackRecoveryTests
     }
 
     [Fact]
+    public void OutputSampleRate_IsConfigurableBeforePlaybackOnly()
+    {
+        var engine = new MusicEngine { ConfigAccessor = NoNormalization, AutoTick = false };
+        engine.OutputFactory = () => new FakeAudioOutput();
+
+        Assert.Equal(48000, engine.Format.SampleRate);
+
+        engine.SetOutputSampleRate(96000);
+        Assert.Equal(96000, engine.Format.SampleRate);
+
+        engine.AddSong(new Song("a", "artist", null, TimeSpan.FromSeconds(2), "/tmp/a.mp3"));
+        engine.StartPlayback(new FakeAudioSource(frames: 44100));
+        engine.SetOutputSampleRate(44100);
+
+        Assert.Equal(96000, engine.Format.SampleRate);
+    }
+
+    [Fact]
     public async Task MissingNextTrack_IsSkippedInsteadOfWedgingTheQueue()
     {
         var dir = TestSupport.NewTempDir("skip-missing");

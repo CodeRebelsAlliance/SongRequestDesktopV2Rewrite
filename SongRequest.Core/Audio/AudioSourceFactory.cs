@@ -19,13 +19,28 @@ public static class AudioSourceFactory
     public static IAudioSource Open(string path)
         => Provider?.Invoke(path) ?? OpenWithFFmpeg(path);
 
-    private static IAudioSource OpenWithFFmpeg(string path)
+    /// <summary>
+    /// Opens a source for the playback graph and lets FFmpeg convert directly to
+    /// the mixer format. That removes the extra WDL resampler stage (and its
+    /// double-resample with the output device) for 48/96 kHz and multichannel
+    /// files. Hosts with a native decoder (Android) keep their own source and the
+    /// engine resamples only when necessary.
+    /// </summary>
+    public static IAudioSource OpenForPlayback(string path, int sampleRate, int channels)
+        => Provider?.Invoke(path) ?? OpenWithFFmpeg(path, sampleRate, channels);
+
+    private static IAudioSource OpenWithFFmpeg(string path, int sampleRate = 0, int channels = 0)
     {
         var ffmpeg = FFmpegLocator.FindFfmpeg()
             ?? throw new System.IO.FileNotFoundException(
                 "FFmpeg is required for audio playback but was not found. " +
                 "Place it in the 'tools' folder next to the app or install it on the PATH.");
 
-        return new FFmpegAudioSource(path, ffmpeg, FFmpegLocator.FindFfprobe());
+        return new FFmpegAudioSource(
+            path,
+            ffmpeg,
+            FFmpegLocator.FindFfprobe(),
+            sampleRate,
+            channels);
     }
 }

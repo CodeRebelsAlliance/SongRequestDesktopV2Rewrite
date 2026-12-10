@@ -4094,6 +4094,12 @@ public class YoutubeFormInterop
                 }
                 if (settings.TryGetValue("globalKeyboardShortcuts", out var gks)) cfg.GlobalKeyboardShortcuts = gks.ToObject<bool>();
                 if (settings.TryGetValue("systemMediaIntegration", out var smi)) cfg.SystemMediaIntegration = smi.ToObject<bool>();
+                if (settings.TryGetValue("audioSampleRate", out var asr))
+                {
+                    cfg.AudioSampleRate = asr.ToObject<int>();
+                    if (cfg.AudioSampleRate > 0)
+                        _ytForm.Music?.SetOutputSampleRate(cfg.AudioSampleRate);
+                }
                 if (settings.TryGetValue("autoAnalyzeSongs", out var aas)) cfg.AutoAnalyzeSongs = aas.ToObject<bool>();
                 if (settings.TryGetValue("autoAnalyzeLibraryOnAdd", out var aala)) cfg.AutoAnalyzeLibraryOnAdd = aala.ToObject<bool>();
                 if (settings.TryGetValue("autoAnalyzeLibraryOnAlgorithmUpdate", out var aalau)) cfg.AutoAnalyzeLibraryOnAlgorithmUpdate = aalau.ToObject<bool>();
