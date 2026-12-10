@@ -336,8 +336,7 @@ test('mobile library and queue support hidden multi-select batches', () => {
   const js = read('mobilemusic.js');
   const html = read('mobilemusic.html');
   const css = read('mobilemusic.css');
-  const interop = fs.readFileSync(
-    path.join(__dirname, '..', '..', 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(path.join(__dirname, '..', '..'));
 
   assert.match(html, /id="mm-library-select"/);
   assert.match(html, /id="mm-library-sort"/);
@@ -710,8 +709,7 @@ test('presentation and mobile music hide first-paint emptiness', () => {
 test('launch splash does not flash the classic logo and lyrics prefetch current track', () => {
   const app = read('app.js');
   const requests = read('mobilerequests.html');
-  const interop = fs.readFileSync(
-    path.join(__dirname, '..', '..', 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const interop = readInterop(path.join(__dirname, '..', '..'));
 
   assert.match(requests, /sr-boot/);
   assert.match(app, /classList\.remove\('sr-boot'\)/);
