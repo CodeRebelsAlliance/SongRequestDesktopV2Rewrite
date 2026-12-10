@@ -111,6 +111,35 @@ public class EqualizerTests
     }
 
     [Fact]
+    public void Processor_BypassIsSampleAccurateAtFullScale()
+    {
+        var service = Service(out _);
+        var expected = new float[1024];
+        for (int i = 0; i < expected.Length; i++)
+            expected[i] = (i % 2 == 0) ? 0.999f : -0.999f;
+
+        var processor = new EqualizerProcessor(new BufferSource(expected), service);
+        var actual = new float[expected.Length];
+        processor.Read(actual, 0, actual.Length);
+
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void Processor_MaximumBoostedCurve_StaysWithinFullScale()
+    {
+        var service = Service(out _);
+        var gains = Enumerable.Repeat(12.0, EqualizerService.BandCount).ToArray();
+        service.Apply(true, 0, null, gains);
+
+        var processor = new EqualizerProcessor(new SineSource(1000, 1.0, 44100, 1), service);
+        var samples = Read(processor, 24000);
+
+        Assert.All(samples, sample => Assert.InRange(sample, -1.001f, 1.001f));
+        Assert.True(Rms(samples) > 0.1, "the equalizer must still output signal");
+    }
+
+    [Fact]
     public void Processor_PreampAppliesWithoutBands()
     {
         var service = Service(out _);
@@ -149,6 +178,30 @@ public class EqualizerTests
         double sum = 0;
         foreach (var sample in samples) sum += sample * sample;
         return Math.Sqrt(sum / samples.Length);
+    }
+
+    /// <summary>Returns a fixed block once, used for exact bypass comparisons.</summary>
+    private sealed class BufferSource : ISampleProvider
+    {
+        private readonly float[] _samples;
+        private int _position;
+
+        public BufferSource(float[] samples)
+        {
+            _samples = samples;
+            WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
+        }
+
+        public WaveFormat WaveFormat { get; }
+
+        public int Read(float[] buffer, int offset, int count)
+        {
+            int n = Math.Min(count, _samples.Length - _position);
+            if (n <= 0) return 0;
+            Array.Copy(_samples, _position, buffer, offset, n);
+            _position += n;
+            return n;
+        }
     }
 
     /// <summary>Endless sine generator in the mixer's interleaved float format.</summary>

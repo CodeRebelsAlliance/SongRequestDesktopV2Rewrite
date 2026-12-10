@@ -362,7 +362,6 @@ public sealed class EqualizerProcessor : ISampleProvider
     private long _revision = -1;
     private bool _enabled;
     private float _preamp = 1f;
-    private double _limiterGain = 1.0;
 
     public EqualizerProcessor(ISampleProvider source, EqualizerService service)
     {
@@ -383,44 +382,35 @@ public sealed class EqualizerProcessor : ISampleProvider
 
         Refresh(force: false);
 
+        // A disabled equalizer must be a true bypass: no preamp, no filter, no
+        // limiter and no clamp. The old always-on limiter even altered material
+        // above 0.98 while the EQ was off.
+        if (!_enabled) return read;
+
         int channels = _format.Channels;
-        for (int i = offset; i < offset + read; i++)
+        int end = offset + read;
+        for (int i = offset; i < end; i++)
         {
             int channel = (i - offset) % channels;
-            double sample = buffer[i];
+            double sample = buffer[i] * _preamp;
 
-            if (_enabled)
+            for (int band = 0; band < EqualizerService.BandCount; band++)
             {
-                for (int band = 0; band < EqualizerService.BandCount; band++)
-                {
-                    double y = _b0[band] * sample + _z1[band, channel];
-                    _z1[band, channel] = _b1[band] * sample - _a1[band] * y + _z2[band, channel];
-                    _z2[band, channel] = _b2[band] * sample - _a2[band] * y;
-                    sample = y;
-                }
+                double y = _b0[band] * sample + _z1[band, channel];
+                _z1[band, channel] = _b1[band] * sample - _a1[band] * y + _z2[band, channel];
+                _z2[band, channel] = _b2[band] * sample - _a2[band] * y;
+                sample = y;
             }
 
-            sample *= _preamp;
+            // Gentle soft-knee instead of a pumping gain limiter. Exact headroom
+            // (below) means normal material stays linear; only intersample peaks
+            // that reach the ceiling are rounded off.
+            const double knee = 0.98;
+            if (sample > knee)
+                sample = knee + (1.0 - knee) * Math.Tanh((sample - knee) / (1.0 - knee));
+            else if (sample < -knee)
+                sample = -knee - (1.0 - knee) * Math.Tanh((-sample - knee) / (1.0 - knee));
 
-            // The equalizer can add several dB of gain on top of loud material.
-            // A fast-attack / slow-release limiter keeps that from turning into
-            // hard clipping (the "equalizer ruins the sound" case) while leaving
-            // quiet tracks untouched.
-            double magnitude = sample < 0 ? -sample : sample;
-            if (magnitude > 0.98)
-            {
-                double wanted = 0.98 / magnitude;
-                if (wanted < _limiterGain) _limiterGain = wanted;
-            }
-            else
-            {
-                _limiterGain += (1.0 - _limiterGain) * 0.0006;
-                if (_limiterGain > 1.0) _limiterGain = 1.0;
-            }
-
-            sample *= _limiterGain;
-            if (sample > 1.0) sample = 1.0;
-            else if (sample < -1.0) sample = -1.0;
             buffer[i] = (float)sample;
         }
 
@@ -436,26 +426,26 @@ public sealed class EqualizerProcessor : ISampleProvider
         var snapshot = _service.GetSnapshot();
         _enabled = snapshot.Enabled;
 
-        // Auto headroom: attenuate half of the largest positive band gain so a
-        // boosted curve keeps its character instead of being cancelled out; the
-        // limiter handles the remaining peaks. Bypass keeps pre-amp at 0 dB when
-        // the EQ is off.
-        double maxGainDb = 0;
         var gains = snapshot.Gains ?? Array.Empty<float>();
-        if (_enabled)
-        {
-            foreach (var gain in gains)
-                if (gain > maxGainDb) maxGainDb = gain;
-        }
-        double preampDb = _enabled ? snapshot.PreampDb - maxGainDb * 0.5 : 0;
-        _preamp = (float)Math.Pow(10.0, preampDb / 20.0);
-
         int sampleRate = _format.SampleRate > 0 ? _format.SampleRate : 44100;
+
         for (int band = 0; band < EqualizerService.BandCount; band++)
         {
+            double frequency = EqualizerService.FrequenciesHz[band];
             double gainDb = band < gains.Length ? gains[band] : 0;
+
+            // Bands at/above Nyquist would fold or become unstable (a peaking
+            // biquad at exactly Nyquist has poles on the unit circle). Bypass
+            // those bands instead of producing garbage.
+            if (!(frequency > 0) || frequency >= sampleRate * 0.49)
+            {
+                _b0[band] = 1; _b1[band] = 0; _b2[band] = 0;
+                _a1[band] = 0; _a2[band] = 0;
+                continue;
+            }
+
             double a = Math.Pow(10.0, gainDb / 40.0);
-            double w0 = 2.0 * Math.PI * EqualizerService.FrequenciesHz[band] / sampleRate;
+            double w0 = 2.0 * Math.PI * frequency / sampleRate;
             double cos = Math.Cos(w0);
             double alpha = Math.Sin(w0) / (2.0 * Q);
 
@@ -467,6 +457,26 @@ public sealed class EqualizerProcessor : ISampleProvider
             _a2[band] = (1.0 - alpha / a) / a0;
         }
 
+        // Auto headroom based on the actual summed response, not just the
+        // largest single band. Half of the worst-case boost keeps the curve's
+        // character while the soft knee handles the remaining transients.
+        double maxCombinedDb = 0;
+        if (_enabled)
+        {
+            double top = Math.Min(20000.0, sampleRate * 0.45);
+            for (int step = 0; step < 256; step++)
+            {
+                double frequency = 20.0 * Math.Pow(top / 20.0, step / 255.0);
+                double combined = 0;
+                for (int band = 0; band < EqualizerService.BandCount; band++)
+                    combined += MagnitudeDb(band, frequency, sampleRate);
+                if (combined > maxCombinedDb) maxCombinedDb = combined;
+            }
+        }
+
+        double preampDb = _enabled ? snapshot.PreampDb - maxCombinedDb * 0.5 : 0;
+        _preamp = (float)Math.Pow(10.0, preampDb / 20.0);
+
         if (!_enabled)
         {
             // New coefficients next time it is switched on; clear the filter state
@@ -475,5 +485,22 @@ public sealed class EqualizerProcessor : ISampleProvider
                 for (int ch = 0; ch < _z1.GetLength(1); ch++)
                     _z1[band, ch] = _z2[band, ch] = 0;
         }
+    }
+
+    private double MagnitudeDb(int band, double frequency, int sampleRate)
+    {
+        double w = 2.0 * Math.PI * frequency / sampleRate;
+        double wr = Math.Cos(-w), wi = Math.Sin(-w);
+        double w2r = Math.Cos(-2.0 * w), w2i = Math.Sin(-2.0 * w);
+
+        double nr = _b0[band] + _b1[band] * wr + _b2[band] * w2r;
+        double ni = _b1[band] * wi + _b2[band] * w2i;
+        double dr = 1.0 + _a1[band] * wr + _a2[band] * w2r;
+        double di = _a1[band] * wi + _a2[band] * w2i;
+
+        double numerator = nr * nr + ni * ni;
+        double denominator = dr * dr + di * di;
+        if (numerator <= 0 || denominator <= 0) return 0;
+        return 10.0 * Math.Log10(numerator / denominator);
     }
 }
