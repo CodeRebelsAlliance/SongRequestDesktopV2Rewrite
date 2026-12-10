@@ -25,6 +25,9 @@ Scope: desktop (Linux/Windows/macOS), shared core, Android; no intentional featu
   scaling, Android media throttling/transition guard/wake lock/seek fix, smart
   artist comma handling, artist feedback/missing-file skips, overflow top bar
   and bounded queue rendering.
+- **Follow-up hardening (`7158b65`, `405060d`, `2fe089c`).** Media-session queue
+  and artwork are bounded; background queue/media exceptions are contained; a
+  5000-song clear/reorder soak test guards the scaling fix.
 - **Phase 8 — documentation/style/docs partially done; the large interop split
   remains a follow-up refactor.**
 - Not executed locally: Android build (MAUI workload is not installed on this

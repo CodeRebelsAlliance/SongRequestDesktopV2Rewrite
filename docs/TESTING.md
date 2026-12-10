@@ -9,7 +9,7 @@ remaining work. For how to run them, see [`../tests/README.md`](../tests/README.
 
 ## 1. Current state
 
-- **`tests/SongRequestDesktopV2Rewrite.UnitTests/`** (xUnit, `net10.0`) — **729 tests**
+- **`tests/SongRequestDesktopV2Rewrite.UnitTests/`** (xUnit, `net10.0`) — **730 tests**
   (including playback failure injection, queue scaling/clearing, feature inventory,
   smart artist names and equalizer bypass/headroom).
 - **`tests/SongRequestDesktopV2Rewrite.IntegrationTests/`** — **53 tests** (FFmpeg
