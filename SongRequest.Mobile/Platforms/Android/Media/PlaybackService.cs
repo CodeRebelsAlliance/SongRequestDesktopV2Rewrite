@@ -325,6 +325,11 @@ internal static class AndroidSessionHolder
     /// Publishes the play queue to the framework session. Android Auto's queue
     /// view (and Bluetooth folder listings) read this list, not the browse tree.
     /// </summary>
+    // Binder transactions are limited; a 5k-row queue with a bitmap per row can
+    // throw TransactionTooLargeException. Publish a bounded window instead.
+    private const int MaxSessionQueueItems = 200;
+    private const int MaxSessionQueueArtwork = 20;
+
     public static void UpdateQueue(IEnumerable<CarMediaEntry> entries)
     {
         var session = Session;
@@ -337,13 +342,18 @@ internal static class AndroidSessionHolder
             string? firstId = null;
             foreach (var entry in entries)
             {
+                if (queue.Count >= MaxSessionQueueItems) break;
+
                 var builder = new MediaDescription.Builder()
                     .SetMediaId(entry.Id)
                     .SetTitle(entry.Title)
                     .SetSubtitle(entry.Artist);
 
-                var art = MediaArtwork.Load(entry.ArtworkPath);
-                if (art != null) builder.SetIconBitmap(art);
+                if (queue.Count < MaxSessionQueueArtwork)
+                {
+                    var art = MediaArtwork.Load(entry.ArtworkPath);
+                    if (art != null) builder.SetIconBitmap(art);
+                }
 
                 queue.Add(new MediaSession.QueueItem(builder.Build(), id++));
                 firstId ??= entry.Id;
