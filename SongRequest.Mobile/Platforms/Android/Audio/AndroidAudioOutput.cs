@@ -133,7 +133,7 @@ internal sealed class AndroidAudioOutput : IAudioOutput
                 _track?.Play();
                 _paused = false;
                 _state = NAudio.Wave.PlaybackState.Playing;
-                if (_track == null || _track.PlaybackState != PlayState.Playing)
+                if (_track == null || _track.PlayState != PlayState.Playing)
                 {
                     _state = NAudio.Wave.PlaybackState.Stopped;
                     return false;
