@@ -558,7 +558,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0        # the changelog is generated from the git log
+          fetch-depth: 0        # tags + full history for the release checks
 
       - name: Refuse to re-release a tagged version (manual runs)
         if: github.event_name == 'workflow_dispatch' && needs.version.outputs.tag_exists == 'true'
@@ -593,20 +593,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          prev="${{ needs.version.outputs.previous_tag }}"
-          if [ -n "$prev" ]; then
-            log=$(git log "$prev..HEAD" --pretty=format:"- %s")
-          else
-            log=$(git log --pretty=format:"- %s")
+          version="${{ needs.version.outputs.version }}"
+          notes_file="$RUNNER_TEMP/release-notes.md"
+
+          # CHANGELOG.md is the source of truth. Refuse to publish a release with
+          # commit titles only: every product version needs a real entry.
+          if ! python3 packaging/release-changelog.py --version "$version" > "$notes_file"; then
+            echo "::error title=Missing changelog entry::Add a '## $version - YYYY-MM-DD' section with Added/Changed/Fixed items to CHANGELOG.md before releasing."
+            exit 1
           fi
-          [ -n "$log" ] || log="- No changes"
 
           {
-            echo "changelog<<EOF"
-            echo "## Changes"
-            echo "$log"
-            echo "EOF"
+            echo "changelog<<CHANGELOG_EOF"
+            cat "$notes_file"
+            echo "CHANGELOG_EOF"
           } >> "$GITHUB_OUTPUT"
+
+          echo "Publishing changelog for $version:"
+          sed -n '1,40p' "$notes_file"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

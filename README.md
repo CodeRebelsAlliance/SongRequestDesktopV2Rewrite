@@ -9,6 +9,10 @@
 > The release tag comes from `<Version>` in
 > [`Directory.Build.props`](Directory.Build.props), which is also the version the
 > app shows and updates from.
+>
+> User-facing release notes are maintained in [`CHANGELOG.md`](CHANGELOG.md). The
+> release workflow publishes the matching version section as the GitHub release
+> body and the in-app “What’s new” panel renders it as Markdown.
 
 ![avast](https://i.ibb.co/pr2hn5z/Avast-Safe2.png) *
 # Desktop Application for managing Song Requests

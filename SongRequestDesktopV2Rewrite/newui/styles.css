@@ -412,6 +412,11 @@ select:disabled { opacity: 0.55; cursor: default; }
 .md-panel .md-table { border-collapse: collapse; margin: 8px 0; font-size: 12.5px; }
 .md-panel .md-table th, .md-panel .md-table td { border: 1px solid #2c2c2c; padding: 5px 9px; text-align: left; }
 .md-panel .md-table th { background: #1e1e1e; color: #e6e6e6; font-weight: 600; }
+.md-panel img { display: block; max-width: 100%; height: auto; border-radius: 6px; margin: 8px 0; border: 1px solid #2c2c2c; }
+.md-panel .md-h2 + .md-h3 { margin-top: 8px; }
+.md-panel .md-list li > .md-list { margin-top: 4px; }
+.md-panel ::-webkit-scrollbar { width: 8px; height: 8px; }
+.md-panel ::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
 
 /* ── New launch experience ─────────────────────────────────
    Full-screen, composited assembly of the large wordmark. Only transforms,

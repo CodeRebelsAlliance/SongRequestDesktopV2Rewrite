@@ -57,6 +57,24 @@ test('inline code is not touched by emphasis rules', () => {
     assert.ok(!html.includes('<em>'), 'the asterisk inside code must stay literal');
 });
 
+test('images are rendered with lazy loading, unsafe sources are dropped', () => {
+    const html = md.render('![cover](https://example.com/art.png)');
+    assert.match(html, /<img src="https:\/\/example\.com\/art\.png" alt="cover" loading="lazy" decoding="async">/);
+
+    const unsafe = md.render('![bad](javascript:alert(1))');
+    assert.ok(!unsafe.includes('<img'), 'javascript: image sources must not become image tags');
+    assert.match(unsafe, /bad/);
+});
+
+test('github-style autolinks and hidden html comments', () => {
+    assert.match(md.render('<https://example.com/release/>'),
+        /<a href="https:\/\/example\.com\/release\/" target="_blank" rel="noreferrer noopener">https:\/\/example\.com\/release\/<\/a>/);
+
+    const html = md.render('before <!-- internal note --> after');
+    assert.ok(!html.includes('internal note'));
+    assert.match(html, /before\s+after/);
+});
+
 test('links are rendered, unsafe schemes are dropped', () => {
     assert.match(md.render('[docs](https://example.com/x)'),
         /<a href="https:\/\/example.com\/x" target="_blank" rel="noreferrer noopener">docs<\/a>/);

@@ -28,7 +28,7 @@
     return null;
   }
 
-  /** Inline spans: code, links, bold, italic, strikethrough. Input must be escaped. */
+  /** Inline spans: code, images, links, autolinks, bold, italic, strikethrough. */
   function inline(escaped) {
     var text = escaped;
 
@@ -39,11 +39,25 @@
       return '\u0000' + (codes.length - 1) + '\u0000';
     });
 
+    // ![alt](url) before links, otherwise the link rule would eat the [alt](url).
+    text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, function (match, alt, url) {
+      var src = safeUrl(url);
+      if (!src) return alt;
+      return '<img src="' + src + '" alt="' + alt + '" loading="lazy" decoding="async">';
+    });
+
     // [label](url)
     text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (match, label, url) {
       var href = safeUrl(url);
       if (!href) return label;
       return '<a href="' + href + '" target="_blank" rel="noreferrer noopener">' + label + '</a>';
+    });
+
+    // GFM autolinks: <https://example.com>
+    text = text.replace(/&lt;(https?:\/\/[^&\s]+)&gt;/g, function (match, url) {
+      var href = safeUrl(url);
+      if (!href) return match;
+      return '<a href="' + href + '" target="_blank" rel="noreferrer noopener">' + url + '</a>';
     });
 
     text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
@@ -83,7 +97,10 @@
    */
   function render(markdown) {
     if (markdown == null) return '';
-    var lines = String(markdown).replace(/\r\n?/g, '\n').split('\n');
+    // GitHub hides HTML comments in release notes; do the same instead of
+    // showing the raw markers.
+    var source = String(markdown).replace(/<!--[\s\S]*?-->/g, '');
+    var lines = source.replace(/\r\n?/g, '\n').split('\n');
     var html = [];
     var paragraph = [];
     var listStack = [];      // { ordered, indent }

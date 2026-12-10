@@ -360,12 +360,16 @@
           _availableUpdate = result;
           installBtn.style.display = '';
         }
-        if (notesWrap && notesEl && result.releaseNotes) {
-          notesEl.innerHTML = renderMarkdown(result.releaseNotes);
-          notesWrap.style.display = '';
-        }
       } else {
         statusEl.textContent = 'You\'re up to date! (Version ' + result.currentVersion + ')';
+      }
+
+      // Show the release notes for the latest release even when there is no
+      // newer build, so the About dialog is also a changelog viewer. Rendered
+      // as GitHub-flavored Markdown, never as raw commit titles.
+      if (!result.error && result.releaseNotes && notesWrap && notesEl) {
+        notesEl.innerHTML = renderMarkdown(result.releaseNotes);
+        notesWrap.style.display = '';
       }
     } catch (e) {
       statusEl.textContent = 'Update check failed';

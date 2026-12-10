@@ -18,7 +18,7 @@ remaining work. For how to run them, see [`../tests/README.md`](../tests/README.
   bus, Linux MPRIS on the session bus, loopback checks that backend requests carry
   the identifying User-Agent; skipped automatically when FFmpeg/devices/a bus are
   absent).
-- **`tests/js/`** — **152 tests** in 9 files via `node --test tests/js`
+- **`tests/js/`** — **159 tests** in 10 files via `node --test tests/js`
   (hostbridge, keys, markdown, vizmath, karaoke runtime, stage bridge and the
   desktop/mobile page guards).
 - CI (`.github/workflows/release.yml`) runs a **`Tests` job** (unit + integration +
@@ -71,7 +71,7 @@ Run everything locally:
 | Linux webview env (unit) | WebKitGTK/DMA-BUF mitigation matrix (`ComputeVariables`), NVIDIA/Wayland detection, safe-mode escalation after repeated interrupted starts, `--gpu`/`--safe-mode`/env overrides, user-set variables never overridden; `NativeEnvironment` proves values reach native `getenv()` |
 | Photino host bridge (JavaScript) | `hostbridge.js` registers the host→page handler by *calling* `window.external.receiveMessage(callback)` (assigning to it replaces Photino's shim and silently breaks every response), falls back to `chrome.webview`, and reports when no channel exists |
 | Visualization math (JavaScript) | `vizmath.js`: log-spaced band edges are strictly increasing (integer edges made the first 8 bars share one FFT bin, then 4, then 3…), each bar gets its own value, the frequency tilt keeps the bass from towering over the spectrum (a 1/f spectrum: bass/mid 16.3x + only 22/64 bars visible before, 2.0x + 64/64 after), and the waveform column→sample mapping spans the whole width (the old walk stopped at the buffer length: 51 % of the view) |
-| Changelog rendering (JavaScript) | `markdown.js`: release notes are Markdown from GitHub — headings, bullet/ordered lists (incl. nesting, loose lists and task lists), emphasis, inline code, fenced code (verbatim, unformatted), links (unsafe schemes dropped), quotes, rules, tables, paragraphs; raw HTML is escaped, never executed; and the exact `## Changes` + `- commit` shape the release workflow produces renders as a heading with one list |
+| Changelog rendering and release pipeline (JavaScript) | `markdown.js` renders GitHub-flavored release notes — headings, bullet/ordered lists (incl. nesting, loose lists and task lists), emphasis, inline code, fenced code, links, images, autolinks, quotes, rules, tables, paragraphs; unsafe schemes and raw HTML are not executed; HTML comments are hidden. `changelog.test.js` verifies the current `Directory.Build.props` version has a real `CHANGELOG.md` section, the packaging extractor returns it, the workflow publishes it instead of commit titles, and the Android version code matches |
 | Cookie import (unit) | `BuildYtDlpArguments` keeps the export to a single simulated/flat entry (pointing yt-dlp at the bare homepage walks the logged-in "recommended" feed and never finishes), YouTube-only domain filtering, and an import timeout below the UI's request timeout |
 | Cookie import (integration) | real yt-dlp plumbing: a hung import is killed and reported before the UI gives up, and an unknown browser fails fast with a clear error |
 | MIDI backend guard (unit) | `MidiServiceFactory` support matrix — RtMidi's ALSA backend *aborts the process* without `/dev/snd/seq`, so MIDI is reported unsupported there; override seam keeps the unit suite hermetic; `NullMidiService` no-op behaviour; soundboard state builds with no MIDI backend |

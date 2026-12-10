@@ -299,7 +299,7 @@ and notification; `adb shell dumpsys activity services` reported
 - [x] `node --test tests/js` covers the new bridge diff (`stagebridge.test.js`)
       and the mobile page wiring (`mobilepages.test.js`).
 - [x] Desktop regression suite green with the new pages: 731 unit, 53 integration
-      and 152 JS tests; mobile Android Release build 0 warnings.
+      and 159 JS tests; mobile Android Release build 0 warnings.
 - [x] **Requests (device)**: Requests/Pending/Blacklist/Word Filter/Dashboard
       tabs scroll as chips; tapping a card opens the M3 action sheet; Submit Song,
       Settings, About and the startup launch flow open as full-screen pages with

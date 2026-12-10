@@ -6,7 +6,7 @@ Automated tests for SongRequest Desktop. Three suites:
 |---|---|---|---|
 | Unit | `SongRequestDesktopV2Rewrite.UnitTests` | nothing | fast, hermetic logic tests |
 | Integration | `SongRequestDesktopV2Rewrite.IntegrationTests` | **FFmpeg**, OpenAL | real decode/output/library/MIDI/interop |
-| JavaScript | `tests/js` | **Node 18+** | 152 tests: hostbridge/keys/markdown/vizmath/karaoke runtime plus desktop/mobile page guards |
+| JavaScript | `tests/js` | **Node 18+** | 159 tests: hostbridge/keys/markdown/changelog/vizmath/karaoke runtime plus desktop/mobile page guards |
 
 The full plan, feature matrix and remaining work live in
 [`../docs/TESTING.md`](../docs/TESTING.md).
