@@ -96,7 +96,8 @@ public sealed class MusicEngine : IDisposable
     /// new track.
     /// </summary>
     public bool IsTransitionInProgress =>
-        IsCrossfading || System.Threading.Volatile.Read(ref _transitionBusy) != 0 || IsPreparingPlayback;
+        IsCrossfading || System.Threading.Volatile.Read(ref _transitionBusy) != 0 ||
+        IsPreparingPlayback || System.Threading.Volatile.Read(ref _startingPlayback) != 0;
 
     /// <summary>Current playback position (zero when no reader is open).</summary>
     public TimeSpan CurrentPosition
@@ -820,6 +821,7 @@ public sealed class MusicEngine : IDisposable
     private System.Threading.Timer? _tickTimer;
     private int _tickTimerRunning;
     private int _tickRunning;
+    private int _startingPlayback;
     private long _lastTickPositionTicks;
     private DateTime _lastProgressUtc = DateTime.UtcNow;
     private DateTime _transitionStartedUtc;
@@ -1042,6 +1044,18 @@ public sealed class MusicEngine : IDisposable
         bool autoPlay,
         bool fromHistory,
         Song? currentSongOverride = null)
+    {
+        System.Threading.Interlocked.Exchange(ref _startingPlayback, 1);
+        try { StartPlaybackCore(reader, startPosition, autoPlay, fromHistory, currentSongOverride); }
+        finally { System.Threading.Interlocked.Exchange(ref _startingPlayback, 0); }
+    }
+
+    private void StartPlaybackCore(
+        IAudioSource reader,
+        TimeSpan? startPosition,
+        bool autoPlay,
+        bool fromHistory,
+        Song? currentSongOverride)
     {
         var nextSong = currentSongOverride ?? (Queue.Count > 0 ? Queue[0] : null);
         if (!fromHistory && _currentPlaybackSong != null && nextSong != null &&

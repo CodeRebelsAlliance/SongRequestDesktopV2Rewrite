@@ -39,6 +39,24 @@ public class MediaSessionBridgeTests
     }
 
     [Fact]
+    public void ProgressTicks_DoNotRebuildTheMediaSessionEvery100ms()
+    {
+        var (engine, session, bridge) = Create();
+        engine.AutoTick = false;
+        engine.OutputFactory = () => new FakeAudioOutput();
+        engine.AddSong(Track("Hello", 5));
+        engine.StartPlayback(new FakeAudioSource(frames: 44100 * 5));
+
+        bridge.Refresh();
+        int before = session.PlaybackUpdates;
+
+        for (int i = 0; i < 5; i++) engine.ProcessTick();
+
+        Assert.Equal(before, session.PlaybackUpdates);
+        bridge.Dispose();
+    }
+
+    [Fact]
     public void AddSong_PushesMetadataThroughQueueChanged()
     {
         var (engine, session, bridge) = Create();
