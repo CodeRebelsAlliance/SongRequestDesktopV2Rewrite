@@ -37,6 +37,16 @@ test('current version has a substantive changelog section', () => {
   assert.match(section, /Full comparison/);
 });
 
+test('packaging extractor emits UTF-8 even under a legacy Windows code page', () => {
+  const section = execFileSync(
+    'python3',
+    [path.join(root, 'packaging', 'release-changelog.py'), '--version', readVersion()],
+    { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'cp1252' } }
+  );
+  assert.match(section, /→/);
+  assert.match(section, /“More”/);
+});
+
 test('packaging extractor verifies the build version', () => {
   const output = execFileSync(
     'python3',

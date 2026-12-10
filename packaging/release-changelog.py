@@ -75,6 +75,14 @@ def section_for(version: str) -> str:
 
 
 def main() -> int:
+    # The release job runs on Windows. Its console encoding is cp1252, which
+    # cannot represent the arrows/quotes/dashes used in the changelog, so force
+    # UTF-8 on stdout (redirected to the GitHub output file).
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except AttributeError:
+        pass
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", help="version to extract, e.g. 7.0.0 or v7.0.0")
     parser.add_argument(
