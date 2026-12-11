@@ -149,11 +149,46 @@ public partial class YoutubeFormInterop
         return null;
     }
 
-    private object SearchLibrary(JObject msg)
+    private async Task<object> SearchLibraryAsync(JObject msg)
     {
         var query = msg["query"]?.ToString() ?? "";
         var maxResults = msg["maxResults"]?.ToObject<int>() ?? 50;
-        var results = _libraryService.Data.Search(query, maxResults);
+        var results = _libraryService.Data.Search(query, maxResults).ToList();
+
+        // While a ListenTogether room is active, merge every member's published
+        // library into the normal music-player search. Remote rows carry the
+        // source machine so the existing context-menu actions can queue them.
+        if (ListenTogether.State.Enabled && ListenTogether.State.Lobby != null)
+        {
+            try
+            {
+                var remote = await ListenTogetherLibrary.SearchAsync(
+                    ListenTogether.State.Lobby.Id, query, maxResults).ConfigureAwait(false);
+                foreach (var hit in remote)
+                {
+                    if (results.Any(song => string.Equals(song.Title, hit.Song.Title,
+                            StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(song.Artist, hit.Song.Artist, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    var duration = TimeSpan.FromMilliseconds(Math.Max(0, hit.Song.DurationMs));
+                    results.Add(new LibrarySong
+                    {
+                        Id = "lt:" + hit.Song.SourceMachineId + ":" + hit.Song.SongId,
+                        Title = hit.Song.Title,
+                        Artist = hit.Song.Artist,
+                        Album = hit.Song.Album,
+                        Duration = duration,
+                        FilePath = string.Empty,
+                        Source = SongSource.External,
+                        ListenTogetherSourceMachineName = hit.Song.SourceMachineName,
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine("[ListenTogether] library merge failed: " + ex.Message);
+            }
+        }
 
         var artists = _artists.Search(query, Math.Min(20, maxResults))
             .Select(ArtistSummaryPayload)
@@ -200,28 +235,37 @@ public partial class YoutubeFormInterop
 
         return new
         {
-            results = results.Select(s => new
+            results = results.Select(s =>
             {
-                id = s.Id,
-                title = s.Title,
-                artist = s.Artist,
-                albumArtist = s.AlbumArtist,
-                album = s.Album,
-                genre = s.Genre,
-                year = s.Year,
-                track = s.Track,
-                disc = s.Disc,
-                bpm = s.Bpm,
-                duration = s.Duration.TotalSeconds,
-                durationDisplay = s.DurationDisplay,
-                thumbnail = GetLibrarySongThumbnail(s),
-                filePath = s.FilePath,
-                source = s.Source.ToString(),
-                isMissing = s.IsMissing,
-                isHashDuplicate = s.IsHashDuplicate,
-                hasMetadataDuplicates = s.HasMetadataDuplicates,
-                metadataDuplicateCount = s.MetadataDuplicateIds.Count,
-                playCount = s.PlayCount
+                bool remote = s.Id.StartsWith("lt:", StringComparison.Ordinal);
+                string[] parts = remote ? s.Id.Split(':', 3) : Array.Empty<string>();
+                return new
+                {
+                    id = s.Id,
+                    title = s.Title,
+                    artist = s.Artist,
+                    albumArtist = s.AlbumArtist,
+                    album = s.Album,
+                    genre = s.Genre,
+                    year = s.Year,
+                    track = s.Track,
+                    disc = s.Disc,
+                    bpm = s.Bpm,
+                    duration = s.Duration.TotalSeconds,
+                    durationDisplay = s.DurationDisplay,
+                    thumbnail = remote ? (string?)null : GetLibrarySongThumbnail(s),
+                    filePath = s.FilePath,
+                    source = remote ? "ListenTogether" : s.Source.ToString(),
+                    isMissing = s.IsMissing,
+                    isHashDuplicate = s.IsHashDuplicate,
+                    hasMetadataDuplicates = s.HasMetadataDuplicates,
+                    metadataDuplicateCount = s.MetadataDuplicateIds.Count,
+                    playCount = s.PlayCount,
+                    isRemote = remote,
+                    listenTogetherSourceMachineId = remote && parts.Length > 1 ? parts[1] : "",
+                    listenTogetherSongId = remote && parts.Length > 2 ? parts[2] : "",
+                    sourceMachineName = remote ? (s.ListenTogetherSourceMachineName ?? (parts.Length > 1 ? parts[1] : "")) : "",
+                };
             }).ToList(),
             artists,
             albums,

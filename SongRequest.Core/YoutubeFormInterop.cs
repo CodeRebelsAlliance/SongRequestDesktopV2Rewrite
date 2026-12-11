@@ -1259,7 +1259,7 @@ public partial class YoutubeFormInterop
                     result = QueueArtist(msg);
                     break;
                 case "searchLibrary":
-                    result = SearchLibrary(msg);
+                    result = await SearchLibraryAsync(msg);
                     break;
                 case "deleteLibrarySong":
                     result = DeleteLibrarySong(msg);

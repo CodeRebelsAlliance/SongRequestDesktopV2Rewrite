@@ -141,6 +141,9 @@ namespace SongRequestDesktopV2Rewrite;
         /// <summary>YouTube URL the file was downloaded from (null for Local).</summary>
         public string? SourceUrl { get; set; }
 
+        /// <summary>Source machine name for a ListenTogether room search hit.</summary>
+        [JsonIgnore] public string? ListenTogetherSourceMachineName { get; set; }
+
         // ── File health ───────────────────────────────────
 
         public FileStatus FileStatus { get; set; } = FileStatus.Present;

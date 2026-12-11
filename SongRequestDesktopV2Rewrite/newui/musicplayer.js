@@ -2106,14 +2106,22 @@
     if (song.isHashDuplicate) pills += '<span class="pill pill-dup"><i class="fas fa-clone"></i> Hash Dup</span>';
     if (song.hasMetadataDuplicates) pills += '<span class="pill pill-dup"><i class="fas fa-clone"></i> Meta Dup' + (song.metadataDuplicateCount > 1 ? ' (' + song.metadataDuplicateCount + ')' : '') + '</span>';
 
-    return '<div class="library-song" data-id="' + song.id + '" data-filepath="' + escHtml(song.filePath || '') + '">' +
+    var remoteAttrs = song.isRemote
+      ? ' data-lt-source="' + escHtml(song.listenTogetherSourceMachineId || '') +
+        '" data-lt-song="' + escHtml(song.listenTogetherSongId || '') + '" data-lt-remote="1"'
+      : '';
+    var sourcePill = song.isRemote
+      ? ' <span class="pill pill-quality lt-remote-pill"><i class="fas fa-headphones-simple"></i> ' +
+        escHtml(song.sourceMachineName || 'Member') + '</span>'
+      : '';
+    return '<div class="library-song' + (song.isRemote ? ' lt-remote-song' : '') + '" data-id="' + song.id + '" data-filepath="' + escHtml(song.filePath || '') + '"' + remoteAttrs + '>' +
       '<div class="library-song-thumb' + thumbState + '" data-songid="' + song.id + '" data-song-id="' + song.id + '">' + thumbHtml +
         '<div class="thumb-overlay"><i class="fas fa-play"></i></div>' +
         '<div class="thumb-now-playing"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>' +
       '</div>' +
       '<div class="library-song-info">' +
         '<div class="library-song-title">' + escHtml(title) + '</div>' +
-        '<div class="library-song-artist">' + escHtml(artist) + (pills ? ' ' + pills : '') + '</div>' +
+        '<div class="library-song-artist">' + escHtml(artist) + sourcePill + (pills ? ' ' + pills : '') + '</div>' +
       '</div>' +
       '<div class="library-song-duration">' + escHtml(song.durationDisplay) + '</div>' +
     '</div>';
@@ -2290,6 +2298,16 @@
     patchThumbnails(searchListEl, 0);
   }
 
+  function queueRemoteSong(songEl) {
+    if (!songEl || !songEl.dataset.ltSource || !songEl.dataset.ltSong) return false;
+    hostSend('listenTogetherAddToQueue', {
+      sourceMachineId: songEl.dataset.ltSource,
+      songId: songEl.dataset.ltSong,
+    });
+    toast('Queued in ListenTogether', 'success');
+    return true;
+  }
+
   function performLocalSearch(query) {
     lastSearchQuery = query;
     searchTab.style.display = '';
@@ -2372,7 +2390,9 @@
     var songEl = overlay.closest('.library-song');
     if (!songEl) return;
     e.stopPropagation();
-    if (songEl.dataset.id) {
+    if (songEl.dataset.ltRemote) {
+      queueRemoteSong(songEl);
+    } else if (songEl.dataset.id) {
       hostSend('playLibrarySong', { songId: songEl.dataset.id });
     } else if (songEl.dataset.ytid) {
       startYouTubeDownload(songEl, 'play');
@@ -2566,6 +2586,7 @@
   var ctxSongYtEl = null;
   var ctxSongEl = null;
   var ctxSongSource = null;
+  var ctxSongRemote = null;
   var longPressTimer = null;
   var longPressTriggered = false;
 
@@ -2574,6 +2595,9 @@
     ctxSongEl = songEl;
     ctxSongYtEl = songEl && songEl.dataset.ytid ? songEl : null;
     ctxSongSource = source || 'library';
+    ctxSongRemote = songEl && songEl.dataset.ltRemote
+      ? { source: songEl.dataset.ltSource, song: songEl.dataset.ltSong }
+      : null;
     ctxMenu.dataset.source = ctxSongSource;
     ctxMenu.style.display = 'block';
 
@@ -2599,6 +2623,7 @@
     ctxSongEl = null;
     ctxSongYtEl = null;
     ctxSongSource = null;
+    ctxSongRemote = null;
     hidePlaylistContextMenu();
   }
 
@@ -2683,8 +2708,15 @@
     var songId = ctxSongId;
     var ytEl = ctxSongYtEl;
     var songEl = ctxSongEl;
+    var remote = ctxSongRemote;
     hideContextMenu();
-    if (ytEl && action !== 'analyze' && action !== 'editMetadata' && action !== 'goToAlbum' && action !== 'goToArtist') {
+    if (remote && ['play', 'playNext', 'addToQueue'].indexOf(action) >= 0) {
+      hostSend('listenTogetherAddToQueue', {
+        sourceMachineId: remote.source,
+        songId: remote.song,
+      });
+      toast('Queued in ListenTogether', 'success');
+    } else if (ytEl && action !== 'analyze' && action !== 'editMetadata' && action !== 'goToAlbum' && action !== 'goToArtist') {
       var ytAction = action === 'play' ? 'play' : action === 'playNext' ? 'playNext' : 'queue';
       startYouTubeDownload(ytEl, ytAction);
     } else if (action === 'goToArtist') {

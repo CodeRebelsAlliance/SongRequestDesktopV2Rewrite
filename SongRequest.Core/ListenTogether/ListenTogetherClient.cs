@@ -574,6 +574,36 @@ public sealed class ListenTogetherClient : IDisposable
         return builder.Uri.ToString();
     }
 
+    public async Task<ListenTogetherLobby> SyncHostQueueAsync(string lobbyId,
+        IReadOnlyList<ListenTogetherQueueItem> items, long? expectedVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var array = new JArray();
+        foreach (var item in items)
+        {
+            array.Add(new JObject
+            {
+                ["id"] = item.Id,
+                ["sourceMachineId"] = item.SourceMachineId,
+                ["songId"] = item.SongId,
+                ["title"] = item.Title,
+                ["artist"] = item.Artist,
+                ["album"] = item.Album,
+                ["durationMs"] = item.DurationMs,
+                ["artworkKey"] = item.ArtworkUrl,
+                ["fileKey"] = item.FileKey,
+                ["addedByMachineId"] = item.AddedByMachineId,
+            });
+        }
+        var body = new JObject { ["items"] = array };
+        if (expectedVersion != null) body["expectedVersion"] = expectedVersion;
+        var result = await SendAsync(HttpMethod.Put,
+            "/lobbies/" + Uri.EscapeDataString(lobbyId) + "/queue/sync", body,
+            authorized: true, cancellationToken).ConfigureAwait(false);
+        return ApplyLobbySnapshot(result);
+    }
+
     public async Task<ListenTogetherLobby> AddQueueItemAsync(string lobbyId,
         string sourceMachineId, string songId, long? expectedVersion = null,
         CancellationToken cancellationToken = default)

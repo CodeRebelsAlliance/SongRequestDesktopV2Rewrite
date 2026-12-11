@@ -120,6 +120,10 @@ public sealed class ListenTogetherHostCoordinator
         song.ListenTogetherSourceMachineId = item.SourceMachineId;
         song.ListenTogetherSourceMachineName = item.SourceMachineName;
         song.ListenTogetherAddedByName = item.AddedByName;
+        song.ListenTogetherSongId = item.SongId;
+        song.ListenTogetherAddedByMachineId = item.AddedByMachineId;
+        song.ListenTogetherFileKey = item.FileKey;
+        song.ListenTogetherArtworkUrl = item.ArtworkUrl;
         string? audioUrl = _library.ResolveStreamUrl(item.AudioUrl);
         if (!string.IsNullOrWhiteSpace(audioUrl) &&
             !string.Equals(song.songPath, audioUrl, StringComparison.Ordinal) &&

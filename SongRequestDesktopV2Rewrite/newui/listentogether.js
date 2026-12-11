@@ -129,6 +129,7 @@
   var searchResults = [];
   var publishedLobbyId = null;
   var lastActivityId = null;
+  var lastRenderKey = '';
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -219,6 +220,27 @@
     if (next && next.enabled === undefined && next.lobby === undefined) return;
     if (next) state = next;
     if (!state) return;
+    var renderKey = JSON.stringify({
+      enabled: state.enabled,
+      connection: state.connection,
+      lobby: state.lobby && {
+        id: state.lobby.id, version: state.lobby.version, name: state.lobby.name,
+        code: state.lobby.code, isPlaying: state.lobby.isPlaying,
+        current: state.lobby.current && state.lobby.current.id,
+        queue: (state.lobby.queue || []).map(function (item) { return item.id + ':' + item.title; }),
+        members: (state.lobby.members || []).map(function (member) {
+          return member.machineId + ':' + member.role + ':' + member.online;
+        }),
+      },
+      friends: (state.friends || []).map(function (friend) { return friend.id + ':' + friend.online; }),
+      requests: (state.requests || []).map(function (request) { return request.id; }),
+      invites: (state.invites || []).map(function (invite) { return invite.id; }),
+      activity: (state.activity || []).slice(0, 1).map(function (item) { return item.id; }),
+      relay: state.isRelayLive,
+      listening: state.isListening,
+    });
+    if (renderKey === lastRenderKey && modal.style.display === 'flex') return;
+    lastRenderKey = renderKey;
     var enabled = !!state.enabled;
     // Keep the entry point discoverable even while the beta is off; opening it
     // shows the explicit enable button and makes no backend calls until the user

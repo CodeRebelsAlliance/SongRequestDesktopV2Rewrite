@@ -42,6 +42,18 @@ namespace SongRequestDesktopV2Rewrite;
         /// <summary>Human-readable member that queued this item.</summary>
         public string? ListenTogetherAddedByName { get; set; }
 
+        /// <summary>Stable library song id used by the room queue.</summary>
+        public string? ListenTogetherSongId { get; set; }
+
+        /// <summary>Machine id of the member that queued this item.</summary>
+        public string? ListenTogetherAddedByMachineId { get; set; }
+
+        /// <summary>Opaque file key from the source library.</summary>
+        public string? ListenTogetherFileKey { get; set; }
+
+        /// <summary>Optional source artwork URL.</summary>
+        public string? ListenTogetherArtworkUrl { get; set; }
+
         public Song(string title, string artist, object? thumbnail, string length, string songPath)
         {
             Title = title;

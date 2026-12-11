@@ -12,6 +12,9 @@ public partial class YoutubeFormInterop
     private ListenTogetherHostCoordinator? _listenTogetherHost;
     private ListenTogetherAudioRelay? _listenTogetherRelay;
     private ListenTogetherListenerAudioPlayer? _listenTogetherListener;
+    private ListenTogetherHostQueueSync? _listenTogetherQueueSync;
+    private string? _queueSyncLobbyId;
+    private readonly HashSet<string> _publishedLibraryLobbies = new(StringComparer.Ordinal);
     private string? _relayLobbyId;
     private bool _stoppingListenTogetherAudio;
 
@@ -47,6 +50,12 @@ public partial class YoutubeFormInterop
         => _listenTogetherHost ??= new ListenTogetherHostCoordinator(
             _ytForm.Music, ListenTogetherLibrary,
             () => ConfigService.Instance.Current?.ListenTogetherMachineId);
+
+    private ListenTogetherHostQueueSync ListenTogetherQueueSync
+        => _listenTogetherQueueSync ??= new ListenTogetherHostQueueSync(
+            _ytForm.Music, ListenTogether, ListenTogetherLibrary,
+            () => ConfigService.Instance.Current?.ListenTogetherMachineId,
+            () => ConfigService.Instance.Current?.ListenTogetherDisplayName);
 
     private ListenTogetherAudioRelay ListenTogetherRelay
     {
@@ -97,6 +106,8 @@ public partial class YoutubeFormInterop
         {
             _listenTogetherRelay?.Stop();
             _listenTogetherListener?.Stop();
+            _listenTogetherQueueSync?.Stop();
+            _queueSyncLobbyId = null;
             if (_ytForm.Music != null) _ytForm.Music.PrefetchAhead = 1;
             _relayLobbyId = null;
             ListenTogether.SetRelayStatus(false);
@@ -106,6 +117,20 @@ public partial class YoutubeFormInterop
         {
             _stoppingListenTogetherAudio = false;
         }
+    }
+
+    private void StartHostQueueSyncIfNeeded(ListenTogetherLobby lobby)
+    {
+        string? self = ConfigService.Instance.Current?.ListenTogetherMachineId;
+        if (!string.Equals(lobby.HostMachineId, self, StringComparison.Ordinal))
+        {
+            _listenTogetherQueueSync?.Stop();
+            _queueSyncLobbyId = null;
+            return;
+        }
+        if (_queueSyncLobbyId == lobby.Id) return;
+        _queueSyncLobbyId = lobby.Id;
+        ListenTogetherQueueSync.Start(lobby.Id);
     }
 
     private void StartHostRelayIfNeeded()
@@ -125,6 +150,9 @@ public partial class YoutubeFormInterop
         try { RunOnUi(() => ListenTogetherHost.Apply(lobby)); } catch { }
         _ = ListenTogetherLibrary.UploadQueueArtworkAsync(lobby.Id, lobby);
         _ = ListenTogetherLibrary.UploadQueueAudioAsync(lobby.Id, lobby, lobby.QualityKbps);
+        if (_publishedLibraryLobbies.Add(lobby.Id))
+            _ = ListenTogetherLibrary.PublishLibraryAsync(lobby.Id);
+        StartHostQueueSyncIfNeeded(lobby);
         StartHostRelayIfNeeded();
     }
 

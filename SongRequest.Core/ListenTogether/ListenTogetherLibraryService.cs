@@ -98,6 +98,14 @@ public sealed class ListenTogetherLibraryService
         }
     }
 
+    public LibrarySong? FindByPath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        lock (_library.Data)
+            return _library.Data.Songs.FirstOrDefault(song =>
+                string.Equals(song.FilePath, path, StringComparison.OrdinalIgnoreCase));
+    }
+
     public IReadOnlyList<LibrarySong> SearchLocal(string query, int limit = 50)
     {
         lock (_library.Data)
