@@ -77,11 +77,13 @@ public static class ToolManager
     {
         if (platform.StartsWith("win", StringComparison.OrdinalIgnoreCase))
         {
-            // gyan.dev "essentials" zip contains ffmpeg.exe + ffprobe.exe.
+            // BtbN publishes per-architecture static builds with ffmpeg.exe and
+            // ffprobe.exe. The old gyan.dev mirror now frequently answers 503.
+            var winFlavour = platform.EndsWith("arm64", StringComparison.OrdinalIgnoreCase) ? "winarm64" : "win64";
             return new[]
             {
                 new ToolBundle(
-                    "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+                    $"https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-{winFlavour}-gpl-8.1.zip",
                     true,
                     new[] { new ToolMember("ffmpeg.exe", "ffmpeg.exe", false), new ToolMember("ffprobe.exe", "ffprobe.exe", false) }),
             };

@@ -19,6 +19,13 @@ Patch release for an Android playback glitch around track changes.
 - Regression coverage ensuring the media-session bridge never publishes a
   transient `Stopped` state while a track transition is in progress.
 
+### Changed
+
+- Release packaging now downloads FFmpeg from BtbN's per-architecture GitHub
+  release assets with retries instead of the unreliable gyan.dev and
+  johnvansickle mirrors. The in-app Windows FFmpeg installer uses the same
+  source.
+
 ### Fixed
 
 - **Audio cutout once per song**: a few seconds after a song change, the

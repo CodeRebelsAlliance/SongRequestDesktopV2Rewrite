@@ -71,41 +71,58 @@ jobs:
           mkdir -p publish/tools
           rid="${{ matrix.rid }}"
 
+          # Runners occasionally see transient 5xx responses or rate limits
+          # from download mirrors; retry before failing the whole release.
+          download() {
+            curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
+              --connect-timeout 20 --max-time 900 -o "$2" "$1"
+          }
+
           # yt-dlp — used to import YouTube cookies from a browser.
           if [[ "$rid" == win-* ]]; then
-            curl -fsSL -o publish/tools/yt-dlp.exe \
-              https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+            download \
+              https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe \
+              publish/tools/yt-dlp.exe
           else
-            curl -fsSL -o publish/tools/yt-dlp \
-              https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
+            download \
+              https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
+              publish/tools/yt-dlp
             chmod +x publish/tools/yt-dlp
           fi
 
           # ffmpeg + ffprobe — required for audio playback and metadata.
+          # BtbN publishes per-architecture static builds as GitHub release
+          # assets, which is more reliable than the old mirror downloads.
           if [[ "$rid" == linux-* ]]; then
-            if [[ "$rid" == linux-arm64 ]]; then arch=arm64; else arch=amd64; fi
-            curl -fsSL -o /tmp/ff.tar.xz \
-              "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-${arch}-static.tar.xz"
-            mkdir -p /tmp/ff && tar -xf /tmp/ff.tar.xz -C /tmp/ff --strip-components=1
-            cp /tmp/ff/ffmpeg /tmp/ff/ffprobe publish/tools/
+            if [[ "$rid" == linux-arm64 ]]; then flavour=linuxarm64; else flavour=linux64; fi
+            download \
+              "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-${flavour}-gpl-8.1.tar.xz" \
+              /tmp/ff.tar.xz
+            mkdir -p /tmp/ff
+            tar -xf /tmp/ff.tar.xz -C /tmp/ff --strip-components=1
+            cp /tmp/ff/bin/ffmpeg /tmp/ff/bin/ffprobe publish/tools/
           elif [[ "$rid" == win-* ]]; then
-            curl -fsSL -o /tmp/ff.zip \
-              "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+            if [[ "$rid" == win-arm64 ]]; then flavour=winarm64; else flavour=win64; fi
+            download \
+              "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-${flavour}-gpl-8.1.zip" \
+              /tmp/ff.zip
+            mkdir -p /tmp/ff
             unzip -q -o /tmp/ff.zip -d /tmp/ff
             cp /tmp/ff/ffmpeg-*/bin/ffmpeg.exe /tmp/ff/ffmpeg-*/bin/ffprobe.exe publish/tools/
           else
             # Evermeet stopped serving builds (HTTP 410); Martin Riedl publishes
             # static macOS arm64 and amd64 binaries with versioned URLs.
             if [[ "$rid" == osx-arm64 ]]; then arch=arm64; else arch=amd64; fi
-            page=$(curl -fsSL https://ffmpeg.martin-riedl.de/)
+            page=$(curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors \
+              https://ffmpeg.martin-riedl.de/)
             base=$(printf '%s' "$page" \
               | grep -oE "/download/macos/${arch}/[0-9]+_[0-9]+\.[0-9]+/" | head -1 || true)
             if [ -z "$base" ]; then
               echo "::error title=macOS FFmpeg build not found::No macOS ${arch} build on ffmpeg.martin-riedl.de."
               exit 1
             fi
-            curl -fsSL -o /tmp/ffmpeg.zip "https://ffmpeg.martin-riedl.de${base}ffmpeg.zip"
-            curl -fsSL -o /tmp/ffprobe.zip "https://ffmpeg.martin-riedl.de${base}ffprobe.zip"
+            download "https://ffmpeg.martin-riedl.de${base}ffmpeg.zip" /tmp/ffmpeg.zip
+            download "https://ffmpeg.martin-riedl.de${base}ffprobe.zip" /tmp/ffprobe.zip
             mkdir -p /tmp/ff
             unzip -q -o /tmp/ffmpeg.zip -d /tmp/ff
             unzip -q -o /tmp/ffprobe.zip -d /tmp/ff
