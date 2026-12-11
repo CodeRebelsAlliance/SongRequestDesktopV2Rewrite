@@ -7,7 +7,8 @@ permissions, shared library catalog, federated search and versioned queue,
 host-mixed Ogg/Opus relay with source upload and desktop listening, standalone
 browser listener page with guest identity, secure library/artwork access and
 responsive playback, shared queue provenance, activity feed, presence and
-reconnect handling); M7 is next.
+reconnect handling, rate limits, security headers, media validation, token
+storage and load/concurrency regression tests); M8 is next.
 Feature: **SongRequest ListenTogether** (beta)
 Repositories: `SongRequestDesktopV2Rewrite` (desktop/core) and
 `../NewSongRequests` (Flask backend + web client)

@@ -38,6 +38,10 @@ public sealed class ListenTogetherClient : IDisposable
         RefreshFromConfig();
     }
 
+    /// <summary>Only the app singleton persists the machine token; test configs do not.</summary>
+    private bool UsesPersistentTokenStore
+        => ReferenceEquals(ConfigAccessor(), ConfigService.Instance.Current);
+
     public void RefreshFromConfig()
     {
         var cfg = ConfigAccessor();
@@ -137,8 +141,13 @@ public sealed class ListenTogetherClient : IDisposable
         }
 
         cfg = ConfigAccessor()!;
-        if (!string.IsNullOrWhiteSpace(cfg.ListenTogetherMachineToken))
+        string machineToken = cfg.ListenTogetherMachineToken;
+        if (string.IsNullOrWhiteSpace(machineToken) && UsesPersistentTokenStore)
+            machineToken = ListenTogetherTokenStore.Load();
+        if (!string.IsNullOrWhiteSpace(machineToken))
         {
+            if (string.IsNullOrWhiteSpace(cfg.ListenTogetherMachineToken))
+                ConfigUpdater(c => c.ListenTogetherMachineToken = machineToken);
             var me = await SendAsync(HttpMethod.Get, "/me", null, authorized: true,
                 cancellationToken).ConfigureAwait(false);
             var current = me["device"] as JObject ?? new JObject();
@@ -160,6 +169,7 @@ public sealed class ListenTogetherClient : IDisposable
             throw new InvalidOperationException("The backend did not return a machine token.");
 
         var device = result["device"] as JObject ?? new JObject();
+        if (UsesPersistentTokenStore) ListenTogetherTokenStore.Save(token);
         ConfigUpdater(c =>
         {
             c.ListenTogetherMachineToken = token;

@@ -57,6 +57,36 @@ public class ListenTogetherAudioTests
     }
 
     [Fact]
+    public void RelayStop_IsIdempotentAndDoesNotLeaveACaptureSubscription()
+    {
+        var music = new MusicEngine { ConfigAccessor = () => new Config { NormalizeVolume = false } };
+        using var client = NewClient("http://backend.test");
+        using var relay = new ListenTogetherAudioRelay(music, client);
+        relay.Stop();
+        relay.Stop();
+        Assert.False(relay.IsLive);
+    }
+
+    [Fact]
+    public void Coordinator_IgnoresClosedLobbies()
+    {
+        TestSupport.ResetLibrary();
+        using var library = new LibraryService();
+        using var client = NewClient("http://backend.test");
+        var music = new MusicEngine { ConfigAccessor = () => new Config { NormalizeVolume = false } };
+        var service = new ListenTogetherLibraryService(library, client,
+            () => "machine-1", () => "Studio-PC");
+        var coordinator = new ListenTogetherHostCoordinator(music, service, () => "machine-1");
+
+        coordinator.Apply(new ListenTogetherLobby
+        {
+            Id = "lobby-1", HostMachineId = "machine-1", IsClosed = true,
+        });
+
+        Assert.Empty(music.Queue);
+    }
+
+    [Fact]
     public void Coordinator_AddsRemoteSourcesFromTheSignedAudioUrl()
     {
         TestSupport.ResetLibrary();

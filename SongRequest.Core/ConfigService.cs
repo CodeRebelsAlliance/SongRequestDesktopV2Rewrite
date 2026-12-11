@@ -543,6 +543,7 @@ namespace SongRequestDesktopV2Rewrite;
         }
 
         /// <summary>Backend-issued machine token. Never shown in the UI or logs.</summary>
+        [JsonIgnore]
         public string ListenTogetherMachineToken
         {
             get => _listenTogetherMachineToken;
