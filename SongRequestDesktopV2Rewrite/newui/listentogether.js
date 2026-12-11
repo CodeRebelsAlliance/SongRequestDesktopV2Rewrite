@@ -801,7 +801,6 @@
         lobbyId: state.lobby.id,
         sourceMachineId: parts[0],
         songId: parts[1],
-        expectedVersion: state.lobby.version,
       }, 30000));
       setStatus('Added to the shared queue.');
       renderQueue();
@@ -819,7 +818,6 @@
         applyResult(await request('listenTogetherRemoveFromQueue', {
           lobbyId: state.lobby.id,
           itemId: remove.dataset.queueRemove,
-          expectedVersion: state.lobby.version,
         }, 30000));
       } else if (move) {
         var parts = move.dataset.queueMove.split('|');
@@ -827,7 +825,6 @@
           lobbyId: state.lobby.id,
           itemId: parts[0],
           position: parseInt(parts[1], 10),
-          expectedVersion: state.lobby.version,
         }, 30000));
       }
       renderQueue();
@@ -841,7 +838,6 @@
     try {
       applyResult(await request('listenTogetherClearQueue', {
         lobbyId: state.lobby.id,
-        expectedVersion: state.lobby.version,
       }, 30000));
       setStatus('Shared queue cleared.');
       renderQueue();
