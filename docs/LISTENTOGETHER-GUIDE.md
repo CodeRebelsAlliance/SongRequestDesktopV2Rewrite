@@ -10,6 +10,11 @@ The feature is **off by default**. Enable it in **Player Settings → ListenToge
 (Beta)**. Listener quality is configurable (192/256/320/510 kbps) and defaults
 to **320 kbps**.
 
+The relay is one host-mixed stream shared by every listener. That makes
+per-client clock sync and drift correction unnecessary: late joiners receive the
+recent Ogg header/audio window, and the local decoder buffer absorbs network
+jitter. The host remains the only clock/playback authority.
+
 ## 1. Host a lobby
 
 1. Enable the beta in Player Settings.
