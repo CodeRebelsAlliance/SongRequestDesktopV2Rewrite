@@ -129,6 +129,29 @@ public sealed class ListenTogetherQueueItem
     public long Version { get; set; }
 }
 
+/// <summary>Sanitized library row published to the lobby. Never contains a path.</summary>
+public sealed class ListenTogetherLibrarySong
+{
+    public string SongId { get; set; } = string.Empty;
+    public string SourceMachineId { get; set; } = string.Empty;
+    public string SourceMachineName { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public string Artist { get; set; } = string.Empty;
+    public string Album { get; set; } = string.Empty;
+    public long DurationMs { get; set; }
+    public string? ArtworkUrl { get; set; }
+    public string FileKey { get; set; } = string.Empty;
+    public string Availability { get; set; } = "ready";
+}
+
+/// <summary>Federated search hit, merged across local and remote libraries.</summary>
+public sealed class ListenTogetherSearchResult
+{
+    public ListenTogetherLibrarySong Song { get; set; } = new();
+    public bool IsLocal { get; set; }
+    public List<string> Sources { get; set; } = new();
+}
+
 /// <summary>Lobby header/member/queue snapshot pushed to every client.</summary>
 public sealed class ListenTogetherLobby
 {

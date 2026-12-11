@@ -30,6 +30,18 @@ namespace SongRequestDesktopV2Rewrite;
         /// <summary>Why autoplay suggested this track (shown in the queue panel).</summary>
         public string? AutoplayReason { get; set; }
 
+        /// <summary>Shared ListenTogether queue row that produced this item.</summary>
+        public string? ListenTogetherItemId { get; set; }
+
+        /// <summary>Machine that owns the source library for this item.</summary>
+        public string? ListenTogetherSourceMachineId { get; set; }
+
+        /// <summary>Human-readable source machine for “from X’s library” labels.</summary>
+        public string? ListenTogetherSourceMachineName { get; set; }
+
+        /// <summary>Human-readable member that queued this item.</summary>
+        public string? ListenTogetherAddedByName { get; set; }
+
         public Song(string title, string artist, object? thumbnail, string length, string songPath)
         {
             Title = title;

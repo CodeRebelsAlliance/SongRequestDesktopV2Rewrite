@@ -8,9 +8,47 @@ namespace SongRequestDesktopV2Rewrite;
 public partial class YoutubeFormInterop
 {
     private ListenTogetherClient? _listenTogetherClient;
+    private ListenTogetherLibraryService? _listenTogetherLibrary;
+    private ListenTogetherHostCoordinator? _listenTogetherHost;
 
     private ListenTogetherClient ListenTogether
-        => _listenTogetherClient ??= new ListenTogetherClient();
+    {
+        get
+        {
+            if (_listenTogetherClient == null)
+            {
+                _listenTogetherClient = new ListenTogetherClient();
+                _listenTogetherClient.StateChanged += state =>
+                {
+                    try
+                    {
+                        if (state.Lobby != null) ApplyListenTogetherLobby(state.Lobby);
+                        MusicPlayerSendEvent("listenTogetherState", CamelCase(state));
+                    }
+                    catch { }
+                };
+            }
+            return _listenTogetherClient;
+        }
+    }
+
+    private ListenTogetherLibraryService ListenTogetherLibrary
+        => _listenTogetherLibrary ??= new ListenTogetherLibraryService(
+            _libraryService, ListenTogether,
+            () => ConfigService.Instance.Current?.ListenTogetherMachineId,
+            () => ConfigService.Instance.Current?.ListenTogetherDisplayName);
+
+    private ListenTogetherHostCoordinator ListenTogetherHost
+        => _listenTogetherHost ??= new ListenTogetherHostCoordinator(
+            _ytForm.Music, ListenTogetherLibrary,
+            () => ConfigService.Instance.Current?.ListenTogetherMachineId);
+
+    private void ApplyListenTogetherLobby(ListenTogetherLobby? lobby)
+    {
+        if (lobby == null || lobby.IsClosed) return;
+        try { RunOnUi(() => ListenTogetherHost.Apply(lobby)); } catch { }
+        _ = ListenTogetherLibrary.UploadQueueArtworkAsync(lobby.Id, lobby);
+    }
 
     /// <summary>
     /// Thin command adapter for the web UI/API. The actual identity, friends,
@@ -102,23 +140,24 @@ public partial class YoutubeFormInterop
                 }
 
                 case "listenTogetherCreateLobby":
-                    await ListenTogether.CreateLobbyAsync(
+                    ApplyListenTogetherLobby(await ListenTogether.CreateLobbyAsync(
                         msg["name"]?.ToString() ?? string.Empty,
                         msg["qualityKbps"]?.ToObject<int?>(),
                         msg["maxMembers"]?.ToObject<int>() ?? 8,
-                        msg["visibility"]?.ToString() ?? "code");
+                        msg["visibility"]?.ToString() ?? "code"));
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
 
                 case "listenTogetherJoinLobby":
-                    await ListenTogether.JoinLobbyAsync(
+                    ApplyListenTogetherLobby(await ListenTogether.JoinLobbyAsync(
                         msg["code"]?.ToString() ?? string.Empty,
-                        msg["role"]?.ToString() ?? "member");
+                        msg["role"]?.ToString() ?? "member"));
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
 
                 case "listenTogetherGetLobby":
                     await ListenTogether.RefreshLobbyAsync(msg["lobbyId"]?.ToString());
+                    ApplyListenTogetherLobby(ListenTogether.State.Lobby);
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
 
@@ -184,6 +223,60 @@ public partial class YoutubeFormInterop
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
 
+                case "listenTogetherPublishLibrary":
+                {
+                    string lobbyId = msg["lobbyId"]?.ToString()
+                        ?? ListenTogether.State.Lobby?.Id ?? string.Empty;
+                    int count = await ListenTogetherLibrary.PublishLibraryAsync(lobbyId);
+                    return new { success = true, count };
+                }
+
+                case "listenTogetherSearchLibrary":
+                {
+                    string lobbyId = msg["lobbyId"]?.ToString()
+                        ?? ListenTogether.State.Lobby?.Id ?? string.Empty;
+                    var results = await ListenTogetherLibrary.SearchAsync(
+                        lobbyId, msg["query"]?.ToString() ?? string.Empty,
+                        msg["limit"]?.ToObject<int>() ?? 50);
+                    return new { success = true, results = CamelCase(results) };
+                }
+
+                case "listenTogetherAddToQueue":
+                    ApplyListenTogetherLobby(await ListenTogether.AddQueueItemAsync(
+                        LobbyId(msg),
+                        msg["sourceMachineId"]?.ToString() ?? string.Empty,
+                        msg["songId"]?.ToString() ?? string.Empty,
+                        msg["expectedVersion"]?.ToObject<long?>()));
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherRemoveFromQueue":
+                    ApplyListenTogetherLobby(await ListenTogether.RemoveQueueItemAsync(
+                        LobbyId(msg), msg["itemId"]?.ToString() ?? string.Empty,
+                        msg["expectedVersion"]?.ToObject<long?>()));
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherMoveQueueItem":
+                    ApplyListenTogetherLobby(await ListenTogether.MoveQueueItemAsync(
+                        LobbyId(msg), msg["itemId"]?.ToString() ?? string.Empty,
+                        msg["position"]?.ToObject<int>() ?? 1,
+                        msg["expectedVersion"]?.ToObject<long?>()));
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherClearQueue":
+                    ApplyListenTogetherLobby(await ListenTogether.ClearQueueAsync(
+                        LobbyId(msg), msg["expectedVersion"]?.ToObject<long?>()));
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherGetQueue":
+                    await ListenTogether.RefreshLobbyAsync(LobbyId(msg));
+                    ApplyListenTogetherLobby(ListenTogether.State.Lobby);
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
                 default:
                     return new { error = $"Unknown ListenTogether command: {method}" };
             }
@@ -192,6 +285,14 @@ public partial class YoutubeFormInterop
         {
             return new { error = ex.Message };
         }
+    }
+
+    private string LobbyId(JObject msg)
+    {
+        string id = msg["lobbyId"]?.ToString() ?? ListenTogether.State.Lobby?.Id ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("You are not in a lobby.");
+        return id;
     }
 
     private void NotifyListenTogetherState()

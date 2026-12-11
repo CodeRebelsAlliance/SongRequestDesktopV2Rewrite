@@ -310,6 +310,13 @@ public static class CommandCatalog
         Add("listenTogetherInviteFriend", "ListenTogether", "Invite a friend to the lobby.", new[] { "lobbyId", "machineId" });
         Add("listenTogetherGetInvites", "ListenTogether", "List pending lobby invitations.", null);
         Add("listenTogetherDismissInvite", "ListenTogether", "Dismiss a lobby invitation.", new[] { "inviteId" });
+        Add("listenTogetherPublishLibrary", "ListenTogether", "Publish this machine's sanitized library to the lobby.", new[] { "lobbyId" });
+        Add("listenTogetherSearchLibrary", "ListenTogether", "Search all member libraries in the lobby.", new[] { "lobbyId", "query", "limit" });
+        Add("listenTogetherAddToQueue", "ListenTogether", "Add a member's song to the shared queue.", new[] { "lobbyId", "sourceMachineId", "songId", "expectedVersion" });
+        Add("listenTogetherRemoveFromQueue", "ListenTogether", "Remove an item from the shared queue.", new[] { "lobbyId", "itemId", "expectedVersion" });
+        Add("listenTogetherMoveQueueItem", "ListenTogether", "Move a shared queue item to a position.", new[] { "lobbyId", "itemId", "position", "expectedVersion" });
+        Add("listenTogetherClearQueue", "ListenTogether", "Clear the shared queue.", new[] { "lobbyId", "expectedVersion" });
+        Add("listenTogetherGetQueue", "ListenTogether", "Refresh the shared queue snapshot.", new[] { "lobbyId" });
 
         return list
             .GroupBy(c => c.Name, StringComparer.Ordinal)

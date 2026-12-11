@@ -412,6 +412,123 @@ public sealed class ListenTogetherClient : IDisposable
         UpdateState(state => state.Invites = ParseList<ListenTogetherLobbyInvite>(result["invites"]));
     }
 
+    public async Task PublishLibraryPageAsync(string lobbyId,
+        IReadOnlyList<ListenTogetherLibrarySong> songs, bool reset,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var array = new JArray();
+        foreach (var song in songs)
+        {
+            array.Add(new JObject
+            {
+                ["songId"] = song.SongId,
+                ["title"] = song.Title,
+                ["artist"] = song.Artist,
+                ["album"] = song.Album,
+                ["durationMs"] = song.DurationMs,
+                ["artworkKey"] = song.ArtworkUrl,
+                ["fileKey"] = song.FileKey,
+            });
+        }
+        var body = new JObject { ["songs"] = array, ["reset"] = reset };
+        await SendAsync(HttpMethod.Put,
+            "/lobbies/" + Uri.EscapeDataString(lobbyId) + "/library", body,
+            authorized: true, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ListenTogetherLibrarySong>> SearchLibraryAsync(
+        string lobbyId, string query, int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        string path = "/lobbies/" + Uri.EscapeDataString(lobbyId) + "/library?query=" +
+            Uri.EscapeDataString(query ?? string.Empty) + "&limit=" + limit;
+        var result = await SendAsync(HttpMethod.Get, path, null, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        return ParseList<ListenTogetherLibrarySong>(result["songs"]);
+    }
+
+    public async Task UploadArtworkAsync(string lobbyId, string songId, byte[] data,
+        string mime, CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        using var request = new HttpRequestMessage(HttpMethod.Put,
+            BuildUrl("/lobbies/" + Uri.EscapeDataString(lobbyId) + "/library/" +
+                     Uri.EscapeDataString(songId) + "/artwork"));
+        request.Headers.TryAddWithoutValidation("Authorization",
+            "Bearer " + (ConfigAccessor()?.ListenTogetherMachineToken ?? string.Empty));
+        request.Content = new ByteArrayContent(data);
+        request.Content.Headers.ContentType =
+            new System.Net.Http.Headers.MediaTypeHeaderValue(mime);
+        using var response = await Client.SendAsync(request, cancellationToken)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            string text = await response.Content.ReadAsStringAsync(cancellationToken)
+                .ConfigureAwait(false);
+            throw new InvalidOperationException(
+                $"Artwork upload failed: HTTP {(int)response.StatusCode} {text}");
+        }
+    }
+
+    public async Task<ListenTogetherLobby> AddQueueItemAsync(string lobbyId,
+        string sourceMachineId, string songId, long? expectedVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var body = new JObject
+        {
+            ["sourceMachineId"] = sourceMachineId,
+            ["songId"] = songId,
+        };
+        if (expectedVersion != null) body["expectedVersion"] = expectedVersion;
+        var result = await SendAsync(HttpMethod.Post,
+            "/lobbies/" + Uri.EscapeDataString(lobbyId) + "/queue", body,
+            authorized: true, cancellationToken).ConfigureAwait(false);
+        return ApplyLobbySnapshot(result);
+    }
+
+    public async Task<ListenTogetherLobby> RemoveQueueItemAsync(string lobbyId,
+        string itemId, long? expectedVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var body = new JObject();
+        if (expectedVersion != null) body["expectedVersion"] = expectedVersion;
+        var result = await SendAsync(HttpMethod.Delete,
+            "/lobbies/" + Uri.EscapeDataString(lobbyId) + "/queue/" +
+            Uri.EscapeDataString(itemId), body, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        return ApplyLobbySnapshot(result);
+    }
+
+    public async Task<ListenTogetherLobby> MoveQueueItemAsync(string lobbyId,
+        string itemId, int position, long? expectedVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var body = new JObject { ["position"] = position };
+        if (expectedVersion != null) body["expectedVersion"] = expectedVersion;
+        var result = await SendAsync(HttpMethod.Post,
+            "/lobbies/" + Uri.EscapeDataString(lobbyId) + "/queue/" +
+            Uri.EscapeDataString(itemId) + "/move", body, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        return ApplyLobbySnapshot(result);
+    }
+
+    public async Task<ListenTogetherLobby> ClearQueueAsync(string lobbyId,
+        long? expectedVersion = null, CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var body = new JObject();
+        if (expectedVersion != null) body["expectedVersion"] = expectedVersion;
+        var result = await SendAsync(HttpMethod.Post,
+            "/lobbies/" + Uri.EscapeDataString(lobbyId) + "/queue/clear", body,
+            authorized: true, cancellationToken).ConfigureAwait(false);
+        return ApplyLobbySnapshot(result);
+    }
+
     /// <summary>Polling keeps member/permission state fresh and recovers after drops.</summary>
     public bool AutoPolling { get; set; } = true;
 

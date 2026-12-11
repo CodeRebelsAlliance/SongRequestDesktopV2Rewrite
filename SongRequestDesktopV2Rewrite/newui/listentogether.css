@@ -66,6 +66,12 @@
 .lt-permission-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: #b5b5b5; padding: 3px 2px; }
 .lt-permission-row input { accent-color: #5b8def; }
 .lt-permission-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lt-queue-actions { display: flex; justify-content: flex-end; }
+.lt-search-empty { padding: 6px 2px; }
+.lt-row-source { color: #6f8fc4; }
+.lt-add-result { border: 1px solid rgba(91, 141, 239, .45); background: rgba(91, 141, 239, .12); color: #bcd2ff; border-radius: 7px; padding: 4px 8px; cursor: pointer; font-size: 11px; }
+.lt-add-result:hover { background: rgba(91, 141, 239, .24); }
+.lt-add-result:disabled { opacity: .5; cursor: default; }
 @keyframes ltReveal { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @media (max-width: 520px) {
   .lt-create-grid { grid-template-columns: 1fr 1fr; }

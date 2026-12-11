@@ -1,0 +1,108 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace SongRequestDesktopV2Rewrite.ListenTogether;
+
+/// <summary>
+/// Applies the shared queue to the host's authoritative <see cref="MusicEngine"/>.
+/// Only the host runs this; other members keep their own local player untouched.
+/// Existing non-ListenTogether queue rows are preserved.
+/// </summary>
+public sealed class ListenTogetherHostCoordinator
+{
+    private readonly MusicEngine _music;
+    private readonly ListenTogetherLibraryService _library;
+    private readonly Func<string?> _selfMachineId;
+
+    public ListenTogetherHostCoordinator(MusicEngine music,
+        ListenTogetherLibraryService library, Func<string?> selfMachineId)
+    {
+        _music = music;
+        _library = library;
+        _selfMachineId = selfMachineId;
+    }
+
+    public void Apply(ListenTogetherLobby? lobby)
+    {
+        if (lobby == null || lobby.IsClosed) return;
+        if (!string.Equals(lobby.HostMachineId, _selfMachineId(),
+                StringComparison.Ordinal)) return;
+
+        var desired = lobby.Queue.OrderBy(item => item.Position).ToList();
+        var desiredIds = desired.Select(item => item.Id)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // Drop rows that left the shared queue. Never remove index 0: that is the
+        // track currently loaded in the engine.
+        for (int index = _music.Queue.Count - 1; index >= 1; index--)
+        {
+            var song = _music.Queue[index];
+            if (song.ListenTogetherItemId != null &&
+                !desiredIds.Contains(song.ListenTogetherItemId))
+                _music.RemoveQueueItem(index);
+        }
+
+        foreach (var item in desired)
+        {
+            var song = _music.Queue.FirstOrDefault(row =>
+                string.Equals(row.ListenTogetherItemId, item.Id, StringComparison.Ordinal));
+            if (song == null)
+            {
+                // Remote sources need the M4 audio relay; the host can only play
+                // its own files until then.
+                if (!string.Equals(item.SourceMachineId, _selfMachineId(),
+                        StringComparison.Ordinal))
+                    continue;
+                song = _library.ResolveLocalSong(item.SongId);
+                if (song == null) continue;
+                ApplyMetadata(song, item);
+                _music.AddSong(song);
+            }
+            else
+            {
+                ApplyMetadata(song, item);
+            }
+        }
+
+        ReorderSharedTail(desired);
+    }
+
+    private void ReorderSharedTail(IReadOnlyList<ListenTogetherQueueItem> desired)
+    {
+        var shared = _music.Queue
+            .Where(song => song.ListenTogetherItemId != null)
+            .ToList();
+        if (shared.Count < 2) return;
+        int start = _music.Queue.IndexOf(shared[0]);
+        if (start <= 0) return; // never disturb the now-playing slot
+
+        var byId = shared.ToDictionary(song => song.ListenTogetherItemId!,
+            StringComparer.Ordinal);
+        int offset = 0;
+        foreach (var item in desired)
+        {
+            if (!byId.TryGetValue(item.Id, out var song)) continue;
+            int current = _music.Queue.IndexOf(song);
+            int target = start + offset;
+            if (current != target && target > 0)
+                _music.MoveQueueItem(current, target);
+            offset++;
+        }
+    }
+
+    private static void ApplyMetadata(Song song, ListenTogetherQueueItem item)
+    {
+        song.ListenTogetherItemId = item.Id;
+        song.ListenTogetherSourceMachineId = item.SourceMachineId;
+        song.ListenTogetherSourceMachineName = item.SourceMachineName;
+        song.ListenTogetherAddedByName = item.AddedByName;
+        if (!string.IsNullOrWhiteSpace(item.Title)) song.Title = item.Title;
+        if (!string.IsNullOrWhiteSpace(item.Artist)) song.Artist = item.Artist;
+        if (item.DurationMs > 0)
+        {
+            song.Duration = TimeSpan.FromMilliseconds(item.DurationMs);
+            song.length = TimeDisplay.Clock(song.Duration);
+        }
+    }
+}

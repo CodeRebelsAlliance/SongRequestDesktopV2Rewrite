@@ -15,8 +15,9 @@ test('player page loads the ListenTogether beta panel', () => {
   assert.match(html, /listentogether\.js/);
   for (const id of [
     'btn-listen-together', 'listen-together-modal', 'lt-tab-lobby',
-    'lt-tab-friends', 'lt-lobby-create', 'lt-lobby-join', 'lt-members-list',
-    'lt-permission-panel',
+    'lt-tab-friends', 'lt-tab-queue', 'lt-lobby-create', 'lt-lobby-join',
+    'lt-members-list', 'lt-permission-panel', 'lt-search-input',
+    'lt-search-results', 'lt-queue-list', 'lt-queue-clear',
   ]) {
     assert.ok(html.includes(`id="${id}"`), `missing #${id}`);
   }
@@ -41,6 +42,10 @@ test('lobby panel is gated by permissions and sends wire capability names', () =
   assert.match(js, /listenTogetherLeaveLobby/);
   assert.match(js, /listenTogetherEndLobby/);
   assert.match(js, /queue\.clear/);
+  assert.match(js, /listenTogetherSearchLibrary/);
+  assert.match(js, /listenTogetherAddToQueue/);
+  assert.match(js, /listenTogetherPublishLibrary/);
+  assert.match(js, /Queued by/);
 });
 
 test('desktop client and catalog expose the M2 lobby commands', () => {

@@ -1436,6 +1436,13 @@ public partial class YoutubeFormInterop
                 case "listenTogetherInviteFriend":
                 case "listenTogetherGetInvites":
                 case "listenTogetherDismissInvite":
+                case "listenTogetherPublishLibrary":
+                case "listenTogetherSearchLibrary":
+                case "listenTogetherAddToQueue":
+                case "listenTogetherRemoveFromQueue":
+                case "listenTogetherMoveQueueItem":
+                case "listenTogetherClearQueue":
+                case "listenTogetherGetQueue":
                     result = await HandleListenTogetherCommandAsync(method, msg);
                     break;
 

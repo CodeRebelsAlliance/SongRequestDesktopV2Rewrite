@@ -28,8 +28,10 @@
     cancel: document.getElementById('lt-profile-cancel'),
     status: document.getElementById('lt-status'),
     tabLobby: document.getElementById('lt-tab-lobby'),
+    tabQueue: document.getElementById('lt-tab-queue'),
     tabFriends: document.getElementById('lt-tab-friends'),
     lobbyView: document.getElementById('lt-lobby-view'),
+    queueView: document.getElementById('lt-queue-view'),
     friendsView: document.getElementById('lt-friends-view'),
     lobbyNone: document.getElementById('lt-lobby-none'),
     lobbyActive: document.getElementById('lt-lobby-active'),
@@ -60,6 +62,12 @@
     permissionTitle: document.getElementById('lt-permission-title'),
     permissionList: document.getElementById('lt-permission-list'),
     permissionClose: document.getElementById('lt-permission-close'),
+    searchInput: document.getElementById('lt-search-input'),
+    search: document.getElementById('lt-search'),
+    searchResults: document.getElementById('lt-search-results'),
+    queueCount: document.getElementById('lt-queue-count'),
+    queueList: document.getElementById('lt-queue-list'),
+    queueClear: document.getElementById('lt-queue-clear'),
     invitesWrap: document.getElementById('lt-invites-wrap'),
     inviteCount: document.getElementById('lt-invite-count'),
     invites: document.getElementById('lt-invites-list'),
@@ -110,6 +118,8 @@
   var avatarDataUrl = null;
   var permissionTarget = null;
   var inviteTimer = null;
+  var searchResults = [];
+  var publishedLobbyId = null;
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -177,11 +187,15 @@
   }
 
   function setTab(name) {
-    var lobby = name !== 'friends';
+    var lobby = name === 'lobby';
+    var queue = name === 'queue';
+    var friends = name === 'friends';
     els.lobbyView.hidden = !lobby;
-    els.friendsView.hidden = lobby;
+    els.queueView.hidden = !queue;
+    els.friendsView.hidden = !friends;
     els.tabLobby.classList.toggle('is-active', lobby);
-    els.tabFriends.classList.toggle('is-active', !lobby);
+    els.tabQueue.classList.toggle('is-active', queue);
+    els.tabFriends.classList.toggle('is-active', friends);
   }
 
   function render(next) {
@@ -200,6 +214,7 @@
     renderFriends();
     renderInvites();
     renderLobby();
+    renderQueue();
     if (state.error) setStatus(state.error, true);
   }
 
@@ -329,6 +344,68 @@
     }
   }
 
+  function renderQueue() {
+    var lobby = state.lobby;
+    var items = (lobby && lobby.queue) || [];
+    els.queueCount.textContent = items.length ? String(items.length) : '';
+    els.queueClear.hidden = !lobby || !has('queue.clear') || items.length === 0;
+
+    if (!lobby) {
+      els.searchResults.innerHTML = '<div class="lt-muted lt-search-empty">Join a lobby to search member libraries.</div>';
+      els.queueList.innerHTML = '<div class="lt-muted">No shared queue yet.</div>';
+      return;
+    }
+
+    els.searchResults.innerHTML = searchResults.length ? searchResults.map(function (result) {
+      var song = result.song || {};
+      var sources = (result.sources || []).join(', ');
+      return '<div class="lt-row">' +
+        '<div class="lt-row-avatar"><i class="fas fa-music"></i></div>' +
+        '<div class="lt-row-info"><div class="lt-row-name">' + esc(song.title || 'Song') + '</div>' +
+        '<div class="lt-row-sub">' + esc(song.artist || 'Unknown') +
+        (sources ? ' · <span class="lt-row-source">' + esc(sources) + '</span>' : '') + '</div></div>' +
+        '<div class="lt-row-actions">' +
+        (has('queue.add') ? '<button class="lt-add-result" data-add-result="' + esc(song.sourceMachineId) + '|' + esc(song.songId) + '">Add</button>' : '') +
+        '</div></div>';
+    }).join('') : '<div class="lt-muted lt-search-empty">Search titles, artists or albums across the lobby.</div>';
+
+    var myId = state.self && state.self.machineId;
+    var canReorder = has('queue.reorder');
+    els.queueList.innerHTML = items.length ? items.map(function (item, index) {
+      var canRemove = has('queue.removeAny') ||
+        (has('queue.removeOwn') && item.addedByMachineId === myId);
+      var actions = '';
+      if (canReorder && index > 0) {
+        actions += '<button data-queue-move="' + esc(item.id) + '|' + (index) + '" title="Move up"><i class="fas fa-arrow-up"></i></button>';
+      }
+      if (canReorder && index < items.length - 1) {
+        actions += '<button data-queue-move="' + esc(item.id) + '|' + (index + 2) + '" title="Move down"><i class="fas fa-arrow-down"></i></button>';
+      }
+      if (canRemove) {
+        actions += '<button data-queue-remove="' + esc(item.id) + '" title="Remove"><i class="fas fa-xmark"></i></button>';
+      }
+      return '<div class="lt-row">' +
+        '<div class="lt-row-avatar"><i class="fas fa-music"></i></div>' +
+        '<div class="lt-row-info"><div class="lt-row-name">' + (index + 1) + '. ' + esc(item.title || 'Song') + '</div>' +
+        '<div class="lt-row-sub">' + esc(item.artist || 'Unknown') +
+        ' · Queued by ' + esc(item.addedByName || 'someone') +
+        ' · from ' + esc(item.sourceMachineName || 'a library') + '</div></div>' +
+        '<div class="lt-row-actions">' + actions + '</div></div>';
+    }).join('') : '<div class="lt-muted">The shared queue is empty. Search above to add a song.</div>';
+  }
+
+  async function ensurePublished() {
+    if (!state || !state.enabled || !state.lobby) return;
+    if (publishedLobbyId === state.lobby.id) return;
+    publishedLobbyId = state.lobby.id;
+    try {
+      await request('listenTogetherPublishLibrary', { lobbyId: state.lobby.id }, 60000);
+    } catch (error) {
+      publishedLobbyId = null;
+      setStatus(error.message || 'Could not publish the local library.', true);
+    }
+  }
+
   function renderPermissions(member) {
     var effective = member.capabilities || [];
     els.permissionTitle.textContent = 'Permissions · ' + (member.machineName || 'member');
@@ -353,6 +430,7 @@
       if (state && state.lobby && state.lobby.id) {
         try {
           render(await request('listenTogetherGetLobby', { lobbyId: state.lobby.id }));
+          await ensurePublished();
         } catch (error) {
           // The polling state machine clears the lobby and publishes the reason.
           setStatus(error.message || 'This lobby has ended.', true);
@@ -386,6 +464,7 @@
   els.close.addEventListener('click', close);
   modal.addEventListener('click', function (event) { if (event.target === modal) close(); });
   els.tabLobby.addEventListener('click', function () { setTab('lobby'); });
+  els.tabQueue.addEventListener('click', function () { setTab('queue'); });
   els.tabFriends.addEventListener('click', function () { setTab('friends'); });
 
   els.enable.addEventListener('click', async function () {
@@ -448,6 +527,8 @@
   els.lobbyCreate.addEventListener('click', async function () {
     var name = (els.lobbyName.value || '').trim();
     try {
+      publishedLobbyId = null;
+      searchResults = [];
       applyResult(await request('listenTogetherCreateLobby', {
         name: name || ((state.self && state.self.machineName) || 'My') + "'s lobby",
         qualityKbps: parseInt(els.lobbyQuality.value, 10) || 320,
@@ -469,9 +550,12 @@
     var code = (els.lobbyCode.value || '').trim().toUpperCase();
     if (!code) return;
     try {
+      publishedLobbyId = null;
+      searchResults = [];
       applyResult(await request('listenTogetherJoinLobby', { code: code }, 30000));
       els.lobbyCode.value = '';
       setStatus('Joined the lobby.');
+      await ensurePublished();
     } catch (error) {
       setStatus(error.message || 'Could not join the lobby.', true);
     }
@@ -520,6 +604,89 @@
       setStatus('Lobby settings saved.');
     } catch (error) {
       setStatus(error.message || 'Could not save the lobby settings.', true);
+    }
+  });
+
+  async function runSearch() {
+    if (!state || !state.lobby) {
+      setStatus('Join a lobby to search member libraries.', true);
+      return;
+    }
+    var query = (els.searchInput.value || '').trim();
+    if (!query) return;
+    try {
+      var result = await request('listenTogetherSearchLibrary', {
+        lobbyId: state.lobby.id, query: query, limit: 50,
+      }, 30000);
+      searchResults = result.results || [];
+      renderQueue();
+      setStatus(searchResults.length ? searchResults.length + ' result(s).' : 'No matching songs.');
+    } catch (error) {
+      setStatus(error.message || 'Search failed.', true);
+    }
+  }
+
+  els.search.addEventListener('click', runSearch);
+  els.searchInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') runSearch();
+  });
+
+  els.searchResults.addEventListener('click', async function (event) {
+    var add = event.target.closest('[data-add-result]');
+    if (!add) return;
+    var parts = add.dataset.addResult.split('|');
+    try {
+      add.disabled = true;
+      applyResult(await request('listenTogetherAddToQueue', {
+        lobbyId: state.lobby.id,
+        sourceMachineId: parts[0],
+        songId: parts[1],
+        expectedVersion: state.lobby.version,
+      }, 30000));
+      setStatus('Added to the shared queue.');
+      renderQueue();
+    } catch (error) {
+      add.disabled = false;
+      setStatus(error.message || 'Could not add the song.', true);
+    }
+  });
+
+  els.queueList.addEventListener('click', async function (event) {
+    var remove = event.target.closest('[data-queue-remove]');
+    var move = event.target.closest('[data-queue-move]');
+    try {
+      if (remove) {
+        applyResult(await request('listenTogetherRemoveFromQueue', {
+          lobbyId: state.lobby.id,
+          itemId: remove.dataset.queueRemove,
+          expectedVersion: state.lobby.version,
+        }, 30000));
+      } else if (move) {
+        var parts = move.dataset.queueMove.split('|');
+        applyResult(await request('listenTogetherMoveQueueItem', {
+          lobbyId: state.lobby.id,
+          itemId: parts[0],
+          position: parseInt(parts[1], 10),
+          expectedVersion: state.lobby.version,
+        }, 30000));
+      }
+      renderQueue();
+    } catch (error) {
+      setStatus(error.message || 'Queue action failed.', true);
+    }
+  });
+
+  els.queueClear.addEventListener('click', async function () {
+    if (!window.confirm('Clear the shared queue?')) return;
+    try {
+      applyResult(await request('listenTogetherClearQueue', {
+        lobbyId: state.lobby.id,
+        expectedVersion: state.lobby.version,
+      }, 30000));
+      setStatus('Shared queue cleared.');
+      renderQueue();
+    } catch (error) {
+      setStatus(error.message || 'Could not clear the queue.', true);
     }
   });
 
@@ -667,6 +834,7 @@
     }
     if (message.type === 'event' && message.eventName === 'listenTogetherState') {
       render(message.data || {});
+      ensurePublished();
     }
   });
 

@@ -604,6 +604,7 @@
 
           <div class="lt-tabs">
             <button id="lt-tab-lobby" class="lt-tab is-active">Lobby</button>
+            <button id="lt-tab-queue" class="lt-tab">Queue</button>
             <button id="lt-tab-friends" class="lt-tab">Friends</button>
           </div>
 
@@ -666,6 +667,20 @@
                 <div class="lt-section-head"><span id="lt-permission-title">Permissions</span><button id="lt-permission-close" class="lt-link"><i class="fas fa-times"></i></button></div>
                 <div id="lt-permission-list" class="lt-permission-list"></div>
               </div>
+            </div>
+          </div>
+
+          <div id="lt-queue-view" hidden>
+            <div class="lt-add-friend">
+              <input id="lt-search-input" maxlength="128" placeholder="Search all member libraries" autocomplete="off">
+              <button id="lt-search" class="lt-btn lt-btn-accent"><i class="fas fa-magnifying-glass"></i> Search</button>
+            </div>
+            <div id="lt-search-results" class="lt-list"></div>
+
+            <div class="lt-section-head"><span><i class="fas fa-list-ol"></i> Shared queue</span><span id="lt-queue-count" class="lt-muted"></span></div>
+            <div id="lt-queue-list" class="lt-list"></div>
+            <div class="lt-queue-actions">
+              <button id="lt-queue-clear" class="lt-btn lt-btn-danger" hidden>Clear queue</button>
             </div>
           </div>
 
