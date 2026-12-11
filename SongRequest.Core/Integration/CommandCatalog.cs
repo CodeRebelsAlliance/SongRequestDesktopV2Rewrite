@@ -322,6 +322,7 @@ public static class CommandCatalog
         Add("listenTogetherStartListening", "ListenTogether", "Play the host's relay stream.", new[] { "lobbyId" });
         Add("listenTogetherStopListening", "ListenTogether", "Stop playing the relay stream.", null);
         Add("listenTogetherSetListenerVolume", "ListenTogether", "Set relay playback volume (0..1).", new[] { "volume" });
+        Add("listenTogetherGetDiagnostics", "ListenTogether", "Read the telemetry-free ListenTogether diagnostics ring.", null);
 
         return list
             .GroupBy(c => c.Name, StringComparer.Ordinal)

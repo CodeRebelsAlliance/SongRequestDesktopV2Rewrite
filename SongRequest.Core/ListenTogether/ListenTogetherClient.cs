@@ -806,6 +806,7 @@ public sealed class ListenTogetherClient : IDisposable
         }
         catch (Exception ex)
         {
+            ListenTogetherDiagnostics.Record("network: " + ex.Message);
             UpdateState(state =>
             {
                 state.Connection = ListenTogetherConnectionState.Error;

@@ -54,12 +54,15 @@ public sealed class ListenTogetherListenerAudioPlayer : IDisposable
                 };
                 IsPlaying = _output.Play();
                 LastError = IsPlaying ? null : "The audio output did not start.";
+                ListenTogetherDiagnostics.Record(IsPlaying
+                    ? "listener: playing" : "listener: output did not start");
                 StatusChanged?.Invoke();
                 return IsPlaying;
             }
             catch (Exception ex)
             {
                 LastError = ex.Message;
+                ListenTogetherDiagnostics.Record("listener: " + ex.Message);
                 Stop();
                 StatusChanged?.Invoke();
                 return false;

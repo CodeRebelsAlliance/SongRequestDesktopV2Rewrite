@@ -40,6 +40,7 @@ public sealed class ListenTogetherAudioRelay : IDisposable
     {
         Stop();
         if (string.IsNullOrWhiteSpace(lobbyId)) return;
+        ListenTogetherDiagnostics.Record("relay: starting");
         _cts = new CancellationTokenSource();
         _runTask = Task.Run(() => RunAsync(lobbyId,
             ListenTogetherAudioQuality.Normalize(qualityKbps), _cts.Token));
@@ -82,6 +83,7 @@ public sealed class ListenTogetherAudioRelay : IDisposable
         catch (Exception ex)
         {
             LastError = ex.Message;
+            ListenTogetherDiagnostics.Record("relay: " + ex.Message);
         }
         finally
         {
@@ -101,6 +103,7 @@ public sealed class ListenTogetherAudioRelay : IDisposable
                 socket.Dispose();
             }
             IsLive = false;
+            ListenTogetherDiagnostics.Record("relay: stopped");
             StatusChanged?.Invoke();
         }
     }

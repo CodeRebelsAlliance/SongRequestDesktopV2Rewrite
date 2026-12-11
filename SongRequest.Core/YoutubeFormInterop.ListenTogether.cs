@@ -397,6 +397,14 @@ public partial class YoutubeFormInterop
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
 
+                case "listenTogetherGetDiagnostics":
+                    return new
+                    {
+                        success = true,
+                        diagnostics = ListenTogetherDiagnostics.Snapshot(),
+                        state = CamelCase(ListenTogether.State),
+                    };
+
                 case "listenTogetherSetListenerVolume":
                 {
                     float volume = (float)(msg["volume"]?.ToObject<double>() ?? 1.0);

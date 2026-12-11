@@ -57,6 +57,17 @@ public class ListenTogetherAudioTests
     }
 
     [Fact]
+    public void DiagnosticsRing_KeepsBoundedLifecycleMessages()
+    {
+        for (int index = 0; index < 120; index++)
+            ListenTogetherDiagnostics.Record("event-" + index);
+        var snapshot = ListenTogetherDiagnostics.Snapshot();
+        Assert.Equal(100, snapshot.Count);
+        Assert.DoesNotContain("machine-token", string.Join("\n", snapshot));
+        Assert.Contains(snapshot, line => line.EndsWith("event-119"));
+    }
+
+    [Fact]
     public void RelayStop_IsIdempotentAndDoesNotLeaveACaptureSubscription()
     {
         var music = new MusicEngine { ConfigAccessor = () => new Config { NormalizeVolume = false } };

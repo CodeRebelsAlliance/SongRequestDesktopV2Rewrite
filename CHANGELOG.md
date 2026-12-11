@@ -7,6 +7,61 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.1.0 - 2026-12-11
+
+Beta release of **SongRequest ListenTogether**: shared listening lobbies with a
+host-mixed synchronized stream, mixed queues from every member's library, and a
+browser listener page. The feature stays **off by default** and is marked Beta in
+Player Settings.
+
+### Added
+
+- **ListenTogether (Beta)** master switch in Player Settings, plus listener
+  quality options (192/256/320/510 kbps; default **320 kbps**).
+- Machine identity, friend codes, friend requests, blocking and presence, with
+  avatars and machine names as the user identity.
+- Lobby create/join/leave by code or friend invite, public/private visibility,
+  member limits, roles, granular per-member permission overrides and kick.
+- Shared queue built from member libraries, federated search with deduplication,
+  versioned queue mutations and “Queued by X · from Y’s library” provenance.
+- Host-mixed Ogg/Opus relay: the host keeps EQ, normalization, repeat, crossfade
+  and visualizer behavior; desktop guests and the web client hear the same
+  stream.
+- Standalone `/listentogether` browser listener page with guest identity,
+  responsive layout, signed stream tokens and permission-gated queue controls.
+- Activity feed, presence pulse, reconnect handling, stale-member cleanup and
+  host-leave lobby closure.
+- Telemetry-free local diagnostics (`listenTogetherGetDiagnostics`).
+
+### Security
+
+- Machine tokens stored outside `config.json` with owner-only permissions on
+  Unix; tokens are excluded from config serialization and UI payloads.
+- Rate limits on join/register/search/queue/stream endpoints, strict CSP and
+  security headers on the web client, size/magic-byte validation for artwork and
+  source audio, bounded relay frames, signed short-lived stream/media tokens and
+  server-side permission checks for every command.
+- Existing Music Share code paths are unchanged.
+
+### Fixed
+
+- ListenTogether relay and queue edge cases: host-leave closes the lobby,
+  stale members are pruned, permission overrides are re-checked server-side and
+  reconnecting clients recover the latest snapshot.
+- Artwork/source uploads reject mismatched magic bytes and oversized payloads
+  before they reach the relay.
+
+### Known limitations
+
+- ListenTogether remains a beta: no account system, no host transfer (host
+  leaving ends the lobby), and the in-process relay assumes one ingest worker.
+- Browser Opus playback depends on browser codec support; use a current
+  Chrome/Firefox/Edge build.
+- Remote-source playback requires the source member to be online long enough to
+  upload encoded audio ahead of playback.
+
+**Full comparison:** [v7.0.1...v7.1.0](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.0.1...v7.1.0)
+
 ## 7.0.1 - 2026-12-11
 
 Patch release for an Android playback glitch around track changes.

@@ -1448,6 +1448,7 @@ public partial class YoutubeFormInterop
                 case "listenTogetherStartListening":
                 case "listenTogetherStopListening":
                 case "listenTogetherSetListenerVolume":
+                case "listenTogetherGetDiagnostics":
                     result = await HandleListenTogetherCommandAsync(method, msg);
                     break;
 
