@@ -57,6 +57,9 @@ public static class LinuxDesktopIntegration
     internal static void EnsureApplicationEntry(string launcherPath, string iconPath, string? dataHome)
     {
         if (!IsSupported) return;
+        // Running from a developer build must never replace the launcher of the
+        // installed app with a path under bin/Debug or bin/Release.
+        if (IsBuildOutputPath(launcherPath)) return;
         try
         {
             var path = ApplicationEntryPath(dataHome);
@@ -99,6 +102,14 @@ public static class LinuxDesktopIntegration
 
     internal static string ApplicationEntryPath(string? dataHome = null)
         => Path.Combine(DefaultDataHome(dataHome), "applications", AppId + ".desktop");
+
+    internal static bool IsBuildOutputPath(string launcherPath)
+    {
+        if (string.IsNullOrWhiteSpace(launcherPath)) return false;
+        string normalized = launcherPath.Replace('\\', '/');
+        return normalized.Contains("/bin/Debug/", StringComparison.OrdinalIgnoreCase) ||
+               normalized.Contains("/bin/Release/", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static string BuildApplicationEntry(string launcherPath, string iconPath) => string.Join("\n", new[]
     {

@@ -61,6 +61,29 @@ public class LinuxDesktopIntegrationTests
         Assert.Contains("Name=SongRequest Desktop", File.ReadAllText(path));
     }
 
+    [Theory]
+    [InlineData("/repo/SongRequestDesktopV2Rewrite/bin/Debug/net10.0/SongRequest V2", true)]
+    [InlineData("/repo/SongRequestDesktopV2Rewrite/bin/Release/net10.0/linux-x64/SongRequest V2", true)]
+    [InlineData("/home/user/Applications/SongRequest/SongRequest-linux-x64/SongRequest V2", false)]
+    [InlineData("/opt/SongRequest V2", false)]
+    public void IsBuildOutputPath_DetectsDeveloperBuilds(string path, bool expected)
+        => Assert.Equal(expected, LinuxDesktopIntegration.IsBuildOutputPath(path));
+
+    [Fact]
+    public void EnsureApplicationEntry_DoesNotReplaceInstalledLauncherFromABuildOutput()
+    {
+        var dataHome = TestSupport.NewTempDir("xdgdata");
+        var path = LinuxDesktopIntegration.ApplicationEntryPath(dataHome);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "installed launcher");
+
+        LinuxDesktopIntegration.EnsureApplicationEntry(
+            "/repo/SongRequestDesktopV2Rewrite/bin/Debug/net10.0/SongRequest V2",
+            "/repo/SongRequestDesktopV2Rewrite/bin/Debug/net10.0/SRappIcon.png", dataHome);
+
+        Assert.Equal("installed launcher", File.ReadAllText(path));
+    }
+
     [Fact]
     public void ApplyWindowIcon_ExistingFile_DoesNotThrow()
     {

@@ -31,6 +31,8 @@ Patch release for the unified ListenTogether room queue and browser player.
 - Browser library search, queueing, artwork and avatar loading.
 - Now-playing metadata and progress are driven by the host relay/queue state.
 - Desktop catalogs are published automatically when a room becomes active.
+- Running a developer build no longer replaces the installed app's desktop
+  launcher with a `bin/Debug` path that needs a different .NET runtime.
 
 **Full comparison:** [v7.1.2...v7.1.3](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.1.2...v7.1.3)
 
