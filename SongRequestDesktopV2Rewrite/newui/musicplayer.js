@@ -2697,7 +2697,8 @@
     var songEl = overlay.closest('.library-song');
     if (!songEl) return;
     e.stopPropagation();
-    hostSend('playLibrarySong', { songId: songEl.dataset.id });
+    if (songEl.dataset.ltRemote) queueRemoteSong(songEl);
+    else hostSend('playLibrarySong', { songId: songEl.dataset.id });
   });
 
   // Context menu actions

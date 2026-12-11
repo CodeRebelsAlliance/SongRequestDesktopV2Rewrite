@@ -1232,7 +1232,7 @@ public partial class YoutubeFormInterop
                     result = GetLibraryStatus();
                     break;
                 case "getLibrarySongs":
-                    result = GetLibrarySongs(msg);
+                    result = await GetLibrarySongsAsync(msg);
                     break;
                 case "getAlbum":
                     result = await GetAlbumAsync(msg);
