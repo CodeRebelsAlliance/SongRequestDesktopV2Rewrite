@@ -1,4 +1,6 @@
 using System;
+using System.Net;
+using System.Text;
 using SongRequestDesktopV2Rewrite;
 using SongRequestDesktopV2Rewrite.ListenTogether;
 using Xunit;
@@ -132,6 +134,58 @@ public class ListenTogetherAudioTests
     }
 
     [Fact]
+    public async Task HostQueueSync_PublishesTheMusicEngineQueue()
+    {
+        TestSupport.ResetLibrary();
+        using var library = new LibraryService();
+        string path = Path.GetTempFileName();
+        library.Data.Songs.Add(new LibrarySong
+        {
+            Id = "host-song", Title = "Host Song", Artist = "Host",
+            Duration = TimeSpan.FromSeconds(90), FilePath = path,
+            FileStatus = FileStatus.Present,
+        });
+        library.Data.RebuildIndex();
+        var music = new MusicEngine { ConfigAccessor = () => new Config { NormalizeVolume = false } };
+        music.AddSong(new Song("Host Song", "Host", null, TimeSpan.FromSeconds(90), path));
+        var backend = new QueueSyncBackend();
+        using var client = NewClient("http://backend.test", backend);
+        var service = new ListenTogetherLibraryService(library, client,
+            () => "machine-1", () => "Studio-PC");
+        using var sync = new ListenTogetherHostQueueSync(music, client, service,
+            () => "machine-1", () => "Studio-PC");
+
+        sync.Start("lobby-1");
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (backend.Body == null && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+        sync.Stop();
+
+        Assert.NotNull(backend.Body);
+        Assert.Contains("Host Song", backend.Body);
+        Assert.Contains("\"sourceMachineId\":\"machine-1\"", backend.Body);
+    }
+
+    private sealed class QueueSyncBackend : HttpMessageHandler
+    {
+        public string? Body { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath.EndsWith("/queue/sync"))
+                Body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            await Task.Yield();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"success\":true,\"lobby\":{\"id\":\"lobby-1\",\"code\":\"ABC123\",\"name\":\"Test\",\"hostMachineId\":\"machine-1\",\"maxMembers\":4,\"qualityKbps\":320,\"version\":2,\"members\":[],\"queue\":[],\"isClosed\":false},\"myRole\":\"owner\",\"capabilities\":[]}",
+                    Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+
+    [Fact]
     public void Coordinator_DropsRemoteRowsWhenTheirSourceDisappears()
     {
         TestSupport.ResetLibrary();
@@ -219,7 +273,8 @@ public class ListenTogetherAudioTests
         Assert.Equal("Friend-PC", song.ListenTogetherSourceMachineName);
     }
 
-    private static ListenTogetherClient NewClient(string address) => new()
+    private static ListenTogetherClient NewClient(string address,
+        HttpMessageHandler? handler = null) => new()
     {
         AutoPolling = false,
         ConfigAccessor = () => new Config
@@ -230,5 +285,6 @@ public class ListenTogetherAudioTests
             ListenTogetherMachineToken = "token-123",
         },
         ConfigUpdater = _ => { },
+        HttpClientOverride = handler == null ? null : new HttpClient(handler),
     };
 }
