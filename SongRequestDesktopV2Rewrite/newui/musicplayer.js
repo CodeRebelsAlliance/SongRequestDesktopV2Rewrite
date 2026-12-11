@@ -1251,10 +1251,12 @@
       scheduleHomeRefresh();
       // Collapsed mode
       colTitle.textContent = data.title;
-      colArtist.textContent = data.artist || '—';
+      colArtist.textContent = (data.artist || '—') +
+        (data.listenTogetherAddedBy ? ' · queued by ' + data.listenTogetherAddedBy : '');
       // Expanded mode
       expTitle.textContent = data.title;
-      expArtist.textContent = data.artist || '—';
+      expArtist.textContent = (data.artist || '—') +
+        (data.listenTogetherAddedBy ? ' · queued by ' + data.listenTogetherAddedBy : '');
 
       // Quality pill (collapsed + expanded)
       if (data.fileType) {
@@ -1584,6 +1586,7 @@
             <span class="queue-item-sep">·</span>
             <span class="queue-item-duration">${item.duration}</span>
             ${item.estimatedStart ? `<span class="queue-item-sep">·</span><span class="queue-item-start">~${item.estimatedStart}</span>` : ''}
+            ${item.listenTogetherItemId ? `<span class="queue-item-sep">·</span><span class="queue-item-lt">Queued by ${escHtml(item.listenTogetherAddedBy || 'someone')}${item.listenTogetherSource ? ` from ${escHtml(item.listenTogetherSource)}'s library` : ''}</span>` : ''}
           </div>
           ${pills ? '<div class="queue-item-pills">' + pills + '</div>' : ''}
         </div>

@@ -426,6 +426,7 @@ body { background: #121212; color: #e0e0e0; }
 .queue-item-sep { color: #555; }
 .queue-item-artist { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
 .queue-item-start { color: #666; }
+.queue-item-lt { color: #6f8fc4; }
 
 .queue-item-remove {
   background: transparent; color: #555; border: none;

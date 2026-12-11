@@ -688,11 +688,13 @@ public sealed class ListenTogetherClient : IDisposable
             PositionSeconds = source["positionSeconds"]?.ToObject<double>() ?? 0,
             IsClosed = source["isClosed"]?.ToObject<bool>() ?? false,
         };
+        var activity = ParseList<ListenTogetherActivity>(source["activity"]);
         var role = ParseRole(result["myRole"]?.ToString());
         var capabilities = ParseList<ListenTogetherCapability>(result["capabilities"]);
         UpdateState(state =>
         {
             state.Lobby = lobby;
+            state.Activity = activity;
             state.MyRole = role;
             state.Capabilities = capabilities;
             state.Error = null;
@@ -875,6 +877,7 @@ public sealed class ListenTogetherClient : IDisposable
         Requests = state.Requests,
         Blocked = state.Blocked,
         Invites = state.Invites,
+        Activity = state.Activity,
         Lobby = state.Lobby,
         MyRole = state.MyRole,
         Capabilities = state.Capabilities,

@@ -195,6 +195,9 @@ public class ListenTogetherTests
         Assert.Contains(ListenTogetherCapability.LobbyEnd, client.State.Capabilities);
         Assert.Equal(2, lobby.Members.Count);
         Assert.Equal(ListenTogetherRole.CoHost, lobby.Members[1].Role);
+        Assert.Single(client.State.Activity);
+        Assert.Equal("member.join", client.State.Activity[0].Action);
+        Assert.Equal("Friend-PC", client.State.Activity[0].ActorName);
         Assert.False(lobby.Members[1].PermissionOverrides[ListenTogetherCapability.QueueClear]);
         Assert.Equal("POST", handler.Methods[0]);
     }
@@ -280,7 +283,10 @@ public class ListenTogetherTests
                   "isHost":false,"permissionOverrides":{"queue.clear":false},
                   "capabilities":["queue.add","queue.clear"]}
                ],
-               "queue":[],"current":null,"isPlaying":false,"positionSeconds":0,"isClosed":false},
+               "queue":[],"current":null,"isPlaying":false,"positionSeconds":0,"isClosed":false,
+               "activity":[{"id":"a1","actorMachineId":"machine-2","actorName":"Friend-PC",
+                 "action":"member.join","targetMachineId":"","targetName":"",
+                 "createdAt":"2026-12-11T18:00:00"}]},
              "myRole":"owner","capabilities":["lobby.settings","lobby.end"]}
             """;
 

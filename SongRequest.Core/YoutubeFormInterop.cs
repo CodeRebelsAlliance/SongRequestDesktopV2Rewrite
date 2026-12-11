@@ -2359,6 +2359,11 @@ public partial class YoutubeFormInterop
                 data["title"] = current.Title ?? "";
                 data["artist"] = current.Artist ?? "";
                 data["duration"] = current.length ?? "";
+                if (!string.IsNullOrWhiteSpace(current.ListenTogetherItemId))
+                {
+                    data["listenTogetherSource"] = current.ListenTogetherSourceMachineName ?? "";
+                    data["listenTogetherAddedBy"] = current.ListenTogetherAddedByName ?? "";
+                }
 
                 var thumb = GetThumbnailForSongPath(current.songPath);
                 if (thumb != null)

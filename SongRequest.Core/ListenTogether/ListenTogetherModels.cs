@@ -197,6 +197,17 @@ public sealed class ListenTogetherFriendRequest
     public DateTime? CreatedAt { get; set; }
 }
 
+public sealed class ListenTogetherActivity
+{
+    public string Id { get; set; } = string.Empty;
+    public string ActorMachineId { get; set; } = string.Empty;
+    public string ActorName { get; set; } = string.Empty;
+    public string Action { get; set; } = string.Empty;
+    public string TargetMachineId { get; set; } = string.Empty;
+    public string TargetName { get; set; } = string.Empty;
+    public DateTime? CreatedAt { get; set; }
+}
+
 public sealed class ListenTogetherLobbyInvite
 {
     public string Id { get; set; } = string.Empty;
@@ -232,6 +243,7 @@ public sealed class ListenTogetherState
     public List<ListenTogetherFriendRequest> Requests { get; set; } = new();
     public List<string> Blocked { get; set; } = new();
     public List<ListenTogetherLobbyInvite> Invites { get; set; } = new();
+    public List<ListenTogetherActivity> Activity { get; set; } = new();
     public ListenTogetherLobby? Lobby { get; set; }
     public ListenTogetherRole MyRole { get; set; } = ListenTogetherRole.Member;
     public List<ListenTogetherCapability> Capabilities { get; set; } = new();

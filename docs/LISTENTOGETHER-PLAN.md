@@ -6,7 +6,8 @@ skeleton, machine identity/friends, lobby lifecycle, roles and granular
 permissions, shared library catalog, federated search and versioned queue,
 host-mixed Ogg/Opus relay with source upload and desktop listening, standalone
 browser listener page with guest identity, secure library/artwork access and
-responsive playback); M6 is next.
+responsive playback, shared queue provenance, activity feed, presence and
+reconnect handling); M7 is next.
 Feature: **SongRequest ListenTogether** (beta)
 Repositories: `SongRequestDesktopV2Rewrite` (desktop/core) and
 `../NewSongRequests` (Flask backend + web client)

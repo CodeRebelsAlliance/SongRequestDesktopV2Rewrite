@@ -158,7 +158,10 @@ public partial class YoutubeFormInterop
                     thumbnail = thumb,
                     isMissing = lib?.IsMissing ?? false,
                     bitrateKbps = lib?.BitrateKbps ?? 0,
-                    fileType = ext
+                    fileType = ext,
+                    listenTogetherItemId = song.ListenTogetherItemId ?? "",
+                    listenTogetherSource = song.ListenTogetherSourceMachineName ?? "",
+                    listenTogetherAddedBy = song.ListenTogetherAddedByName ?? "",
                 };
             }).ToList();
 

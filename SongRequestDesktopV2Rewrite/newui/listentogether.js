@@ -74,6 +74,8 @@
     queueCount: document.getElementById('lt-queue-count'),
     queueList: document.getElementById('lt-queue-list'),
     queueClear: document.getElementById('lt-queue-clear'),
+    activityList: document.getElementById('lt-activity-list'),
+    activityCount: document.getElementById('lt-activity-count'),
     invitesWrap: document.getElementById('lt-invites-wrap'),
     inviteCount: document.getElementById('lt-invite-count'),
     invites: document.getElementById('lt-invites-list'),
@@ -126,6 +128,7 @@
   var inviteTimer = null;
   var searchResults = [];
   var publishedLobbyId = null;
+  var lastActivityId = null;
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -221,7 +224,10 @@
     renderInvites();
     renderLobby();
     renderQueue();
+    renderActivity();
     if (state.error) setStatus(state.error, true);
+    else if (String(state.connection || '').toLowerCase() === 'error')
+      setStatus('Reconnecting…', true);
   }
 
   function renderIdentity() {
@@ -338,7 +344,9 @@
         '<div class="lt-row-avatar">' + avatarHtml(member.avatarUrl) + '</div>' +
         '<div class="lt-row-info"><div class="lt-row-name">' + esc(member.machineName) +
         (member.isHost ? ' <i class="fas fa-crown" style="color:#8ab4f8;font-size:10px"></i>' : '') +
-        '</div><div class="lt-row-sub">' + (member.online ? 'Online' : 'Offline') + '</div></div>' +
+        '</div><div class="lt-row-sub"><span class="lt-presence' +
+        (member.online ? ' is-online' : '') + '"></span>' +
+        (member.online ? 'Online' : 'Offline') + '</div></div>' +
         '<div class="lt-row-actions">' + roleControl + actions + '</div></div>';
     }).join('');
 
@@ -411,6 +419,46 @@
         ' · from ' + esc(item.sourceMachineName || 'a library') + '</div></div>' +
         '<div class="lt-row-actions">' + actions + '</div></div>';
     }).join('') : '<div class="lt-muted">The shared queue is empty. Search above to add a song.</div>';
+  }
+
+  function activityText(activity) {
+    var actor = activity.actorName || 'A member';
+    var target = activity.targetName ? ' · ' + activity.targetName : '';
+    switch (activity.action) {
+      case 'lobby.create': return actor + ' created the lobby';
+      case 'member.join': return actor + ' joined';
+      case 'member.leave': return actor + ' left';
+      case 'member.timeout': return actor + ' timed out';
+      case 'member.role': return actor + ' changed a role' + target;
+      case 'member.permission': return actor + ' changed permissions' + target;
+      case 'member.kick': return actor + ' removed a member' + target;
+      case 'queue.add': return actor + ' queued a song' + target;
+      case 'queue.remove': return actor + ' removed a song' + target;
+      case 'queue.move': return actor + ' reordered the queue';
+      case 'queue.clear': return actor + ' cleared the queue';
+      case 'lobby.end': return actor + ' ended the lobby';
+      default: return actor + ' ' + (activity.action || 'updated the lobby');
+    }
+  }
+
+  function renderActivity() {
+    var activity = (state && state.activity) || [];
+    els.activityCount.textContent = activity.length ? String(activity.length) : '';
+    els.activityList.innerHTML = activity.length ? activity.slice(0, 12).map(function (item) {
+      var time = item.createdAt ? new Date(item.createdAt).toLocaleTimeString([], {
+        hour: '2-digit', minute: '2-digit',
+      }) : '';
+      return '<div class="lt-activity-row"><i class="fas fa-circle" style="font-size:4px;color:#5b8def"></i>' +
+        '<span>' + esc(activityText(item)) + '</span>' +
+        (time ? '<span class="lt-activity-time">' + esc(time) + '</span>' : '') + '</div>';
+    }).join('') : '<div class="lt-muted">No activity yet.</div>';
+
+    var newest = activity.length ? activity[0] : null;
+    if (newest && lastActivityId && newest.id !== lastActivityId &&
+        newest.action !== 'lobby.create' && modal.style.display === 'flex') {
+      setStatus(activityText(newest));
+    }
+    lastActivityId = newest ? newest.id : lastActivityId;
   }
 
   async function ensurePublished() {
