@@ -2605,7 +2605,7 @@
     var removeHistBtn = ctxMenu.querySelector('[data-action="removeFromHistory"]');
     var albumBtn = ctxMenu.querySelector('[data-action="goToAlbum"]');
     var artistBtn = ctxMenu.querySelector('[data-action="goToArtist"]');
-    if (deleteLibBtn) deleteLibBtn.style.display = ctxSongSource === 'library' ? '' : 'none';
+    if (deleteLibBtn) deleteLibBtn.style.display = (ctxSongSource === 'library' && !ctxSongRemote) ? '' : 'none';
     if (removeHistBtn) removeHistBtn.style.display = ctxSongSource === 'recently-played' ? '' : 'none';
     if (albumBtn) albumBtn.style.display = (ctxSongYtEl || ctxSongSource === 'album') ? 'none' : '';
     if (artistBtn) artistBtn.style.display = (ctxSongYtEl || ctxSongSource === 'artist') ? 'none' : '';
