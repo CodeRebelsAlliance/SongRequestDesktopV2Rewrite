@@ -4,7 +4,9 @@ Status: **accepted 2026-12-11 — implementation started (M0)**
 Progress: M0–M4 implemented and verified (feature flag, protocol/domain
 skeleton, machine identity/friends, lobby lifecycle, roles and granular
 permissions, shared library catalog, federated search and versioned queue,
-host-mixed Ogg/Opus relay with source upload and desktop listening); M5 is next.
+host-mixed Ogg/Opus relay with source upload and desktop listening, standalone
+browser listener page with guest identity, secure library/artwork access and
+responsive playback); M6 is next.
 Feature: **SongRequest ListenTogether** (beta)
 Repositories: `SongRequestDesktopV2Rewrite` (desktop/core) and
 `../NewSongRequests` (Flask backend + web client)
