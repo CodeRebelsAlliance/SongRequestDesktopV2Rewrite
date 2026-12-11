@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -123,6 +124,9 @@ public sealed class ListenTogetherLibraryService
     {
         if (lobby == null) return;
         string? self = _selfMachineId();
+        // The host already has the source file; only guests upload encoded audio
+        // for the host to fetch.
+        if (string.Equals(lobby.HostMachineId, self, StringComparison.Ordinal)) return;
         foreach (var item in lobby.Queue.Where(item =>
                      string.Equals(item.SourceMachineId, self, StringComparison.Ordinal)))
         {
@@ -276,7 +280,7 @@ public sealed class ListenTogetherLibraryService
         string key = string.Join("|",
             (song.Title ?? string.Empty).Trim().ToLowerInvariant(),
             (song.Artist ?? string.Empty).Trim().ToLowerInvariant(),
-            Math.Round(song.DurationMs / 1000.0));
+            Math.Round(song.DurationMs / 1000.0).ToString("0", CultureInfo.InvariantCulture));
         if (!merged.TryGetValue(key, out var result))
         {
             result = new ListenTogetherSearchResult

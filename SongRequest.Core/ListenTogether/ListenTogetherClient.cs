@@ -146,6 +146,7 @@ public sealed class ListenTogetherClient : IDisposable
             machineToken = ListenTogetherTokenStore.Load();
         if (!string.IsNullOrWhiteSpace(machineToken))
         {
+            if (UsesPersistentTokenStore) ListenTogetherTokenStore.Save(machineToken);
             if (string.IsNullOrWhiteSpace(cfg.ListenTogetherMachineToken))
                 ConfigUpdater(c => c.ListenTogetherMachineToken = machineToken);
             var me = await SendAsync(HttpMethod.Get, "/me", null, authorized: true,
