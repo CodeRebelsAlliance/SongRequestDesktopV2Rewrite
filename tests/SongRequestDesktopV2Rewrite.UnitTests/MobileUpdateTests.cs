@@ -98,9 +98,12 @@ public class MobileUpdateTests
                 ["downloadUrl"] = "https://example.invalid/SongRequest-android.apk",
             }.ToString(Formatting.None));
 
-            for (int i = 0; i < 300; i++)
+            for (int i = 0; i < 500; i++)
             {
-                if (responses.Count(r => r.Contains("updateProgress")) >= 2) break;
+                var current = responses.Where(e => e.Contains("updateProgress")).ToList();
+                if (current.Any(e => e.Contains("halfway")) &&
+                    current.Any(e => e.Contains("opening the installer")))
+                    break;
                 await Task.Delay(10);
             }
 
