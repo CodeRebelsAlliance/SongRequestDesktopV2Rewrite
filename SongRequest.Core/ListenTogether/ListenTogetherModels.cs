@@ -125,6 +125,31 @@ public sealed class ListenTogetherLobby
     public bool IsClosed { get; set; }
 }
 
+public sealed class ListenTogetherSelf
+{
+    public string MachineId { get; set; } = string.Empty;
+    public string MachineName { get; set; } = string.Empty;
+    public string FriendCode { get; set; } = string.Empty;
+    public string? AvatarUrl { get; set; }
+}
+
+public sealed class ListenTogetherFriend
+{
+    public string Id { get; set; } = string.Empty;
+    public string MachineName { get; set; } = string.Empty;
+    public string? AvatarUrl { get; set; }
+    public bool Online { get; set; }
+}
+
+public sealed class ListenTogetherFriendRequest
+{
+    public string Id { get; set; } = string.Empty;
+    public string FromDevice { get; set; } = string.Empty;
+    public string FromName { get; set; } = string.Empty;
+    public string Message { get; set; } = string.Empty;
+    public DateTime? CreatedAt { get; set; }
+}
+
 /// <summary>Public state exposed to the UI/API without leaking local paths.</summary>
 public sealed class ListenTogetherState
 {
@@ -132,6 +157,10 @@ public sealed class ListenTogetherState
     public bool Beta => true;
     public int QualityKbps { get; set; } = ListenTogetherAudioQuality.DefaultKbps;
     public ListenTogetherConnectionState Connection { get; set; } = ListenTogetherConnectionState.Disabled;
+    public ListenTogetherSelf? Self { get; set; }
+    public List<ListenTogetherFriend> Friends { get; set; } = new();
+    public List<ListenTogetherFriendRequest> Requests { get; set; } = new();
+    public List<string> Blocked { get; set; } = new();
     public ListenTogetherLobby? Lobby { get; set; }
     public string? Error { get; set; }
 }

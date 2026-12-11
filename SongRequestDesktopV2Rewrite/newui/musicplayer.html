@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="karaoke.css">
 <link rel="stylesheet" href="ai.css">
 <link rel="stylesheet" href="playersettings.css">
+<link rel="stylesheet" href="listentogether.css">
   <link rel="stylesheet" href="mobile.css">
 </head>
 <body>
@@ -40,6 +41,7 @@
       <div id="top-more-wrap">
         <button id="btn-more" class="top-btn" title="More tools" aria-haspopup="true" aria-expanded="false"><i class="fas fa-ellipsis"></i></button>
         <div id="top-more-menu" class="top-more-menu" style="display:none">
+          <button id="btn-listen-together" class="top-more-item"><i class="fas fa-headphones-simple"></i> ListenTogether <span class="beta-pill">Beta</span></button>
           <button id="btn-equalizer" class="top-more-item"><i class="fas fa-sliders"></i> Equalizer</button>
           <button id="btn-sleep-timer" class="top-more-item"><i class="fas fa-moon"></i> Sleep timer</button>
           <button id="btn-analysis" class="top-more-item"><i class="fas fa-chart-line"></i> Song analysis</button>
@@ -565,6 +567,59 @@
     </div>
   </div>
 
+  <!-- ListenTogether (beta) identity/friends panel -->
+  <div id="listen-together-modal" class="modal-overlay" style="display:none">
+    <div class="modal-panel lt-panel">
+      <div class="modal-header">
+        <div class="modal-title"><i class="fas fa-headphones-simple"></i> ListenTogether <span class="beta-pill">Beta</span></div>
+        <button id="lt-close" class="modal-close"><i class="fas fa-times"></i></button>
+      </div>
+      <div class="modal-body lt-body">
+        <div id="lt-disabled" class="lt-empty" hidden>
+          <i class="fas fa-headphones-simple"></i>
+          <p>ListenTogether is disabled. Enable the beta in Player Settings first.</p>
+          <button id="lt-enable" class="lt-btn lt-btn-accent">Enable ListenTogether (Beta)</button>
+        </div>
+        <div id="lt-content" hidden>
+          <div class="lt-identity">
+            <div id="lt-avatar" class="lt-avatar"><i class="fas fa-desktop"></i></div>
+            <div class="lt-identity-text">
+              <div id="lt-name">This machine</div>
+              <div class="lt-code-row">
+                <span id="lt-code">--------</span>
+                <button id="lt-copy-code" class="lt-link" title="Copy friend code"><i class="fas fa-copy"></i></button>
+              </div>
+            </div>
+            <button id="lt-edit-profile" class="lt-btn" title="Edit machine name and avatar"><i class="fas fa-pen"></i></button>
+          </div>
+
+          <div id="lt-profile-editor" class="lt-editor" hidden>
+            <label>Machine name <input id="lt-name-input" maxlength="64" autocomplete="off"></label>
+            <label>Avatar <input id="lt-avatar-input" type="file" accept="image/png,image/jpeg,image/webp"></label>
+            <div class="lt-editor-actions">
+              <button id="lt-profile-save" class="lt-btn lt-btn-accent">Save</button>
+              <button id="lt-profile-cancel" class="lt-btn">Cancel</button>
+            </div>
+          </div>
+
+          <div class="lt-section-head"><span><i class="fas fa-user-group"></i> Friends</span><span id="lt-friend-count" class="lt-muted"></span></div>
+          <div id="lt-friends-list" class="lt-list"></div>
+
+          <div id="lt-requests-wrap" hidden>
+            <div class="lt-section-head"><span><i class="fas fa-envelope"></i> Friend requests</span><span id="lt-request-count" class="lt-muted"></span></div>
+            <div id="lt-requests-list" class="lt-list"></div>
+          </div>
+
+          <div class="lt-add-friend">
+            <input id="lt-friend-code-input" maxlength="8" placeholder="Friend code" autocomplete="off">
+            <button id="lt-add-friend" class="lt-btn lt-btn-accent"><i class="fas fa-user-plus"></i> Add</button>
+          </div>
+          <div id="lt-status" class="lt-muted"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Keyboard shortcuts modal -->
   <div id="shortcuts-modal" class="modal-overlay" style="display:none">
     <div class="modal-panel" style="max-width:480px">
@@ -603,6 +658,7 @@
 <script src="karaoke.js"></script>
 <script src="playersettings.js"></script>
 <script src="musicplayer.js"></script>
+<script src="listentogether.js"></script>
 <script src="advancedaudio.js"></script>
 </body>
 </html>

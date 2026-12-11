@@ -1,4 +1,11 @@
+using System;
 using System.Collections.Generic;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
 using SongRequestDesktopV2Rewrite;
 using SongRequestDesktopV2Rewrite.ListenTogether;
 using Xunit;
@@ -79,6 +86,84 @@ public class ListenTogetherTests
         client.SetEnabled(false);
         Assert.False(config.ListenTogetherEnabled);
         Assert.Equal(ListenTogetherConnectionState.Disabled, client.State.Connection);
+    }
+
+    [Fact]
+    public async Task Client_RegistersMachineAndLoadsFriends()
+    {
+        var config = new Config
+        {
+            ListenTogetherEnabled = true,
+            Address = "http://backend.test",
+            ListenTogetherMachineId = Guid.NewGuid().ToString(),
+            ListenTogetherDisplayName = "Studio-PC",
+        };
+        var handler = new FakeBackend();
+        var client = new ListenTogetherClient
+        {
+            ConfigAccessor = () => config,
+            ConfigUpdater = update => update(config),
+            HttpClientOverride = new HttpClient(handler),
+        };
+
+        await client.EnsureRegisteredAsync();
+
+        Assert.Equal("token-123", config.ListenTogetherMachineToken);
+        Assert.Equal("ABCD2345", client.State.Self?.FriendCode);
+        Assert.Single(client.State.Friends);
+        Assert.Equal("Friend-PC", client.State.Friends[0].MachineName);
+        Assert.True(handler.Requests.Count >= 2); // register, friends
+    }
+
+    [Fact]
+    public async Task Client_DoesNotTouchTheNetworkWhenDisabled()
+    {
+        var config = new Config { ListenTogetherEnabled = false };
+        var handler = new FakeBackend();
+        var client = new ListenTogetherClient
+        {
+            ConfigAccessor = () => config,
+            ConfigUpdater = update => update(config),
+            HttpClientOverride = new HttpClient(handler),
+        };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.EnsureRegisteredAsync());
+        Assert.Empty(handler.Requests);
+    }
+
+    private sealed class FakeBackend : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request.Method + " " + request.RequestUri!.AbsolutePath);
+            string path = request.RequestUri.AbsolutePath;
+            string json;
+            if (path.EndsWith("/devices/register", StringComparison.Ordinal))
+            {
+                json = "{\"success\":true,\"token\":\"token-123\",\"device\":{\"id\":\"machine-1\",\"machineName\":\"Studio-PC\",\"friendCode\":\"ABCD2345\"}}";
+            }
+            else if (path.EndsWith("/me", StringComparison.Ordinal))
+            {
+                json = "{\"success\":true,\"device\":{\"id\":\"machine-1\",\"machineName\":\"Studio-PC\",\"friendCode\":\"ABCD2345\"}}";
+            }
+            else if (path.EndsWith("/friends", StringComparison.Ordinal))
+            {
+                json = "{\"success\":true,\"friends\":[{\"id\":\"machine-2\",\"machineName\":\"Friend-PC\",\"online\":true}],\"requests\":[],\"blocked\":[]}";
+            }
+            else
+            {
+                json = "{\"success\":true}";
+            }
+
+            await Task.Yield();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+        }
     }
 
     [Fact]

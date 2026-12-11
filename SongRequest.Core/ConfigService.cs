@@ -75,6 +75,10 @@ namespace SongRequestDesktopV2Rewrite;
         private bool _karaokeMode = false;
         private bool _listenTogetherEnabled = false;
         private int _listenTogetherQualityKbps = 320;
+        private string _listenTogetherMachineId = string.Empty;
+        private string _listenTogetherMachineToken = string.Empty;
+        private string _listenTogetherDisplayName = string.Empty;
+        private string _listenTogetherAvatarUrl = string.Empty;
         private bool _playKaraokeVersions = false;
         private bool _enhancedVocalRemoval = false;
         private string _aiVocalModelId = AiVocalModelCatalog.DefaultId;
@@ -528,6 +532,34 @@ namespace SongRequestDesktopV2Rewrite;
             get => _listenTogetherQualityKbps;
             set => SetField(ref _listenTogetherQualityKbps,
                 ListenTogetherAudioQuality.Normalize(value));
+        }
+
+        /// <summary>Stable machine identity used by ListenTogether (generated once).</summary>
+        public string ListenTogetherMachineId
+        {
+            get => _listenTogetherMachineId;
+            set => SetField(ref _listenTogetherMachineId, value ?? string.Empty);
+        }
+
+        /// <summary>Backend-issued machine token. Never shown in the UI or logs.</summary>
+        public string ListenTogetherMachineToken
+        {
+            get => _listenTogetherMachineToken;
+            set => SetField(ref _listenTogetherMachineToken, value ?? string.Empty);
+        }
+
+        /// <summary>Machine display name (the user identity in a lobby).</summary>
+        public string ListenTogetherDisplayName
+        {
+            get => _listenTogetherDisplayName;
+            set => SetField(ref _listenTogetherDisplayName, value ?? string.Empty);
+        }
+
+        /// <summary>Public/backend URL for the machine avatar.</summary>
+        public string ListenTogetherAvatarUrl
+        {
+            get => _listenTogetherAvatarUrl;
+            set => SetField(ref _listenTogetherAvatarUrl, value ?? string.Empty);
         }
 
         /// <summary>

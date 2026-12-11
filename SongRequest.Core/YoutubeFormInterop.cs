@@ -1415,7 +1415,15 @@ public partial class YoutubeFormInterop
                 case "listenTogetherGetState":
                 case "listenTogetherSetEnabled":
                 case "listenTogetherSetQuality":
-                    result = HandleListenTogetherCommand(method, msg);
+                case "listenTogetherEnsureRegistered":
+                case "listenTogetherUpdateProfile":
+                case "listenTogetherGetFriends":
+                case "listenTogetherAddFriend":
+                case "listenTogetherAcceptFriend":
+                case "listenTogetherRemoveFriend":
+                case "listenTogetherBlockFriend":
+                case "listenTogetherUnblockFriend":
+                    result = await HandleListenTogetherCommandAsync(method, msg);
                     break;
 
                 case "musicShareStart":

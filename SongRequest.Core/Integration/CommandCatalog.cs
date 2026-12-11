@@ -289,6 +289,14 @@ public static class CommandCatalog
         Add("listenTogetherGetState", "ListenTogether", "Read the beta flag, listener quality and lobby state.", null);
         Add("listenTogetherSetEnabled", "ListenTogether", "Enable or disable the ListenTogether beta feature.", new[] { "enabled" });
         Add("listenTogetherSetQuality", "ListenTogether", "Set the listener stream quality in kbps (192/256/320/510; default 320).", new[] { "kbps" });
+        Add("listenTogetherEnsureRegistered", "ListenTogether", "Register this machine or refresh its ListenTogether profile.", new[] { "machineName", "avatar" });
+        Add("listenTogetherUpdateProfile", "ListenTogether", "Update the machine display name/avatar.", new[] { "machineName", "avatar" });
+        Add("listenTogetherGetFriends", "ListenTogether", "List friends, pending requests and blocked machines.", null);
+        Add("listenTogetherAddFriend", "ListenTogether", "Send a friend request by friend code.", new[] { "friendCode", "message" });
+        Add("listenTogetherAcceptFriend", "ListenTogether", "Accept a pending friend request.", new[] { "requestId" });
+        Add("listenTogetherRemoveFriend", "ListenTogether", "Remove a friend.", new[] { "friendId" });
+        Add("listenTogetherBlockFriend", "ListenTogether", "Block a machine.", new[] { "machineId", "reason" });
+        Add("listenTogetherUnblockFriend", "ListenTogether", "Unblock a machine.", new[] { "machineId" });
 
         return list
             .GroupBy(c => c.Name, StringComparer.Ordinal)
