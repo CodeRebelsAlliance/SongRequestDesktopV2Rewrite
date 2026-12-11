@@ -53,6 +53,12 @@
     lobbyMaxInput: document.getElementById('lt-lobby-max-input'),
     lobbySettingsSave: document.getElementById('lt-lobby-settings-save'),
     lobbySettingsCancel: document.getElementById('lt-lobby-settings-cancel'),
+    relayStart: document.getElementById('lt-relay-start'),
+    relayStop: document.getElementById('lt-relay-stop'),
+    listenStart: document.getElementById('lt-listen-start'),
+    listenStop: document.getElementById('lt-listen-stop'),
+    listenerVolume: document.getElementById('lt-listener-volume'),
+    relayStatus: document.getElementById('lt-relay-status'),
     memberCount: document.getElementById('lt-member-count'),
     members: document.getElementById('lt-members-list'),
     inviteWrap: document.getElementById('lt-invite-wrap'),
@@ -286,9 +292,22 @@
     els.lobbyMaxInput.value = String(lobby.maxMembers || 8);
 
     var canSettings = has('lobby.settings');
+    var isHost = lobby.hostMachineId === (state.self && state.self.machineId);
     els.lobbySettingsToggle.hidden = !canSettings;
     els.lobbyEnd.hidden = String(state.myRole || '').toLowerCase() !== 'owner';
     els.lobbyLeave.textContent = els.lobbyEnd.hidden ? 'Leave' : 'Leave / end';
+
+    els.relayStart.hidden = !isHost || !!state.isRelayLive;
+    els.relayStop.hidden = !isHost || !state.isRelayLive;
+    els.listenStart.hidden = isHost || !!state.isListening;
+    els.listenStop.hidden = isHost || !state.isListening;
+    els.listenerVolume.hidden = isHost;
+    els.listenerVolume.value = String(Math.round((state.listenerVolume == null ? 1 : state.listenerVolume) * 100));
+    els.relayStatus.textContent = state.relayError
+      ? state.relayError
+      : state.isRelayLive
+        ? 'Streaming live'
+        : state.isListening ? 'Listening to host' : '';
 
     var members = lobby.members || [];
     els.memberCount.textContent = members.length + ' / ' + (lobby.maxMembers || 8);
@@ -604,6 +623,54 @@
       setStatus('Lobby settings saved.');
     } catch (error) {
       setStatus(error.message || 'Could not save the lobby settings.', true);
+    }
+  });
+
+  els.relayStart.addEventListener('click', async function () {
+    try {
+      applyResult(await request('listenTogetherStartRelay', {
+        lobbyId: state.lobby.id,
+      }, 30000));
+    } catch (error) {
+      setStatus(error.message || 'Could not start the stream.', true);
+    }
+  });
+
+  els.relayStop.addEventListener('click', async function () {
+    try {
+      applyResult(await request('listenTogetherStopRelay'));
+    } catch (error) {
+      setStatus(error.message || 'Could not stop the stream.', true);
+    }
+  });
+
+  els.listenStart.addEventListener('click', async function () {
+    try {
+      var result = await request('listenTogetherStartListening', {
+        lobbyId: state.lobby.id,
+      }, 30000);
+      applyResult(result);
+      if (!result.success) setStatus('The relay is not ready yet.', true);
+    } catch (error) {
+      setStatus(error.message || 'Could not start listening.', true);
+    }
+  });
+
+  els.listenStop.addEventListener('click', async function () {
+    try {
+      applyResult(await request('listenTogetherStopListening'));
+    } catch (error) {
+      setStatus(error.message || 'Could not stop listening.', true);
+    }
+  });
+
+  els.listenerVolume.addEventListener('change', async function () {
+    try {
+      applyResult(await request('listenTogetherSetListenerVolume', {
+        volume: parseInt(els.listenerVolume.value, 10) / 100,
+      }));
+    } catch (error) {
+      setStatus(error.message || 'Could not change the volume.', true);
     }
   });
 

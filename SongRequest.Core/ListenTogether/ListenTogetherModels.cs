@@ -122,6 +122,7 @@ public sealed class ListenTogetherQueueItem
     public string Album { get; set; } = string.Empty;
     public long DurationMs { get; set; }
     public string? ArtworkUrl { get; set; }
+    public string? AudioUrl { get; set; }
     public string FileKey { get; set; } = string.Empty;
     public string AddedByMachineId { get; set; } = string.Empty;
     public string AddedByName { get; set; } = string.Empty;
@@ -234,5 +235,9 @@ public sealed class ListenTogetherState
     public ListenTogetherLobby? Lobby { get; set; }
     public ListenTogetherRole MyRole { get; set; } = ListenTogetherRole.Member;
     public List<ListenTogetherCapability> Capabilities { get; set; } = new();
+    public bool IsRelayLive { get; set; }
+    public bool IsListening { get; set; }
+    public float ListenerVolume { get; set; } = 1f;
+    public string? RelayError { get; set; }
     public string? Error { get; set; }
 }

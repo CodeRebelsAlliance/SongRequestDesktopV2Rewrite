@@ -18,6 +18,8 @@ test('player page loads the ListenTogether beta panel', () => {
     'lt-tab-friends', 'lt-tab-queue', 'lt-lobby-create', 'lt-lobby-join',
     'lt-members-list', 'lt-permission-panel', 'lt-search-input',
     'lt-search-results', 'lt-queue-list', 'lt-queue-clear',
+    'lt-relay-start', 'lt-relay-stop', 'lt-listen-start', 'lt-listen-stop',
+    'lt-listener-volume', 'lt-relay-status',
   ]) {
     assert.ok(html.includes(`id="${id}"`), `missing #${id}`);
   }
@@ -46,6 +48,9 @@ test('lobby panel is gated by permissions and sends wire capability names', () =
   assert.match(js, /listenTogetherAddToQueue/);
   assert.match(js, /listenTogetherPublishLibrary/);
   assert.match(js, /Queued by/);
+  assert.match(js, /listenTogetherStartRelay/);
+  assert.match(js, /listenTogetherStartListening/);
+  assert.match(js, /isRelayLive/);
 });
 
 test('desktop client and catalog expose the M2 lobby commands', () => {

@@ -317,6 +317,11 @@ public static class CommandCatalog
         Add("listenTogetherMoveQueueItem", "ListenTogether", "Move a shared queue item to a position.", new[] { "lobbyId", "itemId", "position", "expectedVersion" });
         Add("listenTogetherClearQueue", "ListenTogether", "Clear the shared queue.", new[] { "lobbyId", "expectedVersion" });
         Add("listenTogetherGetQueue", "ListenTogether", "Refresh the shared queue snapshot.", new[] { "lobbyId" });
+        Add("listenTogetherStartRelay", "ListenTogether", "Start publishing the host-mixed audio stream.", new[] { "lobbyId" });
+        Add("listenTogetherStopRelay", "ListenTogether", "Stop publishing the host stream.", null);
+        Add("listenTogetherStartListening", "ListenTogether", "Play the host's relay stream.", new[] { "lobbyId" });
+        Add("listenTogetherStopListening", "ListenTogether", "Stop playing the relay stream.", null);
+        Add("listenTogetherSetListenerVolume", "ListenTogether", "Set relay playback volume (0..1).", new[] { "volume" });
 
         return list
             .GroupBy(c => c.Name, StringComparer.Ordinal)

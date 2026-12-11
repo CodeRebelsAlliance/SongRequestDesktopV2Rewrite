@@ -655,6 +655,15 @@
                 </div>
               </div>
 
+              <div class="lt-audio-bar">
+                <button id="lt-relay-start" class="lt-btn lt-btn-accent"><i class="fas fa-tower-broadcast"></i> Go live</button>
+                <button id="lt-relay-stop" class="lt-btn" hidden><i class="fas fa-stop"></i> Stop stream</button>
+                <button id="lt-listen-start" class="lt-btn lt-btn-accent"><i class="fas fa-headphones"></i> Listen</button>
+                <button id="lt-listen-stop" class="lt-btn" hidden><i class="fas fa-stop"></i> Stop</button>
+                <input id="lt-listener-volume" type="range" min="0" max="100" value="100" title="Relay volume">
+                <span id="lt-relay-status" class="lt-muted"></span>
+              </div>
+
               <div class="lt-section-head"><span><i class="fas fa-user-group"></i> Members</span><span id="lt-member-count" class="lt-muted"></span></div>
               <div id="lt-members-list" class="lt-list"></div>
 

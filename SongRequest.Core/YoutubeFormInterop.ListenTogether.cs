@@ -10,6 +10,10 @@ public partial class YoutubeFormInterop
     private ListenTogetherClient? _listenTogetherClient;
     private ListenTogetherLibraryService? _listenTogetherLibrary;
     private ListenTogetherHostCoordinator? _listenTogetherHost;
+    private ListenTogetherAudioRelay? _listenTogetherRelay;
+    private ListenTogetherListenerAudioPlayer? _listenTogetherListener;
+    private string? _relayLobbyId;
+    private bool _stoppingListenTogetherAudio;
 
     private ListenTogetherClient ListenTogether
     {
@@ -23,6 +27,7 @@ public partial class YoutubeFormInterop
                     try
                     {
                         if (state.Lobby != null) ApplyListenTogetherLobby(state.Lobby);
+                        else if (!_stoppingListenTogetherAudio) StopListenTogetherAudio();
                         MusicPlayerSendEvent("listenTogetherState", CamelCase(state));
                     }
                     catch { }
@@ -43,11 +48,83 @@ public partial class YoutubeFormInterop
             _ytForm.Music, ListenTogetherLibrary,
             () => ConfigService.Instance.Current?.ListenTogetherMachineId);
 
+    private ListenTogetherAudioRelay ListenTogetherRelay
+    {
+        get
+        {
+            if (_listenTogetherRelay == null)
+            {
+                _listenTogetherRelay = new ListenTogetherAudioRelay(
+                    _ytForm.Music, ListenTogether);
+                _listenTogetherRelay.StatusChanged += () =>
+                {
+                    ListenTogether.SetRelayStatus(
+                        _listenTogetherRelay.IsLive, _listenTogetherRelay.LastError);
+                    if (!_listenTogetherRelay.IsLive &&
+                        !string.IsNullOrWhiteSpace(_listenTogetherRelay.LastError))
+                        _relayLobbyId = null;
+                    NotifyListenTogetherState();
+                };
+            }
+            return _listenTogetherRelay;
+        }
+    }
+
+    private ListenTogetherListenerAudioPlayer ListenTogetherListener
+    {
+        get
+        {
+            if (_listenTogetherListener == null)
+            {
+                _listenTogetherListener = new ListenTogetherListenerAudioPlayer();
+                _listenTogetherListener.StatusChanged += () =>
+                {
+                    ListenTogether.SetListeningStatus(
+                        _listenTogetherListener.IsPlaying,
+                        _listenTogetherListener.LastError);
+                    NotifyListenTogetherState();
+                };
+            }
+            return _listenTogetherListener;
+        }
+    }
+
+    private void StopListenTogetherAudio()
+    {
+        if (_stoppingListenTogetherAudio) return;
+        _stoppingListenTogetherAudio = true;
+        try
+        {
+            _listenTogetherRelay?.Stop();
+            _listenTogetherListener?.Stop();
+            _relayLobbyId = null;
+            ListenTogether.SetRelayStatus(false);
+            ListenTogether.SetListeningStatus(false);
+        }
+        finally
+        {
+            _stoppingListenTogetherAudio = false;
+        }
+    }
+
+    private void StartHostRelayIfNeeded()
+    {
+        var lobby = ListenTogether.State.Lobby;
+        if (lobby == null || lobby.IsClosed) return;
+        string? self = ConfigService.Instance.Current?.ListenTogetherMachineId;
+        if (!string.Equals(lobby.HostMachineId, self, StringComparison.Ordinal)) return;
+        if (_relayLobbyId == lobby.Id && _listenTogetherRelay != null) return;
+        _relayLobbyId = lobby.Id;
+        ListenTogetherRelay.Start(lobby.Id, lobby.QualityKbps);
+    }
+
     private void ApplyListenTogetherLobby(ListenTogetherLobby? lobby)
     {
         if (lobby == null || lobby.IsClosed) return;
         try { RunOnUi(() => ListenTogetherHost.Apply(lobby)); } catch { }
         _ = ListenTogetherLibrary.UploadQueueArtworkAsync(lobby.Id, lobby);
+        _ = ListenTogetherLibrary.UploadQueueAudioAsync(lobby.Id, lobby, lobby.QualityKbps);
+        StartHostRelayIfNeeded();
     }
 
     /// <summary>
@@ -68,6 +145,7 @@ public partial class YoutubeFormInterop
                 {
                     bool enabled = msg["enabled"]?.ToObject<bool>() ?? false;
                     ListenTogether.SetEnabled(enabled);
+                    if (!enabled) StopListenTogetherAudio();
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
                 }
@@ -163,11 +241,13 @@ public partial class YoutubeFormInterop
 
                 case "listenTogetherLeaveLobby":
                     await ListenTogether.LeaveLobbyAsync(msg["lobbyId"]?.ToString());
+                    StopListenTogetherAudio();
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
 
                 case "listenTogetherEndLobby":
                     await ListenTogether.EndLobbyAsync(msg["lobbyId"]?.ToString());
+                    StopListenTogetherAudio();
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
 
@@ -276,6 +356,56 @@ public partial class YoutubeFormInterop
                     ApplyListenTogetherLobby(ListenTogether.State.Lobby);
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherStartRelay":
+                {
+                    var lobby = ListenTogether.State.Lobby;
+                    if (lobby == null) throw new InvalidOperationException("Join a lobby first.");
+                    string? self = ConfigService.Instance.Current?.ListenTogetherMachineId;
+                    if (!string.Equals(lobby.HostMachineId, self, StringComparison.Ordinal))
+                        throw new InvalidOperationException("Only the host publishes audio.");
+                    _relayLobbyId = lobby.Id;
+                    ListenTogetherRelay.Start(lobby.Id, lobby.QualityKbps);
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+                }
+
+                case "listenTogetherStopRelay":
+                    _listenTogetherRelay?.Stop();
+                    _relayLobbyId = null;
+                    ListenTogether.SetRelayStatus(false);
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherStartListening":
+                {
+                    var lobby = ListenTogether.State.Lobby;
+                    if (lobby == null) throw new InvalidOperationException("Join a lobby first.");
+                    string token = await ListenTogether.GetStreamTokenAsync(lobby.Id);
+                    float volume = ConfigService.Instance.Current?.ListenTogetherListenerVolume ?? 1f;
+                    ListenTogetherListener.Volume = volume;
+                    bool started = ListenTogetherListener.Start(
+                        ListenTogether.BuildStreamUrl(lobby.Id, token));
+                    ListenTogether.SetListeningStatus(started, ListenTogetherListener.LastError);
+                    NotifyListenTogetherState();
+                    return new { success = started, state = CamelCase(ListenTogether.State) };
+                }
+
+                case "listenTogetherStopListening":
+                    _listenTogetherListener?.Stop();
+                    ListenTogether.SetListeningStatus(false);
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherSetListenerVolume":
+                {
+                    float volume = (float)(msg["volume"]?.ToObject<double>() ?? 1.0);
+                    ListenTogether.SetListenerVolume(volume);
+                    if (_listenTogetherListener != null)
+                        _listenTogetherListener.Volume = volume;
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+                }
 
                 default:
                     return new { error = $"Unknown ListenTogether command: {method}" };

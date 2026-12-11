@@ -129,7 +129,14 @@ public sealed class MusicEngine : IDisposable
     }
 
     private IAudioSource OpenPlaybackSource(string path)
-        => AudioSourceFactory.OpenForPlayback(path, Format.SampleRate, Format.Channels);
+        => AudioSourceFactory.IsStreamPath(path)
+            ? AudioSourceFactory.OpenStream(path, Format.SampleRate, Format.Channels)
+            : AudioSourceFactory.OpenForPlayback(path, Format.SampleRate, Format.Channels);
+
+    /// <summary>Local files must exist; HTTP relay rows are always "present".</summary>
+    private static bool IsPlayablePath(string? path)
+        => !string.IsNullOrWhiteSpace(path) &&
+           (AudioSourceFactory.IsStreamPath(path) || System.IO.File.Exists(path));
 
     /// <summary>Target loudness in LUFS used by volume normalization.</summary>
     public double TargetLoudness { get; set; } = -14.0;
@@ -674,7 +681,7 @@ public sealed class MusicEngine : IDisposable
     {
         try
         {
-            if (!System.IO.File.Exists(song.songPath)) return;
+            if (!IsPlayablePath(song.songPath)) return;
 
             using var reader = AudioSourceFactory.Open(song.songPath);
             float[] buffer = new float[reader.WaveFormat.SampleRate * reader.WaveFormat.Channels];
@@ -931,7 +938,7 @@ public sealed class MusicEngine : IDisposable
         Song? next = null;
         if (Queue.Count > 1) next = Queue[1];
         else if (HasAutoplayNext) next = AutoplayQueue[0];
-        if (next == null || !System.IO.File.Exists(next.songPath)) return;
+        if (next == null || !IsPlayablePath(next.songPath)) return;
 
         lock (_prefetchGate)
         {
@@ -954,7 +961,7 @@ public sealed class MusicEngine : IDisposable
             try
             {
                 var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
-                if (!System.IO.File.Exists(path))
+                if (!IsPlayablePath(path))
                 {
                     lock (_prefetchGate) _prefetchBusy = 0;
                     return;
@@ -1161,7 +1168,7 @@ public sealed class MusicEngine : IDisposable
             return;
         }
 
-        if (!System.IO.File.Exists(s.songPath))
+        if (!IsPlayablePath(s.songPath))
         {
             // A stale library/playlist/artist row must not kill the current audio
             // or silently look like a dead button. Drop the row and, when idle,
@@ -1171,7 +1178,7 @@ public sealed class MusicEngine : IDisposable
 
             if (!IsPlaybackActive)
             {
-                var next = Queue.FirstOrDefault(candidate => System.IO.File.Exists(candidate.songPath));
+                var next = Queue.FirstOrDefault(candidate => IsPlayablePath(candidate.songPath));
                 if (next != null && skipped < 100)
                 {
                     PlaySong(next, fromHistory, skipped + 1);
@@ -1220,14 +1227,14 @@ public sealed class MusicEngine : IDisposable
             var path = await ResolvePlaybackPathAsync(song, cts.Token).ConfigureAwait(false);
             cts.Token.ThrowIfCancellationRequested();
             if (request != System.Threading.Volatile.Read(ref _playRequestVersion)) return;
-            if (!System.IO.File.Exists(path))
+            if (!IsPlayablePath(path))
             {
                 bool removed = RemoveSongFromQueue(song);
                 if (removed && _bulkUpdateDepth == 0) QueueChanged?.Invoke(this, EventArgs.Empty);
 
                 if (!IsPlaybackActive)
                 {
-                    var next = Queue.FirstOrDefault(candidate => System.IO.File.Exists(candidate.songPath));
+                    var next = Queue.FirstOrDefault(candidate => IsPlayablePath(candidate.songPath));
                     if (next != null)
                     {
                         PlaySong(next, fromHistory);
@@ -1305,13 +1312,13 @@ public sealed class MusicEngine : IDisposable
     /// </summary>
     public async Task<bool> RestoreCurrentSongAsync(Song song, TimeSpan position, bool autoPlay = false)
     {
-        if (song == null || string.IsNullOrWhiteSpace(song.songPath) || !System.IO.File.Exists(song.songPath))
+        if (song == null || !IsPlayablePath(song.songPath))
             return false;
 
         try
         {
             var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
-            if (!System.IO.File.Exists(path)) return false;
+            if (!IsPlayablePath(path)) return false;
             var reader = OpenPlaybackSource(path);
             RunOnUiThread(() => StartPlayback(reader, position, autoPlay, fromHistory: true));
             return true;
@@ -1621,7 +1628,7 @@ public sealed class MusicEngine : IDisposable
             if (song == null) return;
             var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch)) return;
-            if (!System.IO.File.Exists(path)) { StopPlayback(); QueueEmptied?.Invoke(); return; }
+            if (!IsPlayablePath(path)) { StopPlayback(); QueueEmptied?.Invoke(); return; }
             var reader = OpenPlaybackSource(path);
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
             {
@@ -1934,7 +1941,7 @@ public sealed class MusicEngine : IDisposable
     private async System.Threading.Tasks.Task<bool> CrossfadeToSong(Song nextSong, double fadeSeconds = -1)
     {
         if (CurrentReader == null) return false;
-        if (!System.IO.File.Exists(nextSong.songPath)) return false;
+        if (!IsPlayablePath(nextSong.songPath)) return false;
         int epoch = System.Threading.Volatile.Read(ref _playbackEpoch);
 
         // Loudness analysis is slow (seconds). It must never delay the fade: start
@@ -2107,7 +2114,7 @@ public sealed class MusicEngine : IDisposable
                 var nextSong = Queue[1];
                 try
                 {
-                    if (!System.IO.File.Exists(nextSong.songPath))
+                    if (!IsPlayablePath(nextSong.songPath))
                         throw new System.IO.FileNotFoundException("Track file is missing.", nextSong.songPath);
 
                     if (LoudnessNormalizationEnabled && nextSong.PerceivedLoudness < 0)
@@ -2597,7 +2604,7 @@ public sealed class MusicEngine : IDisposable
                 return;
             }
 
-            if (Queue.Count > 0 && System.IO.File.Exists(Queue[0].songPath))
+            if (Queue.Count > 0 && IsPlayablePath(Queue[0].songPath))
             {
                 PlaySong(Queue[0]);
             }

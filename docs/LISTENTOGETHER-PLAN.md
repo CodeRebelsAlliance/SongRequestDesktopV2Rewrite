@@ -1,10 +1,10 @@
 # SongRequest ListenTogether — Milestone Plan
 
 Status: **accepted 2026-12-11 — implementation started (M0)**
-Progress: M0–M3 implemented and verified (feature flag, protocol/domain
+Progress: M0–M4 implemented and verified (feature flag, protocol/domain
 skeleton, machine identity/friends, lobby lifecycle, roles and granular
-permissions, shared library catalog, federated search and versioned queue);
-M4 is next.
+permissions, shared library catalog, federated search and versioned queue,
+host-mixed Ogg/Opus relay with source upload and desktop listening); M5 is next.
 Feature: **SongRequest ListenTogether** (beta)
 Repositories: `SongRequestDesktopV2Rewrite` (desktop/core) and
 `../NewSongRequests` (Flask backend + web client)

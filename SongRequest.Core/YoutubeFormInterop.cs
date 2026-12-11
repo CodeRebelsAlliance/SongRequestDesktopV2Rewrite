@@ -1443,6 +1443,11 @@ public partial class YoutubeFormInterop
                 case "listenTogetherMoveQueueItem":
                 case "listenTogetherClearQueue":
                 case "listenTogetherGetQueue":
+                case "listenTogetherStartRelay":
+                case "listenTogetherStopRelay":
+                case "listenTogetherStartListening":
+                case "listenTogetherStopListening":
+                case "listenTogetherSetListenerVolume":
                     result = await HandleListenTogetherCommandAsync(method, msg);
                     break;
 

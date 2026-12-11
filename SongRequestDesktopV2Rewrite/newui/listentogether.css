@@ -54,6 +54,9 @@
 .lt-lobby-title { min-width: 0; }
 #lt-lobby-name-label { color: #f0f0f0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-lobby-actions { display: flex; gap: 5px; flex: 0 0 auto; }
+.lt-audio-bar { display: flex; align-items: center; gap: 6px; padding: 8px; border: 1px solid #2c2c2c; border-radius: 9px; background: #181818; }
+.lt-audio-bar input[type="range"] { flex: 1; min-width: 60px; accent-color: #5b8def; }
+.lt-audio-bar .lt-muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-btn-danger { border-color: rgba(220, 90, 90, .45); color: #e79a9a; }
 .lt-btn-danger:hover { background: rgba(220, 90, 90, .15); border-color: rgba(220, 90, 90, .7); color: #ffb3b3; }
 .lt-create-grid { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; }

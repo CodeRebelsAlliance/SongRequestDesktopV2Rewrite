@@ -14,6 +14,7 @@ public static class ListenTogetherProtocol
     public const int Version = 1;
     public const string ApiPrefix = "/api/listentogether/v1";
     public const string WebSocketPath = ApiPrefix + "/ws";
+    public const int RelayPort = 5001;
     public const int MaxControlFrameBytes = 256 * 1024;
     public const int MaxAudioFrameBytes = 64 * 1024;
 

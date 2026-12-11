@@ -27,7 +27,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
     /// track is buffered entirely in RAM (a one-hour stereo float stream is
     /// ~600 MB); cap the producer at roughly 8 MiB queued instead.
     /// </summary>
-    private const int MaxQueuedChunks = 128;
+    private const int DefaultMaxQueuedChunks = 128;
 
     private readonly string _path;
     private readonly string _ffmpegPath;
@@ -36,6 +36,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
     private readonly long _bytesPerSecond;
     private readonly TimeSpan _totalTime;
     private readonly long _totalBytes;
+    private readonly int _maxQueuedChunks;
 
     private readonly ConcurrentQueue<byte[]> _chunks = new();
     private readonly SemaphoreSlim _chunkSignal = new(0);
@@ -65,12 +66,15 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
         string ffmpegPath,
         string? ffprobePath,
         int targetSampleRate = 0,
-        int targetChannels = 0)
+        int targetChannels = 0,
+        bool probe = true,
+        int maxQueuedChunks = DefaultMaxQueuedChunks)
     {
+        _maxQueuedChunks = Math.Max(2, maxQueuedChunks);
         _path = path;
         _ffmpegPath = ffmpegPath;
 
-        var info = FFmpegProbe.Probe(ffprobePath, path);
+        var info = probe ? FFmpegProbe.Probe(ffprobePath, path) : null;
         _sampleRate = targetSampleRate > 0
             ? targetSampleRate
             : info.HasValue && info.Value.SampleRate > 0 ? info.Value.SampleRate : 44100;
@@ -80,7 +84,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
         _bytesPerSecond = (long)_sampleRate * _channels * 4;
 
         var duration = info?.Duration ?? TimeSpan.Zero;
-        if (duration <= TimeSpan.Zero)
+        if (probe && duration <= TimeSpan.Zero)
             duration = FFmpegProbe.TryDurationFromTagLib(path);
         _totalTime = duration > TimeSpan.Zero ? duration : TimeSpan.Zero;
         _totalBytes = _totalTime > TimeSpan.Zero ? (long)(_totalTime.TotalSeconds * _bytesPerSecond) : 0;
@@ -294,7 +298,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
                 if (usable > 0)
                 {
                     while (!_disposed && generation == _generation &&
-                           System.Threading.Volatile.Read(ref _queuedChunks) >= MaxQueuedChunks)
+                           System.Threading.Volatile.Read(ref _queuedChunks) >= _maxQueuedChunks)
                         System.Threading.Thread.Sleep(15);
                     if (_disposed || generation != _generation) break;
 

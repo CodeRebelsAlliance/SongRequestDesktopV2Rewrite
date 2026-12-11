@@ -21,6 +21,7 @@ public sealed class ListenTogetherLibraryService
     private readonly Func<string?> _selfMachineId;
     private readonly Func<string?> _selfMachineName;
     private readonly HashSet<string> _artworkUploaded = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _audioUploaded = new(StringComparer.Ordinal);
 
     public ListenTogetherLibraryService(LibraryService library, ListenTogetherClient client,
         Func<string?> selfMachineId, Func<string?> selfMachineName)
@@ -94,6 +95,75 @@ public sealed class ListenTogetherLibraryService
         {
             PerceivedLoudness = found.PerceivedLoudness,
         };
+    }
+
+    /// <summary>Encodes and uploads source audio for local rows in the queue.</summary>
+    public async Task UploadQueueAudioAsync(string lobbyId, ListenTogetherLobby? lobby,
+        int qualityKbps, CancellationToken cancellationToken = default)
+    {
+        if (lobby == null) return;
+        string? self = _selfMachineId();
+        foreach (var item in lobby.Queue.Where(item =>
+                     string.Equals(item.SourceMachineId, self, StringComparison.Ordinal)))
+        {
+            string key = lobbyId + "|" + item.SongId;
+            if (!_audioUploaded.Add(key)) continue;
+            LibrarySong? song;
+            lock (_library.Data) song = _library.Data.FindSong(item.SongId);
+            if (song == null || !File.Exists(song.FilePath))
+            {
+                _audioUploaded.Remove(key);
+                continue;
+            }
+            try
+            {
+                byte[] encoded = await EncodeOpusAsync(song.FilePath, qualityKbps,
+                    cancellationToken).ConfigureAwait(false);
+                if (encoded.Length == 0)
+                {
+                    _audioUploaded.Remove(key);
+                    continue;
+                }
+                await _client.UploadMediaAsync(lobbyId, item.SongId, encoded,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch
+            {
+                _audioUploaded.Remove(key);
+                // The host falls back to skipping unavailable remote sources.
+            }
+        }
+    }
+
+    private static async Task<byte[]> EncodeOpusAsync(string path, int qualityKbps,
+        CancellationToken ct)
+    {
+        string ffmpeg = FFmpegLocator.FindFfmpeg()
+            ?? throw new FileNotFoundException("FFmpeg is required for ListenTogether.");
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = ffmpeg,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        void Arg(string value) => psi.ArgumentList.Add(value);
+        Arg("-hide_banner"); Arg("-loglevel"); Arg("error");
+        Arg("-i"); Arg(path);
+        Arg("-vn"); Arg("-sn"); Arg("-dn");
+        Arg("-c:a"); Arg("libopus");
+        Arg("-b:a"); Arg($"{ListenTogetherAudioQuality.Normalize(qualityKbps)}k");
+        Arg("-ar"); Arg("48000"); Arg("-ac"); Arg("2");
+        Arg("-f"); Arg("ogg"); Arg("pipe:1");
+        using var process = System.Diagnostics.Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to start FFmpeg.");
+        process.ErrorDataReceived += (_, _) => { };
+        process.BeginErrorReadLine();
+        using var output = new MemoryStream();
+        await process.StandardOutput.BaseStream.CopyToAsync(output, ct).ConfigureAwait(false);
+        await process.WaitForExitAsync(ct).ConfigureAwait(false);
+        return output.ToArray();
     }
 
     /// <summary>Uploads cached artwork for local rows in the shared queue.</summary>

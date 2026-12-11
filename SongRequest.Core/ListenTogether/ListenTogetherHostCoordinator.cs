@@ -49,13 +49,21 @@ public sealed class ListenTogetherHostCoordinator
                 string.Equals(row.ListenTogetherItemId, item.Id, StringComparison.Ordinal));
             if (song == null)
             {
-                // Remote sources need the M4 audio relay; the host can only play
-                // its own files until then.
-                if (!string.Equals(item.SourceMachineId, _selfMachineId(),
+                if (string.Equals(item.SourceMachineId, _selfMachineId(),
                         StringComparison.Ordinal))
-                    continue;
-                song = _library.ResolveLocalSong(item.SongId);
-                if (song == null) continue;
+                {
+                    song = _library.ResolveLocalSong(item.SongId);
+                    if (song == null) continue;
+                }
+                else
+                {
+                    // The source member uploads encoded audio ahead of time; the
+                    // host streams it directly through FFmpeg.
+                    if (string.IsNullOrWhiteSpace(item.AudioUrl)) continue;
+                    song = new Song(item.Title, item.Artist, null,
+                        TimeSpan.FromMilliseconds(Math.Max(0, item.DurationMs)),
+                        item.AudioUrl);
+                }
                 ApplyMetadata(song, item);
                 _music.AddSong(song);
             }
@@ -91,12 +99,17 @@ public sealed class ListenTogetherHostCoordinator
         }
     }
 
-    private static void ApplyMetadata(Song song, ListenTogetherQueueItem item)
+    private void ApplyMetadata(Song song, ListenTogetherQueueItem item)
     {
         song.ListenTogetherItemId = item.Id;
         song.ListenTogetherSourceMachineId = item.SourceMachineId;
         song.ListenTogetherSourceMachineName = item.SourceMachineName;
         song.ListenTogetherAddedByName = item.AddedByName;
+        if (!string.IsNullOrWhiteSpace(item.AudioUrl) &&
+            AudioSourceFactory.IsStreamPath(item.AudioUrl) &&
+            !string.Equals(song.songPath, item.AudioUrl, StringComparison.Ordinal) &&
+            !_music.IsPlaying)
+            song.songPath = item.AudioUrl;
         if (!string.IsNullOrWhiteSpace(item.Title)) song.Title = item.Title;
         if (!string.IsNullOrWhiteSpace(item.Artist)) song.Artist = item.Artist;
         if (item.DurationMs > 0)

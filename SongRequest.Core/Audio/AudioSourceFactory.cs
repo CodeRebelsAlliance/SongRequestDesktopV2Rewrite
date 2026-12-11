@@ -29,6 +29,20 @@ public static class AudioSourceFactory
     public static IAudioSource OpenForPlayback(string path, int sampleRate, int channels)
         => Provider?.Invoke(path) ?? OpenWithFFmpeg(path, sampleRate, channels);
 
+    /// <summary>Opens a live HTTP stream without probing (duration/seek are unknown).</summary>
+    public static IAudioSource OpenStream(string url, int sampleRate = 48000, int channels = 2)
+    {
+        var ffmpeg = FFmpegLocator.FindFfmpeg()
+            ?? throw new System.IO.FileNotFoundException(
+                "FFmpeg is required for audio playback but was not found.");
+        return new FFmpegAudioSource(url, ffmpeg, null, sampleRate, channels,
+            probe: false, maxQueuedChunks: 8);
+    }
+
+    public static bool IsStreamPath(string path)
+        => Uri.TryCreate(path, UriKind.Absolute, out var uri) &&
+           (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
     private static IAudioSource OpenWithFFmpeg(string path, int sampleRate = 0, int channels = 0)
     {
         var ffmpeg = FFmpegLocator.FindFfmpeg()

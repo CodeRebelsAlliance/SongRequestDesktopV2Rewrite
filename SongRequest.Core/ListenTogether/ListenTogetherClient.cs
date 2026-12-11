@@ -58,6 +58,8 @@ public sealed class ListenTogetherClient : IDisposable
                 state.Invites = new List<ListenTogetherLobbyInvite>();
             }
             state.Self = BuildSelf(cfg);
+            state.ListenerVolume = Math.Clamp(
+                cfg?.ListenTogetherListenerVolume ?? 1f, 0f, 1f);
         });
     }
 
@@ -87,6 +89,27 @@ public sealed class ListenTogetherClient : IDisposable
         int normalized = ListenTogetherAudioQuality.Normalize(kbps);
         ConfigUpdater(cfg => cfg.ListenTogetherQualityKbps = normalized);
         UpdateState(state => state.QualityKbps = normalized);
+    }
+
+    public void SetRelayStatus(bool live, string? error = null)
+        => UpdateState(state =>
+        {
+            state.IsRelayLive = live;
+            state.RelayError = error;
+        });
+
+    public void SetListeningStatus(bool listening, string? error = null)
+        => UpdateState(state =>
+        {
+            state.IsListening = listening;
+            state.RelayError = error;
+        });
+
+    public void SetListenerVolume(float volume)
+    {
+        float normalized = Math.Clamp(float.IsNaN(volume) ? 1f : volume, 0f, 1f);
+        ConfigUpdater(cfg => cfg.ListenTogetherListenerVolume = normalized);
+        UpdateState(state => state.ListenerVolume = normalized);
     }
 
     /// <summary>
@@ -472,6 +495,62 @@ public sealed class ListenTogetherClient : IDisposable
         }
     }
 
+    public async Task UploadMediaAsync(string lobbyId, string songId, byte[] data,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        using var request = new HttpRequestMessage(HttpMethod.Put,
+            BuildUrl("/lobbies/" + Uri.EscapeDataString(lobbyId) + "/library/" +
+                     Uri.EscapeDataString(songId) + "/audio"));
+        request.Headers.TryAddWithoutValidation("Authorization",
+            "Bearer " + (ConfigAccessor()?.ListenTogetherMachineToken ?? string.Empty));
+        request.Content = new ByteArrayContent(data);
+        request.Content.Headers.ContentType =
+            new System.Net.Http.Headers.MediaTypeHeaderValue("audio/ogg");
+        using var response = await Client.SendAsync(request, cancellationToken)
+            .ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode)
+        {
+            string text = await response.Content.ReadAsStringAsync(cancellationToken)
+                .ConfigureAwait(false);
+            throw new InvalidOperationException(
+                $"Audio upload failed: HTTP {(int)response.StatusCode} {text}");
+        }
+    }
+
+    public async Task<string> GetStreamTokenAsync(string lobbyId,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var result = await SendAsync(HttpMethod.Post,
+            "/lobbies/" + Uri.EscapeDataString(lobbyId) + "/stream-token", null,
+            authorized: true, cancellationToken).ConfigureAwait(false);
+        string token = result["token"]?.ToString() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidOperationException("The backend did not issue a stream token.");
+        return token;
+    }
+
+    public string BuildStreamUrl(string lobbyId, string token)
+        => BuildUrl("/lobbies/" + Uri.EscapeDataString(lobbyId) + "/stream.ogg") +
+           "?token=" + Uri.EscapeDataString(token);
+
+    public string BuildRelayWebSocketUrl(string lobbyId, string token)
+    {
+        string address = ConfigAccessor()?.Address?.Trim() ?? "http://127.0.0.1:5000";
+        if (!address.Contains("://", StringComparison.Ordinal)) address = "http://" + address;
+        var baseUri = new Uri(address, UriKind.Absolute);
+        var builder = new UriBuilder(baseUri)
+        {
+            Scheme = baseUri.Scheme == Uri.UriSchemeHttps ? "wss" : "ws",
+            Port = ListenTogetherProtocol.RelayPort,
+            Path = "/",
+            Query = "lobby=" + Uri.EscapeDataString(lobbyId) +
+                    "&token=" + Uri.EscapeDataString(token),
+        };
+        return builder.Uri.ToString();
+    }
+
     public async Task<ListenTogetherLobby> AddQueueItemAsync(string lobbyId,
         string sourceMachineId, string songId, long? expectedVersion = null,
         CancellationToken cancellationToken = default)
@@ -629,6 +708,8 @@ public sealed class ListenTogetherClient : IDisposable
             state.Lobby = null;
             state.MyRole = ListenTogetherRole.Member;
             state.Capabilities = new List<ListenTogetherCapability>();
+            state.IsRelayLive = false;
+            state.IsListening = false;
             state.Error = message;
         });
     }
@@ -797,6 +878,10 @@ public sealed class ListenTogetherClient : IDisposable
         Lobby = state.Lobby,
         MyRole = state.MyRole,
         Capabilities = state.Capabilities,
+        IsRelayLive = state.IsRelayLive,
+        IsListening = state.IsListening,
+        ListenerVolume = state.ListenerVolume,
+        RelayError = state.RelayError,
         Error = state.Error,
     };
 

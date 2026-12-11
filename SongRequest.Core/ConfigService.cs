@@ -79,6 +79,7 @@ namespace SongRequestDesktopV2Rewrite;
         private string _listenTogetherMachineToken = string.Empty;
         private string _listenTogetherDisplayName = string.Empty;
         private string _listenTogetherAvatarUrl = string.Empty;
+        private float _listenTogetherListenerVolume = 1f;
         private bool _playKaraokeVersions = false;
         private bool _enhancedVocalRemoval = false;
         private string _aiVocalModelId = AiVocalModelCatalog.DefaultId;
@@ -560,6 +561,14 @@ namespace SongRequestDesktopV2Rewrite;
         {
             get => _listenTogetherAvatarUrl;
             set => SetField(ref _listenTogetherAvatarUrl, value ?? string.Empty);
+        }
+
+        /// <summary>Local volume for the host relay stream (0..1).</summary>
+        public float ListenTogetherListenerVolume
+        {
+            get => _listenTogetherListenerVolume;
+            set => SetField(ref _listenTogetherListenerVolume,
+                Math.Clamp(float.IsNaN(value) ? 1f : value, 0f, 1f));
         }
 
         /// <summary>
