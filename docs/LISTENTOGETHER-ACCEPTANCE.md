@@ -10,7 +10,7 @@ Status at 2026-12-11 (local Linux workstation):
 | Desktop JS tests | Pass | 165 tests |
 | Backend ListenTogether tests | Pass | 46 tests (`unittest`) |
 | Backend syntax check | Pass | `python3 test_syntax.py` |
-| Relay soak / 8 readers | Pass | 60 s, 11,815 frames, all 8 readers consumed; `scripts/listentogether_soak.py` |
+| Relay soak / 8 readers | Pass | Accelerated 3h-equivalent: 10,800 simulated s, 534,725 frames, 8 readers, 1% loss, jitter, 35 restarts; `scripts/listentogether_soak.py` |
 | Host reconnect / relay reset | Pass | `test_host_reconnect_resets_and_reuses_the_relay` |
 | Two-track prefetch ahead | Pass | `PrefetchAhead_TwoOpensTheNextTwoTracks` |
 | Clock/jitter/sequence-gap tracking | Pass | `StreamSynchronizer_TracksClockJitterAndSequenceGaps` |
