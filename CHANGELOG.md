@@ -7,6 +7,30 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.1.2 - 2026-12-11
+
+Patch release for desktop ListenTogether state recovery.
+
+### Added
+
+- No new feature surface; this is a reliability-only patch for the beta panel
+  and machine registration.
+
+### Changed
+
+- Release metadata is now **7.1.2** (Android application version `70102`).
+
+### Fixed
+
+- **Desktop panel state**: transient registration/command errors no longer
+  replace the enabled state and flip the panel back to “disabled”; the actual
+  error is shown instead.
+- **Stale machine tokens**: if the backend rejects a stored ListenTogether
+  token, the desktop client clears it and registers the machine again instead of
+  leaving the feature stuck.
+
+**Full comparison:** [v7.1.1...v7.1.2](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.1.1...v7.1.2)
+
 ## 7.1.1 - 2026-12-11
 
 Patch release for the ListenTogether beta rollout and Windows release packaging.
@@ -27,12 +51,6 @@ Patch release for the ListenTogether beta rollout and Windows release packaging.
 - **Desktop entry point**: the ListenTogether menu item stays discoverable while
   the local beta is off; opening it shows the explicit enable action instead of
   disappearing.
-- **Desktop panel state**: transient registration/command errors no longer
-  replace the enabled state and flip the panel back to “disabled”; the actual
-  error is shown instead.
-- **Stale machine tokens**: if the backend rejects a stored ListenTogether
-  token, the desktop client clears it and registers the machine again instead of
-  leaving the feature stuck.
 - **Windows release builds**: FFmpeg ZIPs are extracted with PowerShell
   `Expand-Archive`, fixing the missing `unzip` failure on Windows runners.
 
