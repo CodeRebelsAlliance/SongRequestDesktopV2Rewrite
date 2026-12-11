@@ -116,6 +116,19 @@ public class ListenTogetherTests
     }
 
     [Fact]
+    public async Task Client_ReRegistersWhenTheStoredTokenIsRejected()
+    {
+        var config = EnabledConfig();
+        var handler = new FakeBackend { RejectMe = true };
+        using var client = NewClient(config, handler);
+
+        await client.EnsureRegisteredAsync();
+
+        Assert.Equal("token-123", config.ListenTogetherMachineToken);
+        Assert.Contains(handler.Requests, request => request.Contains("/devices/register"));
+    }
+
+    [Fact]
     public async Task Client_DoesNotTouchTheNetworkWhenDisabled()
     {
         var config = new Config { ListenTogetherEnabled = false };
@@ -134,6 +147,7 @@ public class ListenTogetherTests
     private sealed class FakeBackend : HttpMessageHandler
     {
         public List<string> Requests { get; } = new();
+        public bool RejectMe { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
@@ -147,6 +161,15 @@ public class ListenTogetherTests
             }
             else if (path.EndsWith("/me", StringComparison.Ordinal))
             {
+                if (RejectMe)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+                    {
+                        Content = new StringContent(
+                            "{\"success\":false,\"error\":\"Unauthorized.\"}",
+                            Encoding.UTF8, "application/json"),
+                    };
+                }
                 json = "{\"success\":true,\"device\":{\"id\":\"machine-1\",\"machineName\":\"Studio-PC\",\"friendCode\":\"ABCD2345\"}}";
             }
             else if (path.EndsWith("/friends", StringComparison.Ordinal))

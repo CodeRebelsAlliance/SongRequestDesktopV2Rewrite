@@ -150,12 +150,23 @@ public sealed class ListenTogetherClient : IDisposable
             if (UsesPersistentTokenStore) ListenTogetherTokenStore.Save(machineToken);
             if (string.IsNullOrWhiteSpace(cfg.ListenTogetherMachineToken))
                 ConfigUpdater(c => c.ListenTogetherMachineToken = machineToken);
-            var me = await SendAsync(HttpMethod.Get, "/me", null, authorized: true,
-                cancellationToken).ConfigureAwait(false);
-            var current = me["device"] as JObject ?? new JObject();
-            UpdateState(state => ApplySelf(state, current, cfg.ListenTogetherMachineId));
-            await RefreshFriendsAsync(cancellationToken).ConfigureAwait(false);
-            return;
+            try
+            {
+                var me = await SendAsync(HttpMethod.Get, "/me", null, authorized: true,
+                    cancellationToken).ConfigureAwait(false);
+                var current = me["device"] as JObject ?? new JObject();
+                UpdateState(state => ApplySelf(state, current, cfg.ListenTogetherMachineId));
+                await RefreshFriendsAsync(cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (InvalidOperationException)
+            {
+                // A stale token (backend reset, rotated token, changed database)
+                // must not strand the feature. Drop it and register again below.
+                ListenTogetherTokenStore.Clear();
+                ConfigUpdater(c => c.ListenTogetherMachineToken = string.Empty);
+                cfg = ConfigAccessor()!;
+            }
         }
 
         var body = new JObject

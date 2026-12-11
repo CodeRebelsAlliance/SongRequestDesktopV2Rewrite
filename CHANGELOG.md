@@ -30,6 +30,9 @@ Patch release for the ListenTogether beta rollout and Windows release packaging.
 - **Desktop panel state**: transient registration/command errors no longer
   replace the enabled state and flip the panel back to “disabled”; the actual
   error is shown instead.
+- **Stale machine tokens**: if the backend rejects a stored ListenTogether
+  token, the desktop client clears it and registers the machine again instead of
+  leaving the feature stuck.
 - **Windows release builds**: FFmpeg ZIPs are extracted with PowerShell
   `Expand-Archive`, fixing the missing `unzip` failure on Windows runners.
 
