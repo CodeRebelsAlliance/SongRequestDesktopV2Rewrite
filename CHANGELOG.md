@@ -15,8 +15,9 @@ Patch release for the unified ListenTogether room queue and browser player.
 
 - The browser listener now uses a desktop-player shell: library center, host
   queue sidebar, shared player bar, member list and artwork.
-- Desktop library search merges every member's published library while a room is
-  active; remote search rows can be queued with the normal context actions.
+- Desktop library search and the library view merge every member's published
+  library while a room is active; remote rows can be queued with the normal
+  context actions.
 
 ### Changed
 
