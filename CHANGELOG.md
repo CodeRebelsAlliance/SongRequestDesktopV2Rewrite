@@ -7,6 +7,31 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.1.1 - 2026-12-11
+
+Patch release for the ListenTogether beta rollout and Windows release packaging.
+
+### Added
+
+- No new user-facing feature surface; this patch focuses on making the existing
+  beta toggle, browser page and release pipeline reliable across deployments.
+
+### Fixed
+
+- **ListenTogether web page**: the page now checks the live backend health
+  endpoint before showing the disabled notice, so an admin toggle or stale
+  server-rendered flag no longer leaves the listener page stuck.
+- **Admin toggle authentication**: admin actions no longer send a broken
+  `Bearer null` header when no local token exists, and failed toggles revert the
+  switch with an error instead of appearing successful.
+- **Desktop entry point**: the ListenTogether menu item stays discoverable while
+  the local beta is off; opening it shows the explicit enable action instead of
+  disappearing.
+- **Windows release builds**: FFmpeg ZIPs are extracted with PowerShell
+  `Expand-Archive`, fixing the missing `unzip` failure on Windows runners.
+
+**Full comparison:** [v7.1.0...v7.1.1](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.1.0...v7.1.1)
+
 ## 7.1.0 - 2026-12-11
 
 Beta release of **SongRequest ListenTogether**: shared listening lobbies with a
