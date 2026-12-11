@@ -7,6 +7,32 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.1.3 - 2026-12-11
+
+Patch release for the unified ListenTogether room queue and browser player.
+
+### Added
+
+- The browser listener now uses a desktop-player shell: library center, host
+  queue sidebar, shared player bar, member list and artwork.
+- Desktop library search merges every member's published library while a room is
+  active; remote search rows can be queued with the normal context actions.
+
+### Changed
+
+- The room queue is now the **host's MusicEngine queue**, published to the
+  backend and shared by every client. The separate ListenTogether queue is gone.
+- Browser and desktop queue rendering is keyed/reused so periodic lobby polling
+  no longer rebuilds unchanged rows.
+
+### Fixed
+
+- Browser library search, queueing, artwork and avatar loading.
+- Now-playing metadata and progress are driven by the host relay/queue state.
+- Desktop catalogs are published automatically when a room becomes active.
+
+**Full comparison:** [v7.1.2...v7.1.3](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.1.2...v7.1.3)
+
 ## 7.1.2 - 2026-12-11
 
 Patch release for desktop ListenTogether state recovery.
