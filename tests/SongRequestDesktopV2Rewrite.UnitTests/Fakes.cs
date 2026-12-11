@@ -224,6 +224,7 @@ internal sealed class FakeSystemMediaSession : ISystemMediaSession
     public TimeSpan Position { get; private set; }
     public int MetadataUpdates { get; private set; }
     public int PlaybackUpdates { get; private set; }
+    public List<MediaPlaybackState> States { get; } = new();
     public bool Disposed { get; private set; }
 
     public void UpdateMetadata(MediaMetadata? metadata)
@@ -237,6 +238,7 @@ internal sealed class FakeSystemMediaSession : ISystemMediaSession
         State = state;
         Position = position;
         PlaybackUpdates++;
+        States.Add(state);
     }
 
     public event EventHandler? PlayRequested;

@@ -57,6 +57,27 @@ public class MediaSessionBridgeTests
     }
 
     [Fact]
+    public void StartingTheNextTrack_DoesNotPublishATransientStoppedState()
+    {
+        var (engine, session, bridge) = Create();
+        engine.AutoTick = false;
+        engine.OutputFactory = () => new FakeAudioOutput();
+        engine.AddSong(Track("A", 5));
+        engine.AddSong(Track("B", 5));
+
+        engine.StartPlayback(new FakeAudioSource(frames: 44100 * 5));
+        session.States.Clear();
+
+        // Starting a track rebuilds the output. The bridge must not forward the
+        // momentary "no output" as Stopped: on Android that tore down the
+        // foreground service/media notification and made it blink per song.
+        engine.StartPlayback(new FakeAudioSource(frames: 44100 * 5));
+
+        Assert.DoesNotContain(MediaPlaybackState.Stopped, session.States);
+        bridge.Dispose();
+    }
+
+    [Fact]
     public void AddSong_PushesMetadataThroughQueueChanged()
     {
         var (engine, session, bridge) = Create();

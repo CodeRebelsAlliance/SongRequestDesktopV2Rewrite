@@ -10,15 +10,18 @@ public class ToolManagerTests
     // ── Download specs ─────────────────────────────────────────────────────
 
     [Fact]
-    public void FfmpegBundles_Windows_UsesGyanZipWithBothBinaries()
+    public void FfmpegBundles_Windows_UsesArchitectureSpecificBtbNBuilds()
     {
-        var bundle = Assert.Single(ToolManager.FfmpegBundles("win-x64"));
+        var x64 = Assert.Single(ToolManager.FfmpegBundles("win-x64"));
+        var arm64 = Assert.Single(ToolManager.FfmpegBundles("win-arm64"));
 
-        Assert.True(bundle.IsArchive);
-        Assert.Contains("gyan.dev", bundle.Url);
-        Assert.Contains(bundle.Members, m => m.TargetFileName == "ffmpeg.exe");
-        Assert.Contains(bundle.Members, m => m.TargetFileName == "ffprobe.exe");
-        Assert.DoesNotContain(bundle.Members, m => m.Executable);
+        Assert.True(x64.IsArchive);
+        Assert.Contains("BtbN/FFmpeg-Builds", x64.Url);
+        Assert.Contains("win64", x64.Url);
+        Assert.Contains("winarm64", arm64.Url);
+        Assert.Contains(x64.Members, m => m.TargetFileName == "ffmpeg.exe");
+        Assert.Contains(x64.Members, m => m.TargetFileName == "ffprobe.exe");
+        Assert.DoesNotContain(x64.Members, m => m.Executable);
     }
 
     [Fact]

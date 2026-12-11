@@ -7,6 +7,40 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.0.1 - 2026-12-11
+
+Patch release for an Android playback glitch around track changes.
+
+### Added
+
+- Regression coverage for crossfade hand-offs: the stall watchdog must rebase
+  onto the new track instead of comparing it with the outgoing track's much
+  larger position.
+- Regression coverage ensuring the media-session bridge never publishes a
+  transient `Stopped` state while a track transition is in progress.
+
+### Changed
+
+- Release packaging now downloads FFmpeg from BtbN's per-architecture GitHub
+  release assets with retries instead of the unreliable gyan.dev and
+  johnvansickle mirrors. The in-app Windows FFmpeg installer uses the same
+  source.
+
+### Fixed
+
+- **Audio cutout once per song**: a few seconds after a song change, the
+  playback watchdog mistook the new track for a stalled decoder and restarted
+  it, producing a small audible gap. The watchdog now rebases on track
+  hand-offs and backwards seeks.
+- **Android media notification disappearing and reappearing**: starting the
+  next track briefly tore down the foreground service and notification.
+  Transient `Stopped` states during track transitions are now suppressed, so
+  the media card stays visible.
+- **Seek backwards while paused**: resuming after seeking backwards no longer
+  looks like a stalled decoder and restarts playback.
+
+**Full comparison:** [v7.0.0...v7.0.1](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.0.0...v7.0.1)
+
 ## 7.0.0 - 2026-12-10
 
 This is a major playback, stability and library release. It also replaces the
