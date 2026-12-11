@@ -107,7 +107,12 @@ jobs:
               "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-${flavour}-gpl-8.1.zip" \
               /tmp/ff.zip
             mkdir -p /tmp/ff
-            unzip -q -o /tmp/ff.zip -d /tmp/ff
+            # Windows runners do not ship `unzip` in Git Bash; use PowerShell's
+            # Expand-Archive with Windows paths.
+            zip_win="$(cygpath -w /tmp/ff.zip)"
+            ff_dir_win="$(cygpath -w /tmp/ff)"
+            powershell.exe -NoProfile -NonInteractive -Command \
+              "Expand-Archive -LiteralPath '$zip_win' -DestinationPath '$ff_dir_win' -Force"
             cp /tmp/ff/ffmpeg-*/bin/ffmpeg.exe /tmp/ff/ffmpeg-*/bin/ffprobe.exe publish/tools/
           else
             # Evermeet stopped serving builds (HTTP 410); Martin Riedl publishes
