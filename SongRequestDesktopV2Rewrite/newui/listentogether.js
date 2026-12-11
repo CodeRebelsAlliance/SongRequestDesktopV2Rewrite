@@ -208,6 +208,15 @@
   }
 
   function render(next) {
+    if (next && next.error) {
+      setStatus(next.error, true);
+      return;
+    }
+    if (next && next.state) next = next.state;
+    // Command errors are objects such as {error: "..."}; never replace the
+    // full client state with one, or a transient registration failure makes the
+    // panel look disabled even though the local beta flag is on.
+    if (next && next.enabled === undefined && next.lobby === undefined) return;
     if (next) state = next;
     if (!state) return;
     var enabled = !!state.enabled;
@@ -489,15 +498,29 @@
       var result = await request('listenTogetherGetState');
       render(result);
       if (!result || !result.enabled) return;
-      await request('listenTogetherEnsureRegistered', {
+      var registered = await request('listenTogetherEnsureRegistered', {
         machineName: result.self && result.self.machineName,
       }, 30000);
-      render(await request('listenTogetherGetFriends'));
-      render(await request('listenTogetherGetInvites'));
+      if (registered && registered.error) {
+        setStatus(registered.error, true);
+        return;
+      }
+      var friends = await request('listenTogetherGetFriends');
+      if (friends && friends.error) {
+        setStatus(friends.error, true);
+        return;
+      }
+      render(friends);
+      var invites = await request('listenTogetherGetInvites');
+      if (!invites || !invites.error) render(invites);
       if (state && state.lobby && state.lobby.id) {
         try {
-          render(await request('listenTogetherGetLobby', { lobbyId: state.lobby.id }));
-          await ensurePublished();
+          var lobby = await request('listenTogetherGetLobby', { lobbyId: state.lobby.id });
+          if (lobby && lobby.error) setStatus(lobby.error, true);
+          else {
+            render(lobby);
+            await ensurePublished();
+          }
         } catch (error) {
           // The polling state machine clears the lobby and publishes the reason.
           setStatus(error.message || 'This lobby has ended.', true);
