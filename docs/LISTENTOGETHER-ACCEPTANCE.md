@@ -16,7 +16,7 @@ Status at 2026-12-11 (local Linux workstation):
 | Clock/jitter/sequence-gap tracking | Pass | `StreamSynchronizer_TracksClockJitterAndSequenceGaps` |
 | Docker image with WebSocket dependency | Not run here | Docker CLI is installed but the daemon is unavailable; `Dockerfile` installs `websockets` and exposes 5001 |
 | Windows/macOS desktop run | Not run locally | Requires those hosts; CI packaging remains the release gate |
-| Android host/guest run | Not run locally | MAUI workload unavailable here; previous release CI validated Android |
+| Android host/guest run | Blocked locally | `dotnet build SongRequest.Mobile` fails with NETSDK1147 (maui-android workload missing); previous release CI validated Android |
 
 ## Manual two-machine run
 
