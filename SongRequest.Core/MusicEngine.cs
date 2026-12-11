@@ -681,6 +681,9 @@ public sealed class MusicEngine : IDisposable
     {
         try
         {
+            // Live relay URLs have no finite length and must never be sampled as
+            // if they were local files.
+            if (AudioSourceFactory.IsStreamPath(song.songPath)) return;
             if (!IsPlayablePath(song.songPath)) return;
 
             using var reader = AudioSourceFactory.Open(song.songPath);
