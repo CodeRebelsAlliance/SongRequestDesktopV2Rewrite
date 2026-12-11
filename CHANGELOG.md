@@ -7,6 +7,35 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.1.4 - 2026-12-11
+
+Patch release for ListenTogether relay connectivity and room-library artwork.
+
+### Added
+
+- The desktop host uploads cached artwork for the whole published room library,
+  not just songs that are already queued, so browser listeners get thumbnails
+  for every visible row.
+- Desktop library search and the library view load up to 1000 songs from all
+  member catalogs.
+
+### Changed
+
+- HTTPS deployments now carry host audio ingest over the same-origin WSS path
+  `/api/listentogether/v1/ws` instead of requiring a publicly exposed port 5001.
+- The host relay reconnects automatically after a dropped ingest socket.
+
+### Fixed
+
+- Browser listeners no longer sit on “Buffering…” because the host relay was
+  targeting a blocked port.
+- Missing artwork/avatar requests in the browser back off and retry instead of
+  repeating on every lobby poll.
+- Running a developer build no longer replaces the installed app's desktop
+  launcher with a `bin/Debug` path that needs a different .NET runtime.
+
+**Full comparison:** [v7.1.3...v7.1.4](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.1.3...v7.1.4)
+
 ## 7.1.3 - 2026-12-11
 
 Patch release for the unified ListenTogether room queue and browser player.
