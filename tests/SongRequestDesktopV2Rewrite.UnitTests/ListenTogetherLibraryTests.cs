@@ -96,6 +96,39 @@ public class ListenTogetherLibraryTests
     }
 
     [Fact]
+    public async Task Browse_ReturnsEveryRemoteCatalogRowWithoutAQuery()
+    {
+        TestSupport.ResetLibrary();
+        using var library = new LibraryService();
+        var backend = new LibraryBackend
+        {
+            SearchJson = """
+                {"success":true,"songs":[
+                  {"songId":"remote-1","sourceMachineId":"machine-2","sourceMachineName":"Friend-PC",
+                   "title":"Remote One","artist":"Artist","album":"","durationMs":100000,
+                   "fileKey":"remote-1","availability":"ready"},
+                  {"songId":"remote-2","sourceMachineId":"machine-3","sourceMachineName":"Other-PC",
+                   "title":"Remote Two","artist":"Artist","album":"","durationMs":120000,
+                   "fileKey":"remote-2","availability":"ready"}
+                ]}
+                """,
+        };
+        using var client = NewClient(backend);
+        var service = new ListenTogetherLibraryService(library, client,
+            () => "machine-1", () => "Studio-PC");
+
+        var results = await service.BrowseAsync("lobby-1", 100);
+
+        Assert.Equal(2, results.Count);
+        Assert.All(results, result => Assert.False(result.IsLocal));
+        Assert.Contains(results, result => result.Song.Title == "Remote One" &&
+            result.Sources.Contains("Friend-PC"));
+        Assert.Contains(results, result => result.Song.Title == "Remote Two" &&
+            result.Sources.Contains("Other-PC"));
+        Assert.Contains(backend.Requests, uri => uri.Query.Contains("query=&", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Coordinator_AppliesLocalQueueAndPreservesUnrelatedRows()
     {
         TestSupport.ResetLibrary();
@@ -218,11 +251,13 @@ public class ListenTogetherLibraryTests
     private sealed class LibraryBackend : HttpMessageHandler
     {
         public List<string> Bodies { get; } = new();
+        public List<Uri> Requests { get; } = new();
         public string SearchJson { get; set; } = "{\"success\":true,\"songs\":[]}";
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Requests.Add(request.RequestUri!);
             if (request.Content != null)
                 Bodies.Add(await request.Content.ReadAsStringAsync(cancellationToken));
             string json = request.RequestUri!.AbsolutePath.EndsWith("/library",

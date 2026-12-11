@@ -53,6 +53,34 @@ public sealed class ListenTogetherLibraryService
         return songs.Count;
     }
 
+    /// <summary>
+    /// Returns the lobby's published catalogs without applying a text query.
+    /// The music-player library view uses this to show every member's songs,
+    /// not just the current machine's local library.
+    /// </summary>
+    public async Task<IReadOnlyList<ListenTogetherSearchResult>> BrowseAsync(string lobbyId,
+        int limit = 100, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(lobbyId))
+            return Array.Empty<ListenTogetherSearchResult>();
+
+        var remote = await _client.SearchLibraryAsync(lobbyId, string.Empty, limit,
+            cancellationToken).ConfigureAwait(false);
+        return remote
+            .Select(song => new ListenTogetherSearchResult
+            {
+                Song = song,
+                IsLocal = false,
+                Sources = string.IsNullOrWhiteSpace(song.SourceMachineName)
+                    ? new List<string>()
+                    : new List<string> { song.SourceMachineName },
+            })
+            .OrderBy(result => result.Song.Title, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(result => result.Song.Artist, StringComparer.OrdinalIgnoreCase)
+            .Take(limit)
+            .ToList();
+    }
+
     /// <summary>Merges local hits with the lobby's remote library catalog.</summary>
     public async Task<IReadOnlyList<ListenTogetherSearchResult>> SearchAsync(string lobbyId,
         string query, int limit = 50, CancellationToken cancellationToken = default)

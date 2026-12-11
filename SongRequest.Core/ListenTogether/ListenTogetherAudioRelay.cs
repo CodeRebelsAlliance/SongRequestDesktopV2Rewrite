@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -42,8 +43,25 @@ public sealed class ListenTogetherAudioRelay : IDisposable
         if (string.IsNullOrWhiteSpace(lobbyId)) return;
         ListenTogetherDiagnostics.Record("relay: starting");
         _cts = new CancellationTokenSource();
-        _runTask = Task.Run(() => RunAsync(lobbyId,
-            ListenTogetherAudioQuality.Normalize(qualityKbps), _cts.Token));
+        var token = _cts.Token;
+        _runTask = Task.Run(async () =>
+        {
+            int quality = ListenTogetherAudioQuality.Normalize(qualityKbps);
+            while (!token.IsCancellationRequested)
+            {
+                await RunAsync(lobbyId, quality, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) break;
+                ListenTogetherDiagnostics.Record("relay: reconnecting");
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2), token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
+        });
     }
 
     private async Task RunAsync(string lobbyId, int qualityKbps, CancellationToken ct)
@@ -184,14 +202,32 @@ public sealed class ListenTogetherAudioRelay : IDisposable
         while (!ct.IsCancellationRequested)
         {
             var song = _music.CurrentSong;
+            // The relay can outlive the queue row (for example after the host
+            // clears the room queue). Never advertise a now-playing track that
+            // is no longer part of the authoritative host queue. Match by the
+            // shared item id because the engine may play a clone of the row.
+            string? itemId = song?.ListenTogetherItemId;
+            bool currentInQueue = false;
+            if (!string.IsNullOrWhiteSpace(itemId))
+            {
+                lock (_music.Queue)
+                {
+                    currentInQueue = _music.Queue.Any(item =>
+                        string.Equals(item.ListenTogetherItemId, itemId,
+                            StringComparison.Ordinal));
+                }
+            }
+            string? trackId = currentInQueue ? itemId : null;
             var payload = JsonSerializer.Serialize(new
             {
                 type = "sync",
-                trackId = song?.ListenTogetherItemId,
-                title = song?.Title,
-                artist = song?.Artist,
-                positionMs = (long)Math.Max(0, _music.CurrentPosition.TotalMilliseconds),
-                playing = _music.IsPlaying,
+                trackId,
+                title = trackId == null ? null : song?.Title,
+                artist = trackId == null ? null : song?.Artist,
+                positionMs = trackId == null
+                    ? 0
+                    : (long)Math.Max(0, _music.CurrentPosition.TotalMilliseconds),
+                playing = trackId != null && _music.IsPlaying,
                 utc = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             });
             await sendLock.WaitAsync(ct).ConfigureAwait(false);

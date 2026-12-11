@@ -111,8 +111,8 @@ public partial class YoutubeFormInterop
         {
             try
             {
-                var remote = await ListenTogetherLibrary.SearchAsync(
-                    ListenTogether.State.Lobby.Id, "", pageSize).ConfigureAwait(false);
+                var remote = await ListenTogetherLibrary.BrowseAsync(
+                    ListenTogether.State.Lobby.Id, 100).ConfigureAwait(false);
                 foreach (var hit in remote)
                 {
                     if (songs.Any(song => string.Equals(song.Title, hit.Song.Title,

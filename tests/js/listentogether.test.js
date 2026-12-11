@@ -58,6 +58,28 @@ test('lobby panel is gated by permissions and sends wire capability names', () =
   assert.match(css, /ltPulse/);
 });
 
+test('music player library merges every room catalog and queues remote rows', () => {
+  const js = read('musicplayer.js');
+  assert.match(js, /lt-remote-song/);
+  assert.match(js, /data-lt-source/);
+  assert.match(js, /queueRemoteSong/);
+  assert.match(js, /listenTogetherAddToQueue/);
+  const library = readCore('YoutubeFormInterop.Library.cs');
+  assert.match(library, /BrowseAsync/);
+  assert.match(library, /ListenTogetherSourceMachineName/);
+  const service = readCore('ListenTogether/ListenTogetherLibraryService.cs');
+  assert.match(service, /BrowseAsync/);
+  assert.match(service, /SearchLibraryAsync\(lobbyId, string\.Empty/);
+});
+
+test('host relay never advertises a track that left the authoritative queue', () => {
+  const relay = readCore('ListenTogether/ListenTogetherAudioRelay.cs');
+  assert.match(relay, /currentInQueue/);
+  assert.match(relay, /ListenTogetherItemId/);
+  assert.match(relay, /trackId == null/);
+  assert.match(relay, /relay: reconnecting/);
+});
+
 test('desktop client and catalog expose the M2 lobby commands', () => {
   const client = readCore('ListenTogether/ListenTogetherClient.cs');
   const catalog = readCore('Integration/CommandCatalog.cs');
