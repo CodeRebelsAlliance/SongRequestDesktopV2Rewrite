@@ -602,18 +602,88 @@
             </div>
           </div>
 
-          <div class="lt-section-head"><span><i class="fas fa-user-group"></i> Friends</span><span id="lt-friend-count" class="lt-muted"></span></div>
-          <div id="lt-friends-list" class="lt-list"></div>
-
-          <div id="lt-requests-wrap" hidden>
-            <div class="lt-section-head"><span><i class="fas fa-envelope"></i> Friend requests</span><span id="lt-request-count" class="lt-muted"></span></div>
-            <div id="lt-requests-list" class="lt-list"></div>
+          <div class="lt-tabs">
+            <button id="lt-tab-lobby" class="lt-tab is-active">Lobby</button>
+            <button id="lt-tab-friends" class="lt-tab">Friends</button>
           </div>
 
-          <div class="lt-add-friend">
-            <input id="lt-friend-code-input" maxlength="8" placeholder="Friend code" autocomplete="off">
-            <button id="lt-add-friend" class="lt-btn lt-btn-accent"><i class="fas fa-user-plus"></i> Add</button>
+          <div id="lt-lobby-view">
+            <div id="lt-invites-wrap" hidden>
+              <div class="lt-section-head"><span><i class="fas fa-envelope-open-text"></i> Invitations</span><span id="lt-invite-count" class="lt-muted"></span></div>
+              <div id="lt-invites-list" class="lt-list"></div>
+            </div>
+
+            <div id="lt-lobby-none">
+              <div class="lt-section-head"><span><i class="fas fa-plus"></i> Start a lobby</span></div>
+              <div class="lt-create-grid">
+                <input id="lt-lobby-name" maxlength="64" placeholder="Lobby name" autocomplete="off">
+                <select id="lt-lobby-quality" title="Listener stream quality"></select>
+                <select id="lt-lobby-max" title="Maximum members"></select>
+                <button id="lt-lobby-create" class="lt-btn lt-btn-accent"><i class="fas fa-tower-broadcast"></i> Create</button>
+              </div>
+              <div class="lt-section-head"><span><i class="fas fa-right-to-bracket"></i> Join a lobby</span></div>
+              <div class="lt-add-friend">
+                <input id="lt-lobby-code" maxlength="6" placeholder="Lobby code" autocomplete="off">
+                <button id="lt-lobby-join" class="lt-btn lt-btn-accent">Join</button>
+              </div>
+            </div>
+
+            <div id="lt-lobby-active" hidden>
+              <div class="lt-lobby-head">
+                <div class="lt-lobby-title">
+                  <div id="lt-lobby-name-label">Lobby</div>
+                  <div class="lt-code-row">
+                    <span id="lt-lobby-code-label">------</span>
+                    <button id="lt-lobby-copy" class="lt-link" title="Copy lobby code"><i class="fas fa-copy"></i></button>
+                  </div>
+                </div>
+                <div class="lt-lobby-actions">
+                  <button id="lt-lobby-settings-toggle" class="lt-btn" title="Lobby settings"><i class="fas fa-gear"></i></button>
+                  <button id="lt-lobby-leave" class="lt-btn">Leave</button>
+                  <button id="lt-lobby-end" class="lt-btn lt-btn-danger" hidden>End</button>
+                </div>
+              </div>
+
+              <div id="lt-lobby-settings" class="lt-editor" hidden>
+                <label>Lobby name <input id="lt-lobby-name-input" maxlength="64" autocomplete="off"></label>
+                <label>Quality <select id="lt-lobby-quality-input"></select></label>
+                <label>Max members <select id="lt-lobby-max-input"></select></label>
+                <div class="lt-editor-actions">
+                  <button id="lt-lobby-settings-save" class="lt-btn lt-btn-accent">Save</button>
+                  <button id="lt-lobby-settings-cancel" class="lt-btn">Cancel</button>
+                </div>
+              </div>
+
+              <div class="lt-section-head"><span><i class="fas fa-user-group"></i> Members</span><span id="lt-member-count" class="lt-muted"></span></div>
+              <div id="lt-members-list" class="lt-list"></div>
+
+              <div id="lt-invite-wrap" class="lt-add-friend" hidden>
+                <select id="lt-invite-friend" title="Invite a friend"></select>
+                <button id="lt-invite-send" class="lt-btn"><i class="fas fa-paper-plane"></i> Invite</button>
+              </div>
+
+              <div id="lt-permission-panel" class="lt-editor" hidden>
+                <div class="lt-section-head"><span id="lt-permission-title">Permissions</span><button id="lt-permission-close" class="lt-link"><i class="fas fa-times"></i></button></div>
+                <div id="lt-permission-list" class="lt-permission-list"></div>
+              </div>
+            </div>
           </div>
+
+          <div id="lt-friends-view" hidden>
+            <div class="lt-section-head"><span><i class="fas fa-user-group"></i> Friends</span><span id="lt-friend-count" class="lt-muted"></span></div>
+            <div id="lt-friends-list" class="lt-list"></div>
+
+            <div id="lt-requests-wrap" hidden>
+              <div class="lt-section-head"><span><i class="fas fa-envelope"></i> Friend requests</span><span id="lt-request-count" class="lt-muted"></span></div>
+              <div id="lt-requests-list" class="lt-list"></div>
+            </div>
+
+            <div class="lt-add-friend">
+              <input id="lt-friend-code-input" maxlength="8" placeholder="Friend code" autocomplete="off">
+              <button id="lt-add-friend" class="lt-btn lt-btn-accent"><i class="fas fa-user-plus"></i> Add</button>
+            </div>
+          </div>
+
           <div id="lt-status" class="lt-muted"></div>
         </div>
       </div>

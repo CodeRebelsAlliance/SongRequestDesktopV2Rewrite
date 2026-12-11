@@ -1,8 +1,9 @@
-// ListenTogether (beta) identity/friends panel.
+// ListenTogether (beta) panel: machine identity, friends, lobby lifecycle,
+// member roles and granular permissions.
 //
-// This module owns only the desktop panel and the host bridge calls. Lobby,
-// queue and audio UI live in their own modules in later milestones; the feature
-// is inert until the Player Settings beta flag is enabled.
+// This module owns only the desktop panel and host-bridge calls. Queue and audio
+// UI live in their own modules in later milestones; the feature is inert until
+// the Player Settings beta flag is enabled.
 (function () {
   'use strict';
 
@@ -25,6 +26,43 @@
     avatarInput: document.getElementById('lt-avatar-input'),
     save: document.getElementById('lt-profile-save'),
     cancel: document.getElementById('lt-profile-cancel'),
+    status: document.getElementById('lt-status'),
+    tabLobby: document.getElementById('lt-tab-lobby'),
+    tabFriends: document.getElementById('lt-tab-friends'),
+    lobbyView: document.getElementById('lt-lobby-view'),
+    friendsView: document.getElementById('lt-friends-view'),
+    lobbyNone: document.getElementById('lt-lobby-none'),
+    lobbyActive: document.getElementById('lt-lobby-active'),
+    lobbyName: document.getElementById('lt-lobby-name'),
+    lobbyQuality: document.getElementById('lt-lobby-quality'),
+    lobbyMax: document.getElementById('lt-lobby-max'),
+    lobbyCreate: document.getElementById('lt-lobby-create'),
+    lobbyCode: document.getElementById('lt-lobby-code'),
+    lobbyJoin: document.getElementById('lt-lobby-join'),
+    lobbyNameLabel: document.getElementById('lt-lobby-name-label'),
+    lobbyCodeLabel: document.getElementById('lt-lobby-code-label'),
+    lobbyCopy: document.getElementById('lt-lobby-copy'),
+    lobbySettingsToggle: document.getElementById('lt-lobby-settings-toggle'),
+    lobbyLeave: document.getElementById('lt-lobby-leave'),
+    lobbyEnd: document.getElementById('lt-lobby-end'),
+    lobbySettings: document.getElementById('lt-lobby-settings'),
+    lobbyNameInput: document.getElementById('lt-lobby-name-input'),
+    lobbyQualityInput: document.getElementById('lt-lobby-quality-input'),
+    lobbyMaxInput: document.getElementById('lt-lobby-max-input'),
+    lobbySettingsSave: document.getElementById('lt-lobby-settings-save'),
+    lobbySettingsCancel: document.getElementById('lt-lobby-settings-cancel'),
+    memberCount: document.getElementById('lt-member-count'),
+    members: document.getElementById('lt-members-list'),
+    inviteWrap: document.getElementById('lt-invite-wrap'),
+    inviteFriend: document.getElementById('lt-invite-friend'),
+    inviteSend: document.getElementById('lt-invite-send'),
+    permissionPanel: document.getElementById('lt-permission-panel'),
+    permissionTitle: document.getElementById('lt-permission-title'),
+    permissionList: document.getElementById('lt-permission-list'),
+    permissionClose: document.getElementById('lt-permission-close'),
+    invitesWrap: document.getElementById('lt-invites-wrap'),
+    inviteCount: document.getElementById('lt-invite-count'),
+    invites: document.getElementById('lt-invites-list'),
     friendCount: document.getElementById('lt-friend-count'),
     friends: document.getElementById('lt-friends-list'),
     requestsWrap: document.getElementById('lt-requests-wrap'),
@@ -32,13 +70,46 @@
     requests: document.getElementById('lt-requests-list'),
     friendCode: document.getElementById('lt-friend-code-input'),
     addFriend: document.getElementById('lt-add-friend'),
-    status: document.getElementById('lt-status'),
   };
+
+  var CAPABILITIES = [
+    ['lobby.settings', 'Lobby settings'],
+    ['lobby.invite', 'Invite friends'],
+    ['lobby.kick', 'Remove members'],
+    ['lobby.ban', 'Ban members'],
+    ['lobby.end', 'End lobby'],
+    ['member.role', 'Change roles'],
+    ['queue.add', 'Add to queue'],
+    ['queue.removeOwn', 'Remove own songs'],
+    ['queue.removeAny', 'Remove any song'],
+    ['queue.reorder', 'Reorder queue'],
+    ['queue.clear', 'Clear queue'],
+    ['playback.playPause', 'Play / pause'],
+    ['playback.skip', 'Skip track'],
+    ['playback.seek', 'Seek'],
+    ['playback.repeat', 'Repeat'],
+    ['playback.volume', 'Volume'],
+    ['library.browse', 'Browse libraries'],
+    ['library.queue', 'Queue from library'],
+  ];
+
+  var ROLE_LABELS = {
+    owner: 'Host',
+    cohost: 'Co-host',
+    moderator: 'Moderator',
+    member: 'Member',
+    guest: 'Guest',
+    listener: 'Listener',
+  };
+
+  var QUALITY_OPTIONS = [192, 256, 320, 510];
 
   var pending = {};
   var requestId = 0;
   var state = null;
   var avatarDataUrl = null;
+  var permissionTarget = null;
+  var inviteTimer = null;
 
   function esc(value) {
     return String(value == null ? '' : value)
@@ -74,8 +145,47 @@
     return url ? '<img src="' + esc(url) + '" alt="">' : '<i class="fas fa-desktop"></i>';
   }
 
+  function has(capability) {
+    return !!state && (state.capabilities || []).indexOf(capability) >= 0;
+  }
+
+  function roleLabel(role) {
+    return ROLE_LABELS[String(role || '').toLowerCase()] || 'Member';
+  }
+
+  function applyResult(result) {
+    if (!result) return;
+    if (result.state) render(result.state);
+    else if (result.enabled !== undefined || result.lobby !== undefined) render(result);
+  }
+
+  function fillSelect(select, values, selected) {
+    if (!select) return;
+    select.innerHTML = values.map(function (value) {
+      return '<option value="' + esc(value) + '"' +
+        (String(value) === String(selected) ? ' selected' : '') + '>' +
+        esc(value) + '</option>';
+    }).join('');
+  }
+
+  function initSelects() {
+    fillSelect(els.lobbyQuality, QUALITY_OPTIONS, 320);
+    fillSelect(els.lobbyQualityInput, QUALITY_OPTIONS, 320);
+    var members = [2, 3, 4, 5, 6, 7, 8];
+    fillSelect(els.lobbyMax, members, 8);
+    fillSelect(els.lobbyMaxInput, members, 8);
+  }
+
+  function setTab(name) {
+    var lobby = name !== 'friends';
+    els.lobbyView.hidden = !lobby;
+    els.friendsView.hidden = lobby;
+    els.tabLobby.classList.toggle('is-active', lobby);
+    els.tabFriends.classList.toggle('is-active', !lobby);
+  }
+
   function render(next) {
-    state = next || state;
+    if (next) state = next;
     if (!state) return;
     var enabled = !!state.enabled;
     openBtn.style.display = enabled ? '' : 'none';
@@ -86,12 +196,22 @@
       return;
     }
 
+    renderIdentity();
+    renderFriends();
+    renderInvites();
+    renderLobby();
+    if (state.error) setStatus(state.error, true);
+  }
+
+  function renderIdentity() {
     var self = state.self || {};
     els.name.textContent = self.machineName || 'This machine';
     els.code.textContent = self.friendCode || '--------';
     els.avatar.innerHTML = avatarHtml(self.avatarUrl);
     els.nameInput.value = self.machineName || '';
+  }
 
+  function renderFriends() {
     var friends = state.friends || [];
     els.friendCount.textContent = friends.length + (friends.length === 1 ? ' friend' : ' friends');
     els.friends.innerHTML = friends.length ? friends.map(function (friend) {
@@ -116,19 +236,127 @@
         '<div class="lt-row-actions"><button data-request-accept="' + esc(req.id) + '" title="Accept"><i class="fas fa-check"></i></button></div>' +
         '</div>';
     }).join('');
+  }
 
-    if (state.error) setStatus(state.error, true);
+  function renderInvites() {
+    var invites = state.invites || [];
+    els.invitesWrap.hidden = invites.length === 0;
+    els.inviteCount.textContent = invites.length ? String(invites.length) : '';
+    els.invites.innerHTML = invites.map(function (invite) {
+      return '<div class="lt-row">' +
+        '<div class="lt-row-avatar"><i class="fas fa-envelope-open-text"></i></div>' +
+        '<div class="lt-row-info"><div class="lt-row-name">' + esc(invite.lobbyName || 'Lobby') + '</div>' +
+        '<div class="lt-row-sub">From ' + esc(invite.fromName || 'a friend') + ' · code ' + esc(invite.lobbyCode) + '</div></div>' +
+        '<div class="lt-row-actions">' +
+        '<button data-invite-join="' + esc(invite.lobbyCode) + '" title="Join"><i class="fas fa-right-to-bracket"></i></button>' +
+        '<button data-invite-dismiss="' + esc(invite.id) + '" title="Dismiss"><i class="fas fa-xmark"></i></button>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  function renderLobby() {
+    var lobby = state.lobby;
+    els.lobbyNone.hidden = !!lobby;
+    els.lobbyActive.hidden = !lobby;
+    if (!lobby) {
+      els.permissionPanel.hidden = true;
+      permissionTarget = null;
+      return;
+    }
+
+    els.lobbyNameLabel.textContent = lobby.name || 'Lobby';
+    els.lobbyCodeLabel.textContent = lobby.code || '------';
+    els.lobbyNameInput.value = lobby.name || '';
+    els.lobbyQualityInput.value = String(lobby.qualityKbps || 320);
+    els.lobbyMaxInput.value = String(lobby.maxMembers || 8);
+
+    var canSettings = has('lobby.settings');
+    els.lobbySettingsToggle.hidden = !canSettings;
+    els.lobbyEnd.hidden = String(state.myRole || '').toLowerCase() !== 'owner';
+    els.lobbyLeave.textContent = els.lobbyEnd.hidden ? 'Leave' : 'Leave / end';
+
+    var members = lobby.members || [];
+    els.memberCount.textContent = members.length + ' / ' + (lobby.maxMembers || 8);
+    var canRoles = has('member.role');
+    var canKick = has('lobby.kick');
+    var canPermissions = canSettings;
+    els.members.innerHTML = members.map(function (member) {
+      var role = String(member.role || 'member').toLowerCase();
+      var roleControl = roleLabel(role);
+      if (canRoles && !member.isHost) {
+        roleControl = '<select class="lt-member-select" data-member-role="' + esc(member.machineId) + '">' +
+          ['cohost', 'moderator', 'member', 'guest', 'listener'].map(function (value) {
+            return '<option value="' + value + '"' + (value === role ? ' selected' : '') + '>' +
+              roleLabel(value) + '</option>';
+          }).join('') + '</select>';
+      } else {
+        roleControl = '<span class="lt-role' + (member.isHost ? ' is-host' : '') + '">' +
+          esc(roleLabel(role)) + '</span>';
+      }
+      var actions = '';
+      if (canPermissions && !member.isHost) {
+        actions += '<button data-member-permissions="' + esc(member.machineId) + '" title="Permissions"><i class="fas fa-shield-halved"></i></button>';
+      }
+      if (canKick && !member.isHost) {
+        actions += '<button data-member-kick="' + esc(member.machineId) + '" title="Remove from lobby"><i class="fas fa-user-minus"></i></button>';
+      }
+      return '<div class="lt-row">' +
+        '<div class="lt-row-avatar">' + avatarHtml(member.avatarUrl) + '</div>' +
+        '<div class="lt-row-info"><div class="lt-row-name">' + esc(member.machineName) +
+        (member.isHost ? ' <i class="fas fa-crown" style="color:#8ab4f8;font-size:10px"></i>' : '') +
+        '</div><div class="lt-row-sub">' + (member.online ? 'Online' : 'Offline') + '</div></div>' +
+        '<div class="lt-row-actions">' + roleControl + actions + '</div></div>';
+    }).join('');
+
+    var memberIds = members.map(function (member) { return member.machineId; });
+    var candidates = (state.friends || []).filter(function (friend) {
+      return memberIds.indexOf(friend.id) < 0;
+    });
+    els.inviteWrap.hidden = !has('lobby.invite') || candidates.length === 0;
+    els.inviteFriend.innerHTML = candidates.map(function (friend) {
+      return '<option value="' + esc(friend.id) + '">' + esc(friend.machineName) + '</option>';
+    }).join('');
+
+    if (permissionTarget) {
+      var target = members.filter(function (member) {
+        return member.machineId === permissionTarget;
+      })[0];
+      if (target) renderPermissions(target);
+      else {
+        permissionTarget = null;
+        els.permissionPanel.hidden = true;
+      }
+    }
+  }
+
+  function renderPermissions(member) {
+    var effective = member.capabilities || [];
+    els.permissionTitle.textContent = 'Permissions · ' + (member.machineName || 'member');
+    els.permissionList.innerHTML = CAPABILITIES.map(function (entry) {
+      return '<label class="lt-permission-row"><span>' + esc(entry[1]) + '</span>' +
+        '<input type="checkbox" data-permission="' + esc(entry[0]) + '"' +
+        (effective.indexOf(entry[0]) >= 0 ? ' checked' : '') + '></label>';
+    }).join('');
+    els.permissionPanel.hidden = false;
   }
 
   async function refresh() {
     try {
       var result = await request('listenTogetherGetState');
       render(result);
-      if (result && result.enabled) {
-        await request('listenTogetherEnsureRegistered', {
-          machineName: result.self && result.self.machineName,
-        }, 30000);
-        render(await request('listenTogetherGetFriends'));
+      if (!result || !result.enabled) return;
+      await request('listenTogetherEnsureRegistered', {
+        machineName: result.self && result.self.machineName,
+      }, 30000);
+      render(await request('listenTogetherGetFriends'));
+      render(await request('listenTogetherGetInvites'));
+      if (state && state.lobby && state.lobby.id) {
+        try {
+          render(await request('listenTogetherGetLobby', { lobbyId: state.lobby.id }));
+        } catch (error) {
+          // The polling state machine clears the lobby and publishes the reason.
+          setStatus(error.message || 'This lobby has ended.', true);
+        }
       }
     } catch (error) {
       setStatus(error.message || 'ListenTogether is unavailable.', true);
@@ -137,23 +365,32 @@
 
   function open() {
     modal.style.display = 'flex';
+    setTab('lobby');
     setStatus('Loading…');
     refresh();
+    clearInterval(inviteTimer);
+    inviteTimer = setInterval(async function () {
+      if (modal.style.display !== 'flex' || !state || !state.enabled) return;
+      try { applyResult(await request('listenTogetherGetInvites')); } catch { }
+    }, 15000);
   }
 
   function close() {
     modal.style.display = 'none';
     avatarDataUrl = null;
+    clearInterval(inviteTimer);
+    inviteTimer = null;
   }
 
   openBtn.addEventListener('click', open);
   els.close.addEventListener('click', close);
   modal.addEventListener('click', function (event) { if (event.target === modal) close(); });
+  els.tabLobby.addEventListener('click', function () { setTab('lobby'); });
+  els.tabFriends.addEventListener('click', function () { setTab('friends'); });
 
   els.enable.addEventListener('click', async function () {
     try {
-      var result = await request('listenTogetherSetEnabled', { enabled: true });
-      render(result.state || result);
+      applyResult(await request('listenTogetherSetEnabled', { enabled: true }));
       await refresh();
     } catch (error) {
       setStatus(error.message || 'Could not enable ListenTogether.', true);
@@ -165,6 +402,13 @@
     if (!code || code === '--------') return;
     try { await navigator.clipboard.writeText(code); setStatus('Friend code copied.'); }
     catch { setStatus('Friend code: ' + code); }
+  });
+
+  els.lobbyCopy.addEventListener('click', async function () {
+    var code = els.lobbyCodeLabel.textContent || '';
+    if (!code || code === '------') return;
+    try { await navigator.clipboard.writeText(code); setStatus('Lobby code copied.'); }
+    catch { setStatus('Lobby code: ' + code); }
   });
 
   els.edit.addEventListener('click', function () {
@@ -194,10 +438,175 @@
       }, 30000);
       avatarDataUrl = null;
       els.editor.hidden = true;
-      render(result.state || result);
+      applyResult(result);
       setStatus('Profile saved.');
     } catch (error) {
       setStatus(error.message || 'Could not save the profile.', true);
+    }
+  });
+
+  els.lobbyCreate.addEventListener('click', async function () {
+    var name = (els.lobbyName.value || '').trim();
+    try {
+      applyResult(await request('listenTogetherCreateLobby', {
+        name: name || ((state.self && state.self.machineName) || 'My') + "'s lobby",
+        qualityKbps: parseInt(els.lobbyQuality.value, 10) || 320,
+        maxMembers: parseInt(els.lobbyMax.value, 10) || 8,
+      }, 30000));
+      els.lobbyName.value = '';
+      setStatus('Lobby created. Share the code.');
+    } catch (error) {
+      setStatus(error.message || 'Could not create the lobby.', true);
+    }
+  });
+
+  els.lobbyJoin.addEventListener('click', joinLobby);
+  els.lobbyCode.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') joinLobby();
+  });
+
+  async function joinLobby() {
+    var code = (els.lobbyCode.value || '').trim().toUpperCase();
+    if (!code) return;
+    try {
+      applyResult(await request('listenTogetherJoinLobby', { code: code }, 30000));
+      els.lobbyCode.value = '';
+      setStatus('Joined the lobby.');
+    } catch (error) {
+      setStatus(error.message || 'Could not join the lobby.', true);
+    }
+  }
+
+  els.lobbyLeave.addEventListener('click', async function () {
+    var isHost = state && state.lobby && state.lobby.hostMachineId === (state.self && state.self.machineId);
+    if (isHost && !window.confirm('Leaving ends the lobby for everyone. Continue?')) return;
+    try {
+      applyResult(await request('listenTogetherLeaveLobby', {
+        lobbyId: state && state.lobby ? state.lobby.id : undefined,
+      }, 30000));
+      setStatus(isHost ? 'Lobby ended.' : 'You left the lobby.');
+    } catch (error) {
+      setStatus(error.message || 'Could not leave the lobby.', true);
+    }
+  });
+
+  els.lobbyEnd.addEventListener('click', async function () {
+    if (!window.confirm('End the lobby for everyone?')) return;
+    try {
+      applyResult(await request('listenTogetherEndLobby', {
+        lobbyId: state && state.lobby ? state.lobby.id : undefined,
+      }, 30000));
+      setStatus('Lobby ended.');
+    } catch (error) {
+      setStatus(error.message || 'Could not end the lobby.', true);
+    }
+  });
+
+  els.lobbySettingsToggle.addEventListener('click', function () {
+    els.lobbySettings.hidden = !els.lobbySettings.hidden;
+  });
+  els.lobbySettingsCancel.addEventListener('click', function () {
+    els.lobbySettings.hidden = true;
+  });
+  els.lobbySettingsSave.addEventListener('click', async function () {
+    try {
+      applyResult(await request('listenTogetherUpdateLobby', {
+        lobbyId: state && state.lobby ? state.lobby.id : undefined,
+        name: els.lobbyNameInput.value.trim(),
+        qualityKbps: parseInt(els.lobbyQualityInput.value, 10) || 320,
+        maxMembers: parseInt(els.lobbyMaxInput.value, 10) || 8,
+      }, 30000));
+      els.lobbySettings.hidden = true;
+      setStatus('Lobby settings saved.');
+    } catch (error) {
+      setStatus(error.message || 'Could not save the lobby settings.', true);
+    }
+  });
+
+  els.inviteSend.addEventListener('click', async function () {
+    var machineId = els.inviteFriend.value;
+    if (!machineId) return;
+    try {
+      applyResult(await request('listenTogetherInviteFriend', {
+        lobbyId: state && state.lobby ? state.lobby.id : undefined,
+        machineId: machineId,
+      }, 30000));
+      setStatus('Invitation sent.');
+    } catch (error) {
+      setStatus(error.message || 'Could not send the invitation.', true);
+    }
+  });
+
+  els.members.addEventListener('click', async function (event) {
+    var kick = event.target.closest('[data-member-kick]');
+    var permissions = event.target.closest('[data-member-permissions]');
+    try {
+      if (kick) {
+        if (!window.confirm('Remove this member from the lobby?')) return;
+        applyResult(await request('listenTogetherKickMember', {
+          lobbyId: state && state.lobby ? state.lobby.id : undefined,
+          machineId: kick.dataset.memberKick,
+        }, 30000));
+      } else if (permissions) {
+        permissionTarget = permissions.dataset.memberPermissions;
+        renderLobby();
+      }
+    } catch (error) {
+      setStatus(error.message || 'Action failed.', true);
+    }
+  });
+
+  els.members.addEventListener('change', async function (event) {
+    var select = event.target.closest('[data-member-role]');
+    if (!select) return;
+    try {
+      applyResult(await request('listenTogetherSetMemberRole', {
+        lobbyId: state && state.lobby ? state.lobby.id : undefined,
+        machineId: select.dataset.memberRole,
+        role: select.value,
+      }, 30000));
+      setStatus('Role updated.');
+    } catch (error) {
+      setStatus(error.message || 'Could not change the role.', true);
+    }
+  });
+
+  els.permissionList.addEventListener('change', async function (event) {
+    var input = event.target.closest('[data-permission]');
+    if (!input || !permissionTarget) return;
+    try {
+      applyResult(await request('listenTogetherSetMemberPermission', {
+        lobbyId: state && state.lobby ? state.lobby.id : undefined,
+        machineId: permissionTarget,
+        capability: input.dataset.permission,
+        allowed: !!input.checked,
+      }, 30000));
+    } catch (error) {
+      setStatus(error.message || 'Could not change the permission.', true);
+      input.checked = !input.checked;
+    }
+  });
+  els.permissionClose.addEventListener('click', function () {
+    permissionTarget = null;
+    els.permissionPanel.hidden = true;
+  });
+
+  els.invites.addEventListener('click', async function (event) {
+    var join = event.target.closest('[data-invite-join]');
+    var dismiss = event.target.closest('[data-invite-dismiss]');
+    try {
+      if (join) {
+        applyResult(await request('listenTogetherJoinLobby', {
+          code: join.dataset.inviteJoin,
+        }, 30000));
+        setStatus('Joined the lobby.');
+      } else if (dismiss) {
+        applyResult(await request('listenTogetherDismissInvite', {
+          inviteId: dismiss.dataset.inviteDismiss,
+        }));
+      }
+    } catch (error) {
+      setStatus(error.message || 'Could not open the invitation.', true);
     }
   });
 
@@ -207,7 +616,7 @@
     try {
       var result = await request('listenTogetherAddFriend', { friendCode: code }, 30000);
       els.friendCode.value = '';
-      render(result.state || result);
+      applyResult(result);
       setStatus('Friend request sent.');
     } catch (error) {
       setStatus(error.message || 'Could not send the request.', true);
@@ -221,12 +630,12 @@
     var remove = event.target.closest('[data-friend-remove]');
     var block = event.target.closest('[data-friend-block]');
     try {
-      if (remove) render((await request('listenTogetherRemoveFriend', {
+      if (remove) applyResult(await request('listenTogetherRemoveFriend', {
         friendId: remove.dataset.friendRemove,
-      })).state || state);
-      else if (block) render((await request('listenTogetherBlockFriend', {
+      }));
+      else if (block) applyResult(await request('listenTogetherBlockFriend', {
         machineId: block.dataset.friendBlock,
-      })).state || state);
+      }));
     } catch (error) {
       setStatus(error.message || 'Action failed.', true);
     }
@@ -236,9 +645,9 @@
     var accept = event.target.closest('[data-request-accept]');
     if (!accept) return;
     try {
-      render((await request('listenTogetherAcceptFriend', {
+      applyResult(await request('listenTogetherAcceptFriend', {
         requestId: accept.dataset.requestAccept,
-      })).state || state);
+      }));
     } catch (error) {
       setStatus(error.message || 'Could not accept the request.', true);
     }
@@ -260,6 +669,9 @@
       render(message.data || {});
     }
   });
+
+  initSelects();
+  setTab('lobby');
 
   // The entry point is hidden while the beta is disabled; the Player Settings
   // toggle is the only way to turn it on.

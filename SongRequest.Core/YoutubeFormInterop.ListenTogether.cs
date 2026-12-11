@@ -94,6 +94,96 @@ public partial class YoutubeFormInterop
                     NotifyListenTogetherState();
                     return new { success = true, state = CamelCase(ListenTogether.State) };
 
+                case "listenTogetherPreviewLobby":
+                {
+                    var preview = await ListenTogether.PreviewLobbyAsync(
+                        msg["code"]?.ToString() ?? string.Empty);
+                    return new { success = true, preview = CamelCase(preview) };
+                }
+
+                case "listenTogetherCreateLobby":
+                    await ListenTogether.CreateLobbyAsync(
+                        msg["name"]?.ToString() ?? string.Empty,
+                        msg["qualityKbps"]?.ToObject<int?>(),
+                        msg["maxMembers"]?.ToObject<int>() ?? 8,
+                        msg["visibility"]?.ToString() ?? "code");
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherJoinLobby":
+                    await ListenTogether.JoinLobbyAsync(
+                        msg["code"]?.ToString() ?? string.Empty,
+                        msg["role"]?.ToString() ?? "member");
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherGetLobby":
+                    await ListenTogether.RefreshLobbyAsync(msg["lobbyId"]?.ToString());
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherLeaveLobby":
+                    await ListenTogether.LeaveLobbyAsync(msg["lobbyId"]?.ToString());
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherEndLobby":
+                    await ListenTogether.EndLobbyAsync(msg["lobbyId"]?.ToString());
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherUpdateLobby":
+                    await ListenTogether.UpdateLobbySettingsAsync(
+                        msg["lobbyId"]?.ToString(),
+                        msg["name"]?.ToString(),
+                        msg["qualityKbps"]?.ToObject<int?>(),
+                        msg["maxMembers"]?.ToObject<int?>(),
+                        msg["visibility"]?.ToString());
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherSetMemberRole":
+                    await ListenTogether.SetMemberRoleAsync(
+                        msg["machineId"]?.ToString() ?? string.Empty,
+                        msg["role"]?.ToString() ?? "member",
+                        msg["lobbyId"]?.ToString());
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherSetMemberPermission":
+                    await ListenTogether.SetMemberPermissionAsync(
+                        msg["machineId"]?.ToString() ?? string.Empty,
+                        ListenTogetherClient.ParseCapability(msg["capability"]?.ToString()),
+                        msg["allowed"]?.ToObject<bool>() ?? false,
+                        msg["lobbyId"]?.ToString());
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherKickMember":
+                    await ListenTogether.KickMemberAsync(
+                        msg["machineId"]?.ToString() ?? string.Empty,
+                        msg["lobbyId"]?.ToString());
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherInviteFriend":
+                    await ListenTogether.InviteFriendAsync(
+                        msg["machineId"]?.ToString() ?? string.Empty,
+                        msg["lobbyId"]?.ToString());
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherGetInvites":
+                    await ListenTogether.RefreshInvitesAsync();
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
+                case "listenTogetherDismissInvite":
+                    await ListenTogether.DismissInviteAsync(
+                        msg["inviteId"]?.ToString() ?? string.Empty);
+                    NotifyListenTogetherState();
+                    return new { success = true, state = CamelCase(ListenTogether.State) };
+
                 default:
                     return new { error = $"Unknown ListenTogether command: {method}" };
             }

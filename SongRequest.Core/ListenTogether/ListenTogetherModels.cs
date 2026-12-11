@@ -1,41 +1,46 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.Serialization;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 
 namespace SongRequestDesktopV2Rewrite.ListenTogether;
 
 /// <summary>Roles understood by the ListenTogether lobby service.</summary>
+[JsonConverter(typeof(StringEnumConverter))]
 public enum ListenTogetherRole
 {
-    Owner,
-    CoHost,
-    Moderator,
-    Member,
-    Guest,
-    Listener,
+    [EnumMember(Value = "owner")] Owner,
+    [EnumMember(Value = "cohost")] CoHost,
+    [EnumMember(Value = "moderator")] Moderator,
+    [EnumMember(Value = "member")] Member,
+    [EnumMember(Value = "guest")] Guest,
+    [EnumMember(Value = "listener")] Listener,
 }
 
 /// <summary>A single server-enforced capability.</summary>
+[JsonConverter(typeof(StringEnumConverter))]
 public enum ListenTogetherCapability
 {
-    LobbySettings,
-    LobbyInvite,
-    LobbyKick,
-    LobbyBan,
-    LobbyEnd,
-    MemberRole,
-    QueueAdd,
-    QueueRemoveOwn,
-    QueueRemoveAny,
-    QueueReorder,
-    QueueClear,
-    PlaybackPlayPause,
-    PlaybackSkip,
-    PlaybackSeek,
-    PlaybackRepeat,
-    PlaybackVolume,
-    LibraryBrowse,
-    LibraryQueue,
+    [EnumMember(Value = "lobby.settings")] LobbySettings,
+    [EnumMember(Value = "lobby.invite")] LobbyInvite,
+    [EnumMember(Value = "lobby.kick")] LobbyKick,
+    [EnumMember(Value = "lobby.ban")] LobbyBan,
+    [EnumMember(Value = "lobby.end")] LobbyEnd,
+    [EnumMember(Value = "member.role")] MemberRole,
+    [EnumMember(Value = "queue.add")] QueueAdd,
+    [EnumMember(Value = "queue.removeOwn")] QueueRemoveOwn,
+    [EnumMember(Value = "queue.removeAny")] QueueRemoveAny,
+    [EnumMember(Value = "queue.reorder")] QueueReorder,
+    [EnumMember(Value = "queue.clear")] QueueClear,
+    [EnumMember(Value = "playback.playPause")] PlaybackPlayPause,
+    [EnumMember(Value = "playback.skip")] PlaybackSkip,
+    [EnumMember(Value = "playback.seek")] PlaybackSeek,
+    [EnumMember(Value = "playback.repeat")] PlaybackRepeat,
+    [EnumMember(Value = "playback.volume")] PlaybackVolume,
+    [EnumMember(Value = "library.browse")] LibraryBrowse,
+    [EnumMember(Value = "library.queue")] LibraryQueue,
 }
 
 public enum ListenTogetherConnectionState
@@ -77,14 +82,31 @@ public static class ListenTogetherAudioQuality
 /// <summary>One member of a ListenTogether lobby.</summary>
 public sealed class ListenTogetherMember
 {
+    [JsonProperty("machineId")]
     public string MachineId { get; set; } = string.Empty;
+
+    [JsonProperty("machineName")]
     public string DisplayName { get; set; } = string.Empty;
+
+    [JsonProperty("avatarUrl")]
     public string? AvatarUrl { get; set; }
+
     public ListenTogetherRole Role { get; set; } = ListenTogetherRole.Member;
+
+    [JsonProperty("online")]
     public bool IsOnline { get; set; }
+
+    [JsonProperty("isHost")]
     public bool IsHost { get; set; }
+
+    [JsonProperty("isGuest")]
     public bool IsGuest { get; set; }
+
+    [JsonProperty("permissionOverrides")]
     public Dictionary<ListenTogetherCapability, bool> PermissionOverrides { get; set; } = new();
+
+    [JsonProperty("capabilities")]
+    public List<ListenTogetherCapability> Capabilities { get; set; } = new();
 }
 
 /// <summary>A queue row built from any member's library.</summary>
@@ -116,6 +138,7 @@ public sealed class ListenTogetherLobby
     public string HostMachineId { get; set; } = string.Empty;
     public int MaxMembers { get; set; } = 8;
     public int QualityKbps { get; set; } = ListenTogetherAudioQuality.DefaultKbps;
+    public string Visibility { get; set; } = "code";
     public long Version { get; set; }
     public List<ListenTogetherMember> Members { get; set; } = new();
     public List<ListenTogetherQueueItem> Queue { get; set; } = new();
@@ -150,6 +173,29 @@ public sealed class ListenTogetherFriendRequest
     public DateTime? CreatedAt { get; set; }
 }
 
+public sealed class ListenTogetherLobbyInvite
+{
+    public string Id { get; set; } = string.Empty;
+    public string LobbyId { get; set; } = string.Empty;
+    public string LobbyCode { get; set; } = string.Empty;
+    public string LobbyName { get; set; } = string.Empty;
+    public string FromDevice { get; set; } = string.Empty;
+    public string FromName { get; set; } = string.Empty;
+    public DateTime? CreatedAt { get; set; }
+}
+
+public sealed class ListenTogetherLobbyPreview
+{
+    public string Id { get; set; } = string.Empty;
+    public string Code { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string OwnerDevice { get; set; } = string.Empty;
+    public int MemberCount { get; set; }
+    public int MaxMembers { get; set; }
+    public int QualityKbps { get; set; } = ListenTogetherAudioQuality.DefaultKbps;
+    public string Visibility { get; set; } = "code";
+}
+
 /// <summary>Public state exposed to the UI/API without leaking local paths.</summary>
 public sealed class ListenTogetherState
 {
@@ -161,6 +207,9 @@ public sealed class ListenTogetherState
     public List<ListenTogetherFriend> Friends { get; set; } = new();
     public List<ListenTogetherFriendRequest> Requests { get; set; } = new();
     public List<string> Blocked { get; set; } = new();
+    public List<ListenTogetherLobbyInvite> Invites { get; set; } = new();
     public ListenTogetherLobby? Lobby { get; set; }
+    public ListenTogetherRole MyRole { get; set; } = ListenTogetherRole.Member;
+    public List<ListenTogetherCapability> Capabilities { get; set; } = new();
     public string? Error { get; set; }
 }

@@ -41,14 +41,22 @@ public sealed class ListenTogetherClient : IDisposable
     public void RefreshFromConfig()
     {
         var cfg = ConfigAccessor();
+        bool enabled = cfg?.ListenTogetherEnabled == true;
+        if (!enabled) StopLobbyPolling();
         UpdateState(state =>
         {
-            state.Enabled = cfg?.ListenTogetherEnabled == true;
+            state.Enabled = enabled;
             state.QualityKbps = ListenTogetherAudioQuality.Normalize(
                 cfg?.ListenTogetherQualityKbps ?? ListenTogetherAudioQuality.DefaultKbps);
-            state.Connection = state.Enabled
+            state.Connection = enabled
                 ? ListenTogetherConnectionState.Idle
                 : ListenTogetherConnectionState.Disabled;
+            if (!enabled)
+            {
+                state.Lobby = null;
+                state.Capabilities = new List<ListenTogetherCapability>();
+                state.Invites = new List<ListenTogetherLobbyInvite>();
+            }
             state.Self = BuildSelf(cfg);
         });
     }
@@ -56,6 +64,7 @@ public sealed class ListenTogetherClient : IDisposable
     public void SetEnabled(bool enabled)
     {
         ConfigUpdater(cfg => cfg.ListenTogetherEnabled = enabled);
+        if (!enabled) StopLobbyPolling();
         UpdateState(state =>
         {
             state.Enabled = enabled;
@@ -63,7 +72,12 @@ public sealed class ListenTogetherClient : IDisposable
                 ? ListenTogetherConnectionState.Idle
                 : ListenTogetherConnectionState.Disabled;
             state.Error = null;
-            if (!enabled) state.Lobby = null;
+            if (!enabled)
+            {
+                state.Lobby = null;
+                state.Capabilities = new List<ListenTogetherCapability>();
+                state.Invites = new List<ListenTogetherLobbyInvite>();
+            }
             state.Self = BuildSelf(ConfigAccessor());
         });
     }
@@ -209,6 +223,328 @@ public sealed class ListenTogetherClient : IDisposable
         UpdateState(state => ApplyFriends(state, result));
     }
 
+    public async Task<ListenTogetherLobbyPreview> PreviewLobbyAsync(string code,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var result = await SendAsync(HttpMethod.Get,
+            "/lobbies/" + Uri.EscapeDataString(code.Trim().ToUpperInvariant()),
+            null, authorized: true, cancellationToken).ConfigureAwait(false);
+        return new ListenTogetherLobbyPreview
+        {
+            Id = result["id"]?.ToString() ?? string.Empty,
+            Code = result["code"]?.ToString() ?? string.Empty,
+            Name = result["name"]?.ToString() ?? string.Empty,
+            OwnerDevice = result["ownerDevice"]?.ToString() ?? string.Empty,
+            MemberCount = result["memberCount"]?.ToObject<int>() ?? 0,
+            MaxMembers = result["maxMembers"]?.ToObject<int>() ?? 8,
+            QualityKbps = ListenTogetherAudioQuality.Normalize(
+                result["qualityKbps"]?.ToObject<int>() ?? ListenTogetherAudioQuality.DefaultKbps),
+            Visibility = result["visibility"]?.ToString() ?? "code",
+        };
+    }
+
+    public async Task<ListenTogetherLobby> CreateLobbyAsync(string name,
+        int? qualityKbps = null, int maxMembers = 8, string visibility = "code",
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var body = new JObject
+        {
+            ["name"] = name,
+            ["qualityKbps"] = qualityKbps ?? ConfigAccessor()?.ListenTogetherQualityKbps
+                ?? ListenTogetherAudioQuality.DefaultKbps,
+            ["maxMembers"] = maxMembers,
+            ["visibility"] = visibility,
+        };
+        var result = await SendAsync(HttpMethod.Post, "/lobbies", body, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        var lobby = ApplyLobbySnapshot(result);
+        if (AutoPolling) StartLobbyPolling();
+        return lobby;
+    }
+
+    public async Task<ListenTogetherLobby> JoinLobbyAsync(string code, string role = "member",
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var body = new JObject { ["role"] = role };
+        var result = await SendAsync(HttpMethod.Post,
+            "/lobbies/" + Uri.EscapeDataString(code.Trim().ToUpperInvariant()) + "/join",
+            body, authorized: true, cancellationToken).ConfigureAwait(false);
+        var lobby = ApplyLobbySnapshot(result);
+        if (AutoPolling) StartLobbyPolling();
+        return lobby;
+    }
+
+    public async Task<ListenTogetherLobby> RefreshLobbyAsync(string? lobbyId = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        string id = lobbyId ?? State.Lobby?.Id ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("You are not in a lobby.");
+        try
+        {
+            var result = await SendAsync(HttpMethod.Get,
+                "/lobbies/" + Uri.EscapeDataString(id) + "/snapshot", null, authorized: true,
+                cancellationToken).ConfigureAwait(false);
+            return ApplyLobbySnapshot(result);
+        }
+        catch (InvalidOperationException ex) when (IsClosedLobbyError(ex.Message))
+        {
+            ClearLobby("This lobby has ended.");
+            throw;
+        }
+    }
+
+    public async Task<bool> LeaveLobbyAsync(string? lobbyId = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        string id = lobbyId ?? State.Lobby?.Id ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("You are not in a lobby.");
+        var result = await SendAsync(HttpMethod.Post,
+            "/lobbies/" + Uri.EscapeDataString(id) + "/leave", null, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        bool closed = result["closed"]?.ToObject<bool>() ?? false;
+        ClearLobby(closed ? "You ended the lobby." : null);
+        return closed;
+    }
+
+    public async Task EndLobbyAsync(string? lobbyId = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        string id = lobbyId ?? State.Lobby?.Id ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("You are not in a lobby.");
+        await SendAsync(HttpMethod.Post, "/lobbies/" + Uri.EscapeDataString(id) + "/end",
+            null, authorized: true, cancellationToken).ConfigureAwait(false);
+        ClearLobby("You ended the lobby.");
+    }
+
+    public async Task UpdateLobbySettingsAsync(string? lobbyId, string? name,
+        int? qualityKbps = null, int? maxMembers = null, string? visibility = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        string id = lobbyId ?? State.Lobby?.Id ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("You are not in a lobby.");
+        var body = new JObject();
+        if (name != null) body["name"] = name;
+        if (qualityKbps != null) body["qualityKbps"] = qualityKbps;
+        if (maxMembers != null) body["maxMembers"] = maxMembers;
+        if (visibility != null) body["visibility"] = visibility;
+        var result = await SendAsync(HttpMethod.Patch,
+            "/lobbies/" + Uri.EscapeDataString(id), body, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        ApplyLobbySnapshot(result);
+    }
+
+    public async Task SetMemberRoleAsync(string targetMachineId, string role,
+        string? lobbyId = null, CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var body = new JObject { ["role"] = role };
+        var result = await SendAsync(HttpMethod.Post,
+            MemberPath(lobbyId, targetMachineId) + "/role", body, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        ApplyLobbySnapshot(result);
+    }
+
+    public async Task SetMemberPermissionAsync(string targetMachineId,
+        ListenTogetherCapability capability, bool allowed, string? lobbyId = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var body = new JObject
+        {
+            ["capability"] = CapabilityName(capability),
+            ["allowed"] = allowed,
+        };
+        var result = await SendAsync(HttpMethod.Post,
+            MemberPath(lobbyId, targetMachineId) + "/permission", body, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        ApplyLobbySnapshot(result);
+    }
+
+    public async Task KickMemberAsync(string targetMachineId, string? lobbyId = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var result = await SendAsync(HttpMethod.Post,
+            MemberPath(lobbyId, targetMachineId) + "/kick", null, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        ApplyLobbySnapshot(result);
+    }
+
+    public async Task InviteFriendAsync(string targetMachineId, string? lobbyId = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        string id = lobbyId ?? State.Lobby?.Id ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("You are not in a lobby.");
+        var body = new JObject { ["machineId"] = targetMachineId };
+        await SendAsync(HttpMethod.Post,
+            "/lobbies/" + Uri.EscapeDataString(id) + "/invite", body, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task RefreshInvitesAsync(CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var result = await SendAsync(HttpMethod.Get, "/invites", null, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        UpdateState(state => state.Invites = ParseList<ListenTogetherLobbyInvite>(result["invites"]));
+    }
+
+    public async Task DismissInviteAsync(string inviteId,
+        CancellationToken cancellationToken = default)
+    {
+        RequireEnabled();
+        var result = await SendAsync(HttpMethod.Delete,
+            "/invites/" + Uri.EscapeDataString(inviteId), null, authorized: true,
+            cancellationToken).ConfigureAwait(false);
+        UpdateState(state => state.Invites = ParseList<ListenTogetherLobbyInvite>(result["invites"]));
+    }
+
+    /// <summary>Polling keeps member/permission state fresh and recovers after drops.</summary>
+    public bool AutoPolling { get; set; } = true;
+
+    public void StartLobbyPolling(TimeSpan? interval = null)
+    {
+        StopLobbyPolling();
+        if (ConfigAccessor()?.ListenTogetherEnabled != true) return;
+        var cts = new CancellationTokenSource();
+        _pollCancellation = cts;
+        TimeSpan delay = interval ?? TimeSpan.FromSeconds(5);
+        _pollTask = Task.Run(async () =>
+        {
+            try
+            {
+                while (!cts.IsCancellationRequested)
+                {
+                    await Task.Delay(delay, cts.Token).ConfigureAwait(false);
+                    if (State.Lobby == null) break;
+                    try
+                    {
+                        await RefreshLobbyAsync(cancellationToken: cts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                    catch
+                    {
+                        if (State.Lobby == null) break;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, cts.Token);
+    }
+
+    public void StopLobbyPolling()
+    {
+        var cts = _pollCancellation;
+        _pollCancellation = null;
+        _pollTask = null;
+        try { cts?.Cancel(); } catch { }
+        try { cts?.Dispose(); } catch { }
+    }
+
+    private CancellationTokenSource? _pollCancellation;
+    private Task? _pollTask;
+
+    private string MemberPath(string? lobbyId, string targetMachineId)
+    {
+        string id = lobbyId ?? State.Lobby?.Id ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(id))
+            throw new InvalidOperationException("You are not in a lobby.");
+        return "/lobbies/" + Uri.EscapeDataString(id) + "/members/" +
+            Uri.EscapeDataString(targetMachineId);
+    }
+
+    private ListenTogetherLobby ApplyLobbySnapshot(JObject result)
+    {
+        var source = result["lobby"] as JObject ?? new JObject();
+        var lobby = new ListenTogetherLobby
+        {
+            Id = source["id"]?.ToString() ?? string.Empty,
+            Code = source["code"]?.ToString() ?? string.Empty,
+            Name = source["name"]?.ToString() ?? string.Empty,
+            HostMachineId = source["hostMachineId"]?.ToString() ?? string.Empty,
+            MaxMembers = source["maxMembers"]?.ToObject<int>() ?? 8,
+            QualityKbps = ListenTogetherAudioQuality.Normalize(
+                source["qualityKbps"]?.ToObject<int>() ?? ListenTogetherAudioQuality.DefaultKbps),
+            Visibility = source["visibility"]?.ToString() ?? "code",
+            Version = source["version"]?.ToObject<long>() ?? 0,
+            Members = ParseList<ListenTogetherMember>(source["members"]),
+            Queue = ParseList<ListenTogetherQueueItem>(source["queue"]),
+            Current = source["current"]?.ToObject<ListenTogetherQueueItem>(),
+            IsPlaying = source["isPlaying"]?.ToObject<bool>() ?? false,
+            PositionSeconds = source["positionSeconds"]?.ToObject<double>() ?? 0,
+            IsClosed = source["isClosed"]?.ToObject<bool>() ?? false,
+        };
+        var role = ParseRole(result["myRole"]?.ToString());
+        var capabilities = ParseList<ListenTogetherCapability>(result["capabilities"]);
+        UpdateState(state =>
+        {
+            state.Lobby = lobby;
+            state.MyRole = role;
+            state.Capabilities = capabilities;
+            state.Error = null;
+        });
+        return lobby;
+    }
+
+    private void ClearLobby(string? message)
+    {
+        StopLobbyPolling();
+        UpdateState(state =>
+        {
+            state.Lobby = null;
+            state.MyRole = ListenTogetherRole.Member;
+            state.Capabilities = new List<ListenTogetherCapability>();
+            state.Error = message;
+        });
+    }
+
+    private static bool IsClosedLobbyError(string message)
+        => message.Contains("not found", StringComparison.OrdinalIgnoreCase)
+           || message.Contains("closed", StringComparison.OrdinalIgnoreCase);
+
+    public static string CapabilityName(ListenTogetherCapability capability)
+        => JToken.FromObject(capability).ToString();
+
+    public static ListenTogetherCapability ParseCapability(string? value)
+    {
+        string normalized = (value ?? string.Empty).Trim();
+        foreach (var capability in Enum.GetValues<ListenTogetherCapability>())
+        {
+            if (string.Equals(CapabilityName(capability), normalized,
+                    StringComparison.OrdinalIgnoreCase))
+                return capability;
+        }
+        throw new InvalidOperationException($"Unknown capability: {value}");
+    }
+
+    public static ListenTogetherRole ParseRole(string? role) => role?.Trim().ToLowerInvariant() switch
+    {
+        "owner" => ListenTogetherRole.Owner,
+        "cohost" => ListenTogetherRole.CoHost,
+        "moderator" => ListenTogetherRole.Moderator,
+        "guest" => ListenTogetherRole.Guest,
+        "listener" => ListenTogetherRole.Listener,
+        _ => ListenTogetherRole.Member,
+    };
+
     private async Task<JObject> SendAsync(HttpMethod method, string path, JObject? body,
         bool authorized, CancellationToken cancellationToken)
     {
@@ -340,13 +676,17 @@ public sealed class ListenTogetherClient : IDisposable
         Friends = state.Friends,
         Requests = state.Requests,
         Blocked = state.Blocked,
+        Invites = state.Invites,
         Lobby = state.Lobby,
+        MyRole = state.MyRole,
+        Capabilities = state.Capabilities,
         Error = state.Error,
     };
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        StopLobbyPolling();
         if (HttpClientOverride != null) HttpClientOverride.Dispose();
     }
 }

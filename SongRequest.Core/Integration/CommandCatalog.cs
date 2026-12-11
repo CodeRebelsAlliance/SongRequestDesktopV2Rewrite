@@ -297,6 +297,19 @@ public static class CommandCatalog
         Add("listenTogetherRemoveFriend", "ListenTogether", "Remove a friend.", new[] { "friendId" });
         Add("listenTogetherBlockFriend", "ListenTogether", "Block a machine.", new[] { "machineId", "reason" });
         Add("listenTogetherUnblockFriend", "ListenTogether", "Unblock a machine.", new[] { "machineId" });
+        Add("listenTogetherPreviewLobby", "ListenTogether", "Preview a lobby by its join code.", new[] { "code" });
+        Add("listenTogetherCreateLobby", "ListenTogether", "Create a ListenTogether lobby.", new[] { "name", "qualityKbps", "maxMembers", "visibility" });
+        Add("listenTogetherJoinLobby", "ListenTogether", "Join a lobby by code.", new[] { "code", "role" });
+        Add("listenTogetherGetLobby", "ListenTogether", "Refresh the current lobby snapshot.", new[] { "lobbyId" });
+        Add("listenTogetherLeaveLobby", "ListenTogether", "Leave the lobby; the host leaving closes it.", new[] { "lobbyId" });
+        Add("listenTogetherEndLobby", "ListenTogether", "End a lobby (owner only).", new[] { "lobbyId" });
+        Add("listenTogetherUpdateLobby", "ListenTogether", "Update lobby name, quality or member limit.", new[] { "lobbyId", "name", "qualityKbps", "maxMembers", "visibility" });
+        Add("listenTogetherSetMemberRole", "ListenTogether", "Change a member role.", new[] { "lobbyId", "machineId", "role" });
+        Add("listenTogetherSetMemberPermission", "ListenTogether", "Override one member capability.", new[] { "lobbyId", "machineId", "capability", "allowed" });
+        Add("listenTogetherKickMember", "ListenTogether", "Remove a member from the lobby.", new[] { "lobbyId", "machineId" });
+        Add("listenTogetherInviteFriend", "ListenTogether", "Invite a friend to the lobby.", new[] { "lobbyId", "machineId" });
+        Add("listenTogetherGetInvites", "ListenTogether", "List pending lobby invitations.", null);
+        Add("listenTogetherDismissInvite", "ListenTogether", "Dismiss a lobby invitation.", new[] { "inviteId" });
 
         return list
             .GroupBy(c => c.Name, StringComparer.Ordinal)

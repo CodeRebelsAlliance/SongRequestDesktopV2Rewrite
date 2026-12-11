@@ -167,6 +167,159 @@ public class ListenTogetherTests
     }
 
     [Fact]
+    public void CapabilityWireNames_MatchTheBackendProtocol()
+    {
+        Assert.Equal("lobby.settings",
+            ListenTogetherClient.CapabilityName(ListenTogetherCapability.LobbySettings));
+        Assert.Equal("queue.removeOwn",
+            ListenTogetherClient.CapabilityName(ListenTogetherCapability.QueueRemoveOwn));
+        Assert.Equal(ListenTogetherCapability.PlaybackSeek,
+            ListenTogetherClient.ParseCapability("playback.seek"));
+        Assert.Throws<InvalidOperationException>(
+            () => ListenTogetherClient.ParseCapability("not.a.capability"));
+    }
+
+    [Fact]
+    public async Task Client_CreatesLobbyAndMapsMembersAndPermissions()
+    {
+        var config = EnabledConfig();
+        var handler = new LobbyBackend();
+        using var client = NewClient(config, handler);
+        client.AutoPolling = false;
+
+        var lobby = await client.CreateLobbyAsync("Friday", 320, 4);
+
+        Assert.Equal("ABC123", lobby.Code);
+        Assert.Equal("Friday", lobby.Name);
+        Assert.Equal(ListenTogetherRole.Owner, client.State.MyRole);
+        Assert.Contains(ListenTogetherCapability.LobbyEnd, client.State.Capabilities);
+        Assert.Equal(2, lobby.Members.Count);
+        Assert.Equal(ListenTogetherRole.CoHost, lobby.Members[1].Role);
+        Assert.False(lobby.Members[1].PermissionOverrides[ListenTogetherCapability.QueueClear]);
+        Assert.Equal("POST", handler.Methods[0]);
+    }
+
+    [Fact]
+    public async Task Client_PermissionCommandSendsTheWireCapabilityName()
+    {
+        var config = EnabledConfig();
+        var handler = new LobbyBackend();
+        using var client = NewClient(config, handler);
+        client.AutoPolling = false;
+        await client.CreateLobbyAsync("Friday", 320, 4);
+
+        await client.SetMemberPermissionAsync("machine-2",
+            ListenTogetherCapability.QueueClear, false);
+
+        Assert.Contains("\"capability\":\"queue.clear\"", handler.Bodies[^1]);
+        Assert.Contains("\"allowed\":false", handler.Bodies[^1]);
+    }
+
+    [Fact]
+    public async Task Client_LeaveClearsTheLobby()
+    {
+        var config = EnabledConfig();
+        var handler = new LobbyBackend();
+        using var client = NewClient(config, handler);
+        client.AutoPolling = false;
+        await client.CreateLobbyAsync("Friday", 320, 4);
+
+        bool closed = await client.LeaveLobbyAsync();
+
+        Assert.False(closed);
+        Assert.Null(client.State.Lobby);
+        Assert.Empty(client.State.Capabilities);
+    }
+
+    [Fact]
+    public async Task Client_ClosedLobbyRefreshClearsStateAndExplainsWhy()
+    {
+        var config = EnabledConfig();
+        var handler = new LobbyBackend { ClosedLobby = true };
+        using var client = NewClient(config, handler);
+        client.AutoPolling = false;
+        await client.CreateLobbyAsync("Friday", 320, 4);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => client.RefreshLobbyAsync());
+
+        Assert.Null(client.State.Lobby);
+        Assert.Equal("This lobby has ended.", client.State.Error);
+    }
+
+    private static Config EnabledConfig() => new()
+    {
+        ListenTogetherEnabled = true,
+        Address = "http://backend.test",
+        ListenTogetherMachineId = Guid.NewGuid().ToString(),
+        ListenTogetherDisplayName = "Studio-PC",
+        ListenTogetherMachineToken = "token-123",
+    };
+
+    private static ListenTogetherClient NewClient(Config config, HttpMessageHandler handler) => new()
+    {
+        ConfigAccessor = () => config,
+        ConfigUpdater = update => update(config),
+        HttpClientOverride = new HttpClient(handler),
+    };
+
+    private sealed class LobbyBackend : HttpMessageHandler
+    {
+        public List<string> Methods { get; } = new();
+        public List<string> Bodies { get; } = new();
+        public bool ClosedLobby { get; set; }
+
+        private const string Snapshot = """
+            {"success":true,
+             "lobby":{"id":"lobby-1","code":"ABC123","name":"Friday","hostMachineId":"machine-1",
+               "maxMembers":4,"qualityKbps":320,"visibility":"code","version":2,
+               "members":[
+                 {"machineId":"machine-1","machineName":"Studio-PC","role":"owner","online":true,
+                  "isHost":true,"permissionOverrides":{},"capabilities":["lobby.settings","lobby.end"]},
+                 {"machineId":"machine-2","machineName":"Friend-PC","role":"cohost","online":true,
+                  "isHost":false,"permissionOverrides":{"queue.clear":false},
+                  "capabilities":["queue.add","queue.clear"]}
+               ],
+               "queue":[],"current":null,"isPlaying":false,"positionSeconds":0,"isClosed":false},
+             "myRole":"owner","capabilities":["lobby.settings","lobby.end"]}
+            """;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            Methods.Add(request.Method.Method);
+            if (request.Content != null)
+                Bodies.Add(await request.Content.ReadAsStringAsync(cancellationToken));
+
+            if (ClosedLobby && path.EndsWith("/snapshot", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent(
+                        "{\"success\":false,\"error\":\"Lobby not found or already closed.\"}",
+                        Encoding.UTF8, "application/json"),
+                };
+            }
+
+            string json = path.EndsWith("/leave", StringComparison.Ordinal)
+                ? "{\"success\":true,\"closed\":false}"
+                : path.EndsWith("/invites", StringComparison.Ordinal)
+                    ? "{\"success\":true,\"invites\":[]}"
+                    : Snapshot;
+
+            await Task.Yield();
+            return new HttpResponseMessage(
+                path.EndsWith("/lobbies", StringComparison.Ordinal) && request.Method == HttpMethod.Post
+                    ? HttpStatusCode.Created
+                    : HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+
+    [Fact]
     public void Protocol_RoundTripsLobbyPayload()
     {
         var lobby = new ListenTogetherLobby

@@ -1,8 +1,9 @@
 # SongRequest ListenTogether — Milestone Plan
 
 Status: **accepted 2026-12-11 — implementation started (M0)**
-Progress: M0 feature flag, protocol/domain skeleton, backend package boundaries
-and 320 kbps listener-quality setting are implemented; M1 is next.
+Progress: M0–M2 implemented and verified (feature flag, protocol/domain
+skeleton, machine identity/friends, lobby lifecycle, roles and granular
+permissions); M3 is next.
 Feature: **SongRequest ListenTogether** (beta)
 Repositories: `SongRequestDesktopV2Rewrite` (desktop/core) and
 `../NewSongRequests` (Flask backend + web client)
