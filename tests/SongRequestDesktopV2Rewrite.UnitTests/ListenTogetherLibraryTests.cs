@@ -129,6 +129,32 @@ public class ListenTogetherLibraryTests
     }
 
     [Fact]
+    public async Task UploadLibraryArtwork_UploadsCachedThumbnailsForCatalogSongs()
+    {
+        TestSupport.ResetLibrary();
+        using var library = new LibraryService();
+        AddSong(library, "song-1", "First", "Artist", 120);
+        AddSong(library, "song-2", "Second", "Artist", 180);
+        string thumbnail = Path.Combine(Path.GetTempPath(),
+            "lt-artwork-" + Guid.NewGuid().ToString("N") + ".png");
+        File.WriteAllBytes(thumbnail, new byte[] { 0x89, 0x50, 0x4E, 0x47, 1, 2, 3 });
+        library.Data.Songs.Single(song => song.Id == "song-1").ThumbnailPath = thumbnail;
+        var backend = new LibraryBackend();
+        using var client = NewClient(backend);
+        var service = new ListenTogetherLibraryService(library, client,
+            () => "machine-1", () => "Studio-PC");
+
+        await service.PublishLibraryAsync("lobby-1");
+        backend.Requests.Clear();
+        await service.UploadLibraryArtworkAsync("lobby-1");
+
+        Assert.Contains(backend.Requests, uri =>
+            uri.AbsolutePath.EndsWith("/library/song-1/artwork", StringComparison.Ordinal));
+        Assert.DoesNotContain(backend.Requests, uri =>
+            uri.AbsolutePath.EndsWith("/library/song-2/artwork", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Coordinator_AppliesLocalQueueAndPreservesUnrelatedRows()
     {
         TestSupport.ResetLibrary();

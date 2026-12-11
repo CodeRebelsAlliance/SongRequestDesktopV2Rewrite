@@ -144,6 +144,20 @@ public partial class YoutubeFormInterop
         ListenTogetherRelay.Start(lobby.Id, lobby.QualityKbps);
     }
 
+    private async Task PublishLibraryAndArtworkAsync(string lobbyId)
+    {
+        try
+        {
+            await ListenTogetherLibrary.PublishLibraryAsync(lobbyId);
+            await ListenTogetherLibrary.UploadLibraryArtworkAsync(lobbyId);
+        }
+        catch
+        {
+            // Publishing is retried from the lobby poll.
+            _publishedLibraryLobbies.Remove(lobbyId);
+        }
+    }
+
     private void ApplyListenTogetherLobby(ListenTogetherLobby? lobby)
     {
         if (lobby == null || lobby.IsClosed) return;
@@ -151,7 +165,9 @@ public partial class YoutubeFormInterop
         _ = ListenTogetherLibrary.UploadQueueArtworkAsync(lobby.Id, lobby);
         _ = ListenTogetherLibrary.UploadQueueAudioAsync(lobby.Id, lobby, lobby.QualityKbps);
         if (_publishedLibraryLobbies.Add(lobby.Id))
-            _ = ListenTogetherLibrary.PublishLibraryAsync(lobby.Id);
+            _ = PublishLibraryAndArtworkAsync(lobby.Id);
+        else
+            _ = ListenTogetherLibrary.UploadLibraryArtworkAsync(lobby.Id);
         StartHostQueueSyncIfNeeded(lobby);
         StartHostRelayIfNeeded();
     }

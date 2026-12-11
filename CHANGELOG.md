@@ -25,10 +25,15 @@ Patch release for the unified ListenTogether room queue and browser player.
   backend and shared by every client. The separate ListenTogether queue is gone.
 - Browser and desktop queue rendering is keyed/reused so periodic lobby polling
   no longer rebuilds unchanged rows.
+- HTTPS deployments now carry host audio ingest over the same-origin WSS path,
+  so the relay no longer needs a publicly exposed port 5001.
 
 ### Fixed
 
 - Browser library search, queueing, artwork and avatar loading.
+- The host now uploads cached artwork for the whole published library, not just
+  songs that happen to be queued, and the browser can load up to 1000 songs.
+- Missing artwork/avatar fetches back off instead of retrying every poll.
 - Now-playing metadata and progress are driven by the host relay/queue state.
 - Desktop catalogs are published automatically when a room becomes active.
 - Running a developer build no longer replaces the installed app's desktop

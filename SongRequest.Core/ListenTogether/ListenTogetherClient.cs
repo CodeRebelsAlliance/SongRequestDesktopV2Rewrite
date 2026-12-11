@@ -563,11 +563,17 @@ public sealed class ListenTogetherClient : IDisposable
         string address = ConfigAccessor()?.Address?.Trim() ?? "http://127.0.0.1:5000";
         if (!address.Contains("://", StringComparison.Ordinal)) address = "http://" + address;
         var baseUri = new Uri(address, UriKind.Absolute);
+        bool secure = baseUri.Scheme == Uri.UriSchemeHttps;
         var builder = new UriBuilder(baseUri)
         {
-            Scheme = baseUri.Scheme == Uri.UriSchemeHttps ? "wss" : "ws",
-            Port = ListenTogetherProtocol.RelayPort,
-            Path = "/",
+            Scheme = secure ? "wss" : "ws",
+            // HTTPS deployments route the ingest socket through the normal
+            // same-origin reverse proxy. Plain HTTP (local dev/preview) keeps
+            // the dedicated relay port.
+            Port = secure
+                ? (baseUri.IsDefaultPort ? -1 : baseUri.Port)
+                : ListenTogetherProtocol.RelayPort,
+            Path = secure ? ListenTogetherProtocol.WebSocketPath : "/",
             Query = "lobby=" + Uri.EscapeDataString(lobbyId) +
                     "&token=" + Uri.EscapeDataString(token),
         };

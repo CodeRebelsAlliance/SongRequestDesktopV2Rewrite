@@ -21,11 +21,21 @@ public class ListenTogetherAudioTests
     }
 
     [Fact]
-    public void RelayUrl_UsesWssForHttpsBackends()
+    public void RelayUrl_UsesSameOriginWssForHttpsBackends()
     {
         using var client = NewClient("https://backend.test");
         string url = client.BuildRelayWebSocketUrl("lobby-1", "token-123");
-        Assert.StartsWith("wss://backend.test:5001/", url);
+        Assert.StartsWith("wss://backend.test/api/listentogether/v1/ws?", url);
+        Assert.Contains("lobby=lobby-1", url);
+        Assert.Contains("token=token-123", url);
+    }
+
+    [Fact]
+    public void RelayUrl_KeepsAnExplicitHttpsPort()
+    {
+        using var client = NewClient("https://backend.test:8443");
+        string url = client.BuildRelayWebSocketUrl("lobby-1", "token-123");
+        Assert.StartsWith("wss://backend.test:8443/api/listentogether/v1/ws?", url);
     }
 
     [Fact]

@@ -22,6 +22,8 @@ public sealed class ListenTogetherLibraryService
     private readonly Func<string?> _selfMachineId;
     private readonly Func<string?> _selfMachineName;
     private readonly HashSet<string> _artworkUploaded = new(StringComparer.Ordinal);
+    private readonly object _artworkLock = new();
+    private readonly SemaphoreSlim _libraryArtworkGate = new(1, 1);
     private readonly HashSet<string> _audioUploaded = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _audioUploadGate = new(2, 2);
 
@@ -241,10 +243,12 @@ public sealed class ListenTogetherLibraryService
                      string.Equals(item.SourceMachineId, self, StringComparison.Ordinal)))
         {
             string key = lobbyId + "|" + item.SongId;
-            if (!_artworkUploaded.Add(key)) continue;
+            bool added;
+            lock (_artworkLock) added = _artworkUploaded.Add(key);
+            if (!added) continue;
             if (!TryReadArtwork(item.SongId, out var data, out var mime))
             {
-                _artworkUploaded.Remove(key);
+                lock (_artworkLock) _artworkUploaded.Remove(key);
                 continue;
             }
             try
@@ -254,9 +258,60 @@ public sealed class ListenTogetherLibraryService
             }
             catch
             {
-                _artworkUploaded.Remove(key);
+                lock (_artworkLock) _artworkUploaded.Remove(key);
                 // Artwork is optional; queue/playback must not fail because of it.
             }
+        }
+    }
+
+    /// <summary>
+    /// Uploads cached artwork for every published library song so the browser
+    /// library can show more than the handful of rows that happen to be queued.
+    /// </summary>
+    public async Task UploadLibraryArtworkAsync(string lobbyId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(lobbyId)) return;
+        if (!await _libraryArtworkGate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+            return;
+        try
+        {
+            var songs = SnapshotSongs();
+            await Parallel.ForEachAsync(songs,
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = 4,
+                    CancellationToken = cancellationToken,
+                },
+                async (song, token) =>
+                {
+                    string key = lobbyId + "|" + song.Id;
+                    bool added;
+                    lock (_artworkLock) added = _artworkUploaded.Add(key);
+                    if (!added) return;
+                    if (!TryReadArtwork(song.Id, out var data, out var mime))
+                    {
+                        lock (_artworkLock) _artworkUploaded.Remove(key);
+                        return;
+                    }
+                    try
+                    {
+                        await _client.UploadArtworkAsync(lobbyId, song.Id, data, mime,
+                            token).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        lock (_artworkLock) _artworkUploaded.Remove(key);
+                        // Artwork is optional; keep publishing/playback working.
+                    }
+                }).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            _libraryArtworkGate.Release();
         }
     }
 
