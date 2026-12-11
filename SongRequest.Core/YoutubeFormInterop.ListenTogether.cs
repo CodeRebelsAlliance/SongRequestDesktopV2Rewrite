@@ -402,7 +402,6 @@ public partial class YoutubeFormInterop
                     {
                         success = true,
                         diagnostics = ListenTogetherDiagnostics.Snapshot(),
-                        state = CamelCase(ListenTogether.State),
                     };
 
                 case "listenTogetherSetListenerVolume":

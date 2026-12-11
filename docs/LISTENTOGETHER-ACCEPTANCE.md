@@ -5,10 +5,10 @@ Status at 2026-12-11 (local Linux workstation):
 | Area | Status | Evidence |
 |---|---|---|
 | Desktop solution builds | Pass | `dotnet build SongRequestDesktopV2Rewrite.slnx` |
-| Desktop unit tests | Pass | 759 tests |
+| Desktop unit tests | Pass | 760 tests |
 | Desktop integration tests | Pass | 53 tests |
 | Desktop JS tests | Pass | 165 tests |
-| Backend ListenTogether tests | Pass | 42 tests (`unittest`) |
+| Backend ListenTogether tests | Pass | 44 tests (`unittest`) |
 | Backend syntax check | Pass | `python3 test_syntax.py` |
 | Docker image with WebSocket dependency | Not run here | Docker CLI is installed but the daemon is unavailable; `Dockerfile` installs `websockets` and exposes 5001 |
 | Windows/macOS desktop run | Not run locally | Requires those hosts; CI packaging remains the release gate |

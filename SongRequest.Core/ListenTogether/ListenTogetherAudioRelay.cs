@@ -66,7 +66,8 @@ public sealed class ListenTogetherAudioRelay : IDisposable
             LastError = null;
             StatusChanged?.Invoke();
 
-            encoder = StartEncoder(qualityKbps);
+            encoder = StartEncoder(qualityKbps, _music.Format.SampleRate,
+                _music.Format.Channels);
             var sendLock = new SemaphoreSlim(1, 1);
             var stdoutTask = PumpEncoderAsync(encoder, socket, sendLock, ct);
             var stdinTask = PumpPcmAsync(encoder, pcm.Reader, ct);
@@ -108,7 +109,7 @@ public sealed class ListenTogetherAudioRelay : IDisposable
         }
     }
 
-    private static Process StartEncoder(int qualityKbps)
+    private static Process StartEncoder(int qualityKbps, int sampleRate, int channels)
     {
         string ffmpeg = FFmpegLocator.FindFfmpeg()
             ?? throw new FileNotFoundException("FFmpeg is required for ListenTogether relay.");
@@ -125,8 +126,8 @@ public sealed class ListenTogetherAudioRelay : IDisposable
         Arg("-hide_banner");
         Arg("-loglevel"); Arg("error");
         Arg("-f"); Arg("f32le");
-        Arg("-ar"); Arg("48000");
-        Arg("-ac"); Arg("2");
+        Arg("-ar"); Arg(Math.Max(8000, sampleRate).ToString());
+        Arg("-ac"); Arg(Math.Clamp(channels, 1, 2).ToString());
         Arg("-i"); Arg("pipe:0");
         Arg("-c:a"); Arg("libopus");
         Arg("-b:a"); Arg($"{qualityKbps}k");

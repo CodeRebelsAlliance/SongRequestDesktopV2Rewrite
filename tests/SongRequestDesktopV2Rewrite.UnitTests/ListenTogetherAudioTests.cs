@@ -124,7 +124,7 @@ public class ListenTogetherAudioTests
                     Title = "Remote Song",
                     Artist = "Artist",
                     DurationMs = 180000,
-                    AudioUrl = "http://backend.test/audio.ogg?token=abc",
+                    AudioUrl = "/api/listentogether/v1/audio.ogg?token=abc",
                     AddedByName = "Friend-PC",
                 },
             },
@@ -132,7 +132,7 @@ public class ListenTogetherAudioTests
 
         var song = Assert.Single(music.Queue);
         Assert.Equal("remote-q", song.ListenTogetherItemId);
-        Assert.Equal("http://backend.test/audio.ogg?token=abc", song.songPath);
+        Assert.Equal("http://backend.test/api/listentogether/v1/audio.ogg?token=abc", song.songPath);
         Assert.Equal("Friend-PC", song.ListenTogetherSourceMachineName);
     }
 

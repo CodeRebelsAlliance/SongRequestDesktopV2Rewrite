@@ -2451,6 +2451,11 @@ public partial class YoutubeFormInterop
                 ["isPlaying"] = mp.IsPlayingOrPreparing,
                 ["isPlaybackActive"] = mp.IsPlaybackActive || mp.IsPreparingPlayback
             };
+            if (!string.IsNullOrWhiteSpace(current.ListenTogetherItemId))
+            {
+                data["listenTogetherSource"] = current.ListenTogetherSourceMachineName ?? "";
+                data["listenTogetherAddedBy"] = current.ListenTogetherAddedByName ?? "";
+            }
 
             try
             {

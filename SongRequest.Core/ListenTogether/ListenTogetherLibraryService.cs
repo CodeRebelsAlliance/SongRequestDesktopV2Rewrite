@@ -22,6 +22,7 @@ public sealed class ListenTogetherLibraryService
     private readonly Func<string?> _selfMachineName;
     private readonly HashSet<string> _artworkUploaded = new(StringComparer.Ordinal);
     private readonly HashSet<string> _audioUploaded = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _audioUploadGate = new(2, 2);
 
     public ListenTogetherLibraryService(LibraryService library, ListenTogetherClient client,
         Func<string?> selfMachineId, Func<string?> selfMachineName)
@@ -77,6 +78,25 @@ public sealed class ListenTogetherLibraryService
             .ToList();
     }
 
+    /// <summary>Makes a backend-relative media URL playable by FFmpeg.</summary>
+    public string? ResolveStreamUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        if (AudioSourceFactory.IsStreamPath(url)) return url;
+        string address = _client.ConfigAccessor()?.Address?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(address)) return null;
+        if (!address.Contains("://", StringComparison.Ordinal)) address = "http://" + address;
+        try
+        {
+            var baseUri = new Uri(address, UriKind.Absolute);
+            return new Uri(baseUri, url).ToString();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public IReadOnlyList<LibrarySong> SearchLocal(string query, int limit = 50)
     {
         lock (_library.Data)
@@ -115,6 +135,7 @@ public sealed class ListenTogetherLibraryService
                 _audioUploaded.Remove(key);
                 continue;
             }
+            await _audioUploadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 byte[] encoded = await EncodeOpusAsync(song.FilePath, qualityKbps,
@@ -131,6 +152,10 @@ public sealed class ListenTogetherLibraryService
             {
                 _audioUploaded.Remove(key);
                 // The host falls back to skipping unavailable remote sources.
+            }
+            finally
+            {
+                _audioUploadGate.Release();
             }
         }
     }

@@ -59,10 +59,11 @@ public sealed class ListenTogetherHostCoordinator
                 {
                     // The source member uploads encoded audio ahead of time; the
                     // host streams it directly through FFmpeg.
-                    if (string.IsNullOrWhiteSpace(item.AudioUrl)) continue;
+                    string? audioUrl = _library.ResolveStreamUrl(item.AudioUrl);
+                    if (string.IsNullOrWhiteSpace(audioUrl)) continue;
                     song = new Song(item.Title, item.Artist, null,
                         TimeSpan.FromMilliseconds(Math.Max(0, item.DurationMs)),
-                        item.AudioUrl);
+                        audioUrl);
                 }
                 ApplyMetadata(song, item);
                 _music.AddSong(song);
@@ -105,11 +106,11 @@ public sealed class ListenTogetherHostCoordinator
         song.ListenTogetherSourceMachineId = item.SourceMachineId;
         song.ListenTogetherSourceMachineName = item.SourceMachineName;
         song.ListenTogetherAddedByName = item.AddedByName;
-        if (!string.IsNullOrWhiteSpace(item.AudioUrl) &&
-            AudioSourceFactory.IsStreamPath(item.AudioUrl) &&
-            !string.Equals(song.songPath, item.AudioUrl, StringComparison.Ordinal) &&
+        string? audioUrl = _library.ResolveStreamUrl(item.AudioUrl);
+        if (!string.IsNullOrWhiteSpace(audioUrl) &&
+            !string.Equals(song.songPath, audioUrl, StringComparison.Ordinal) &&
             !_music.IsPlaying)
-            song.songPath = item.AudioUrl;
+            song.songPath = audioUrl;
         if (!string.IsNullOrWhiteSpace(item.Title)) song.Title = item.Title;
         if (!string.IsNullOrWhiteSpace(item.Artist)) song.Artist = item.Artist;
         if (item.DurationMs > 0)
