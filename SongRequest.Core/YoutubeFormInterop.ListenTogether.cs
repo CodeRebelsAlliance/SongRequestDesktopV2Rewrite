@@ -97,6 +97,7 @@ public partial class YoutubeFormInterop
         {
             _listenTogetherRelay?.Stop();
             _listenTogetherListener?.Stop();
+            if (_ytForm.Music != null) _ytForm.Music.PrefetchAhead = 1;
             _relayLobbyId = null;
             ListenTogether.SetRelayStatus(false);
             ListenTogether.SetListeningStatus(false);

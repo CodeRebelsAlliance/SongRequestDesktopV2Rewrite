@@ -25,22 +25,36 @@ public sealed class ListenTogetherHostCoordinator
 
     public void Apply(ListenTogetherLobby? lobby)
     {
-        if (lobby == null || lobby.IsClosed) return;
+        if (lobby == null)
+        {
+            _music.PrefetchAhead = 1;
+            return;
+        }
+        if (lobby.IsClosed) return;
         if (!string.Equals(lobby.HostMachineId, _selfMachineId(),
                 StringComparison.Ordinal)) return;
+        _music.PrefetchAhead = Math.Max(2, _music.PrefetchAhead);
 
         var desired = lobby.Queue.OrderBy(item => item.Position).ToList();
         var desiredIds = desired.Select(item => item.Id)
             .ToHashSet(StringComparer.Ordinal);
+        var desiredById = desired.ToDictionary(item => item.Id,
+            StringComparer.Ordinal);
 
-        // Drop rows that left the shared queue. Never remove index 0: that is the
-        // track currently loaded in the engine.
-        for (int index = _music.Queue.Count - 1; index >= 1; index--)
+        // Drop rows that left the shared queue, or remote rows whose source went
+        // away. Never remove index 0: that is the track currently loaded.
+        int firstRemovable = _music.IsPlaybackActive ? 1 : 0;
+        for (int index = _music.Queue.Count - 1; index >= firstRemovable; index--)
         {
             var song = _music.Queue[index];
-            if (song.ListenTogetherItemId != null &&
-                !desiredIds.Contains(song.ListenTogetherItemId))
-                _music.RemoveQueueItem(index);
+            if (song.ListenTogetherItemId == null) continue;
+            bool keep = desiredIds.Contains(song.ListenTogetherItemId);
+            if (keep && desiredById.TryGetValue(song.ListenTogetherItemId, out var item) &&
+                !string.Equals(item.SourceMachineId, _selfMachineId(),
+                    StringComparison.Ordinal) &&
+                string.IsNullOrWhiteSpace(item.AudioUrl))
+                keep = false;
+            if (!keep) _music.RemoveQueueItem(index);
         }
 
         foreach (var item in desired)

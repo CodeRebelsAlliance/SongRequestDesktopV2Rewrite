@@ -18,6 +18,7 @@ public sealed class ListenTogetherClient : IDisposable
 {
     private readonly object _sync = new();
     private ListenTogetherState _state = new();
+    public ListenTogetherStreamSynchronizer Synchronizer { get; } = new();
     private int _disposed;
 
     public Func<Config?> ConfigAccessor { get; set; } = () => ConfigService.Instance.Current;
@@ -697,9 +698,11 @@ public sealed class ListenTogetherClient : IDisposable
             Current = source["current"]?.ToObject<ListenTogetherQueueItem>(),
             IsPlaying = source["isPlaying"]?.ToObject<bool>() ?? false,
             PositionSeconds = source["positionSeconds"]?.ToObject<double>() ?? 0,
+            Sync = source["sync"]?.ToObject<ListenTogetherSyncState>(),
             IsClosed = source["isClosed"]?.ToObject<bool>() ?? false,
         };
         var activity = ParseList<ListenTogetherActivity>(source["activity"]);
+        Synchronizer.Update(lobby.Sync);
         var role = ParseRole(result["myRole"]?.ToString());
         var capabilities = ParseList<ListenTogetherCapability>(result["capabilities"]);
         UpdateState(state =>
@@ -716,6 +719,7 @@ public sealed class ListenTogetherClient : IDisposable
     private void ClearLobby(string? message)
     {
         StopLobbyPolling();
+        Synchronizer.Reset();
         UpdateState(state =>
         {
             state.Lobby = null;

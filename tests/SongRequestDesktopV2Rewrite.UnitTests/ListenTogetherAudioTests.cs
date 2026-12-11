@@ -57,6 +57,59 @@ public class ListenTogetherAudioTests
     }
 
     [Fact]
+    public void LiveStreamSource_UsesABoundedJitterBuffer()
+    {
+        using var source = new FFmpegAudioSource("http://backend.test/stream.ogg",
+            "/bin/false", null, 48000, 2, probe: false, maxQueuedChunks: 8);
+        Assert.True(source.IsLiveStream);
+        Assert.Equal(0, source.BufferedChunks);
+        Assert.True(source.BufferedDuration >= TimeSpan.Zero);
+    }
+
+    [Fact]
+    public void StreamSynchronizer_TracksClockJitterAndSequenceGaps()
+    {
+        var synchronizer = new ListenTogetherStreamSynchronizer();
+        synchronizer.Update(new ListenTogetherSyncState
+        {
+            HostUtcMs = 10_000, PositionMs = 2_000, Playing = true, Sequence = 10,
+        }, localUtcMs: 14_000);
+        synchronizer.Update(new ListenTogetherSyncState
+        {
+            HostUtcMs = 10_500, PositionMs = 2_500, Playing = true, Sequence = 12,
+        }, localUtcMs: 14_500);
+
+        Assert.Equal(4_000, synchronizer.EstimatedOffsetMs);
+        Assert.Equal(0, synchronizer.JitterMs);
+        Assert.Equal(1, synchronizer.SequenceGaps);
+        Assert.Equal(2, synchronizer.Samples);
+        Assert.False(synchronizer.IsHealthy);
+
+        var position = synchronizer.EstimatedHostPositionMs(new ListenTogetherSyncState
+        {
+            HostUtcMs = 10_500, PositionMs = 2_500, Playing = true,
+        }, localUtcMs: 11_500);
+        Assert.Equal(3_500, position, 3);
+        Assert.Equal(500, synchronizer.DriftMs(4_000, new ListenTogetherSyncState
+        {
+            HostUtcMs = 10_500, PositionMs = 2_500, Playing = true,
+        }, localUtcMs: 11_500), 3);
+    }
+
+    [Fact]
+    public void StreamSynchronizer_ResetClearsHealth()
+    {
+        var synchronizer = new ListenTogetherStreamSynchronizer();
+        synchronizer.Update(new ListenTogetherSyncState
+        {
+            HostUtcMs = 1, PositionMs = 1, Sequence = 1,
+        }, 10);
+        synchronizer.Reset();
+        Assert.Equal(0, synchronizer.Samples);
+        Assert.True(synchronizer.IsHealthy);
+    }
+
+    [Fact]
     public void DiagnosticsRing_KeepsBoundedLifecycleMessages()
     {
         for (int index = 0; index < 120; index++)
@@ -76,6 +129,36 @@ public class ListenTogetherAudioTests
         relay.Stop();
         relay.Stop();
         Assert.False(relay.IsLive);
+    }
+
+    [Fact]
+    public void Coordinator_DropsRemoteRowsWhenTheirSourceDisappears()
+    {
+        TestSupport.ResetLibrary();
+        using var library = new LibraryService();
+        using var client = NewClient("http://backend.test");
+        var music = new MusicEngine { ConfigAccessor = () => new Config { NormalizeVolume = false } };
+        var service = new ListenTogetherLibraryService(library, client,
+            () => "machine-1", () => "Studio-PC");
+        var coordinator = new ListenTogetherHostCoordinator(music, service, () => "machine-1");
+        var lobby = new ListenTogetherLobby
+        {
+            Id = "lobby-1", HostMachineId = "machine-1",
+            Queue =
+            {
+                new ListenTogetherQueueItem
+                {
+                    Id = "q1", Position = 1, SourceMachineId = "machine-2",
+                    SongId = "remote", Title = "Remote", Artist = "A",
+                    AudioUrl = "http://backend.test/api/audio.ogg?token=abc",
+                },
+            },
+        };
+        coordinator.Apply(lobby);
+        Assert.Single(music.Queue);
+        lobby.Queue[0].AudioUrl = null;
+        coordinator.Apply(lobby);
+        Assert.Empty(music.Queue);
     }
 
     [Fact]

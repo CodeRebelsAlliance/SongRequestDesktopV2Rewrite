@@ -37,6 +37,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
     private readonly TimeSpan _totalTime;
     private readonly long _totalBytes;
     private readonly int _maxQueuedChunks;
+    private readonly bool _isLiveStream;
 
     private readonly ConcurrentQueue<byte[]> _chunks = new();
     private readonly SemaphoreSlim _chunkSignal = new(0);
@@ -71,6 +72,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
         int maxQueuedChunks = DefaultMaxQueuedChunks)
     {
         _maxQueuedChunks = Math.Max(2, maxQueuedChunks);
+        _isLiveStream = !probe;
         _path = path;
         _ffmpegPath = ffmpegPath;
 
@@ -93,6 +95,14 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
     }
 
     public WaveFormat WaveFormat { get; }
+
+    public bool IsLiveStream => _isLiveStream;
+
+    public int BufferedChunks => System.Threading.Volatile.Read(ref _queuedChunks);
+
+    public TimeSpan BufferedDuration => _bytesPerSecond > 0
+        ? TimeSpan.FromSeconds((double)BufferedChunks * ChunkSize / _bytesPerSecond)
+        : TimeSpan.Zero;
 
     public TimeSpan TotalTime => _totalTime;
 

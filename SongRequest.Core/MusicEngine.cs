@@ -767,9 +767,19 @@ public sealed class MusicEngine : IDisposable
     private int _playbackEpoch;
 
     private readonly object _prefetchGate = new();
-    private IAudioSource? _prefetchedReader;
-    private Song? _prefetchedSong;
+    private readonly List<(Song Song, IAudioSource Reader)> _prefetchedReaders = new();
     private int _prefetchBusy;
+
+    /// <summary>
+    /// How many upcoming tracks to decode ahead. ListenTogether raises this to
+    /// two while a lobby is active; ordinary playback keeps the historical one.
+    /// </summary>
+    public int PrefetchAhead
+    {
+        get => _prefetchAhead;
+        set => _prefetchAhead = Math.Clamp(value, 1, 4);
+    }
+    private int _prefetchAhead = 1;
 
     public double CrossfadeSeconds { get; set; } = 4;
     public double CrossfadeMax { get; set; } = 10;
@@ -938,110 +948,128 @@ public sealed class MusicEngine : IDisposable
     /// </summary>
     private void PrefetchNextIfNeeded()
     {
-        Song? next = null;
-        if (Queue.Count > 1) next = Queue[1];
-        else if (HasAutoplayNext) next = AutoplayQueue[0];
-        if (next == null || !IsPlayablePath(next.songPath)) return;
+        var plan = BuildPrefetchPlan();
+        if (plan.Count == 0) return;
 
         lock (_prefetchGate)
         {
-            if (_prefetchedReader != null)
+            for (int index = _prefetchedReaders.Count - 1; index >= 0; index--)
             {
-                if (SameSong(_prefetchedSong, next)) return;
-                try { _prefetchedReader.Dispose(); } catch { }
-                _prefetchedReader = null;
-                _prefetchedSong = null;
+                var entry = _prefetchedReaders[index];
+                if (plan.Any(song => SameSong(song, entry.Song))) continue;
+                _prefetchedReaders.RemoveAt(index);
+                try { entry.Reader.Dispose(); } catch { }
             }
             if (_prefetchBusy != 0) return;
+            if (plan.All(song => _prefetchedReaders.Any(entry => SameSong(entry.Song, song))))
+                return;
             _prefetchBusy = 1;
         }
 
         int epoch = System.Threading.Volatile.Read(ref _playbackEpoch);
-        var song = next;
         _ = System.Threading.Tasks.Task.Run(async () =>
         {
-            IAudioSource? reader = null;
+            var opened = new List<(Song Song, IAudioSource Reader)>();
             try
             {
-                var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
-                if (!IsPlayablePath(path))
+                foreach (var song in plan)
                 {
-                    lock (_prefetchGate) _prefetchBusy = 0;
-                    return;
+                    lock (_prefetchGate)
+                    {
+                        if (_prefetchedReaders.Any(entry => SameSong(entry.Song, song)))
+                            continue;
+                    }
+                    var path = await ResolvePlaybackPathAsync(song, CancellationToken.None)
+                        .ConfigureAwait(false);
+                    if (!IsPlayablePath(path)) continue;
+                    var reader = OpenPlaybackSource(path);
+                    // Android's decoder chain is built lazily on the first sample
+                    // read; build it here on the worker so the transition is instant.
+                    try { reader.ToSampleProvider(); } catch { }
+                    opened.Add((song, reader));
                 }
-                reader = OpenPlaybackSource(path);
-                // Android's decoder chain is built lazily on the first sample read;
-                // build it here on the worker so the transition itself is instant.
-                try { reader.ToSampleProvider(); } catch { }
+
                 RunOnUiThread(() =>
                 {
                     try
                     {
-                        bool queueMatch = Queue.Count > 1 && SameSong(Queue[1], song);
-                        bool autoplayMatch = HasAutoplayNext && SameSong(AutoplayQueue[0], song);
                         bool stale = epoch != System.Threading.Volatile.Read(ref _playbackEpoch) ||
-                                     IsCrossfading ||
-                                     (!queueMatch && !autoplayMatch);
-                        if (stale)
-                        {
-                            try { reader.Dispose(); } catch { }
-                            return;
-                        }
-
+                                     IsCrossfading;
+                        var currentPlan = BuildPrefetchPlan();
                         lock (_prefetchGate)
                         {
-                            if (_prefetchedReader != null)
+                            foreach (var entry in opened)
                             {
-                                try { reader.Dispose(); } catch { }
-                                return;
+                                bool wanted = !stale && currentPlan.Any(song => SameSong(song, entry.Song));
+                                bool duplicate = _prefetchedReaders.Any(existing =>
+                                    SameSong(existing.Song, entry.Song));
+                                if (!wanted || duplicate || _prefetchedReaders.Count >= PrefetchAhead)
+                                {
+                                    try { entry.Reader.Dispose(); } catch { }
+                                    continue;
+                                }
+                                _prefetchedReaders.Add(entry);
                             }
-                            _prefetchedReader = reader;
-                            _prefetchedSong = song;
                         }
                     }
                     finally
                     {
                         lock (_prefetchGate) _prefetchBusy = 0;
                     }
+                    if (opened.Count > 0) PrefetchNextIfNeeded();
                 });
             }
             catch
             {
-                try { reader?.Dispose(); } catch { }
+                foreach (var entry in opened)
+                {
+                    try { entry.Reader.Dispose(); } catch { }
+                }
                 lock (_prefetchGate) _prefetchBusy = 0;
             }
         });
+    }
+
+    private List<Song> BuildPrefetchPlan()
+    {
+        var plan = new List<Song>();
+        foreach (var song in Queue.Skip(1))
+        {
+            if (plan.Count >= PrefetchAhead) break;
+            if (IsPlayablePath(song.songPath)) plan.Add(song);
+        }
+        if (plan.Count < PrefetchAhead && HasAutoplayNext)
+        {
+            var autoplay = AutoplayQueue[0];
+            if (IsPlayablePath(autoplay.songPath)) plan.Add(autoplay);
+        }
+        return plan;
     }
 
     private IAudioSource? TakePrefetched(Song song)
     {
         lock (_prefetchGate)
         {
-            if (_prefetchedReader == null) return null;
-            if (!SameSong(_prefetchedSong, song))
-            {
-                try { _prefetchedReader.Dispose(); } catch { }
-                _prefetchedReader = null;
-                _prefetchedSong = null;
-                return null;
-            }
-            var reader = _prefetchedReader;
-            _prefetchedReader = null;
-            _prefetchedSong = null;
+            int index = _prefetchedReaders.FindIndex(entry => SameSong(entry.Song, song));
+            if (index < 0) return null;
+            var reader = _prefetchedReaders[index].Reader;
+            _prefetchedReaders.RemoveAt(index);
             return reader;
         }
     }
 
     private void ClearPrefetched()
     {
-        IAudioSource? reader;
+        var readers = new List<IAudioSource>();
         lock (_prefetchGate)
         {
-            reader = _prefetchedReader;
-            _prefetchedReader = null;
-            _prefetchedSong = null;
+            readers.AddRange(_prefetchedReaders.Select(entry => entry.Reader));
+            _prefetchedReaders.Clear();
         }
-        try { reader?.Dispose(); } catch { }
+        foreach (var reader in readers)
+        {
+            try { reader.Dispose(); } catch { }
+        }
     }
 
     public void StartPlayback(IAudioSource reader)

@@ -13,7 +13,9 @@ to **320 kbps**.
 The relay is one host-mixed stream shared by every listener. That makes
 per-client clock sync and drift correction unnecessary: late joiners receive the
 recent Ogg header/audio window, and the local decoder buffer absorbs network
-jitter. The host remains the only clock/playback authority.
+jitter. The host remains the only clock/playback authority. The host decodes two
+upcoming queue items ahead while a lobby is active, and the client tracks the
+published host clock, jitter and relay sequence gaps for diagnostics/reconnect.
 
 ## 1. Host a lobby
 

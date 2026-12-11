@@ -5,11 +5,15 @@ Status at 2026-12-11 (local Linux workstation):
 | Area | Status | Evidence |
 |---|---|---|
 | Desktop solution builds | Pass | `dotnet build SongRequestDesktopV2Rewrite.slnx` |
-| Desktop unit tests | Pass | 760 tests |
+| Desktop unit tests | Pass | 765 tests |
 | Desktop integration tests | Pass | 53 tests |
 | Desktop JS tests | Pass | 165 tests |
-| Backend ListenTogether tests | Pass | 44 tests (`unittest`) |
+| Backend ListenTogether tests | Pass | 46 tests (`unittest`) |
 | Backend syntax check | Pass | `python3 test_syntax.py` |
+| Relay soak / 8 readers | Pass | 60 s, 11,815 frames, all 8 readers consumed; `scripts/listentogether_soak.py` |
+| Host reconnect / relay reset | Pass | `test_host_reconnect_resets_and_reuses_the_relay` |
+| Two-track prefetch ahead | Pass | `PrefetchAhead_TwoOpensTheNextTwoTracks` |
+| Clock/jitter/sequence-gap tracking | Pass | `StreamSynchronizer_TracksClockJitterAndSequenceGaps` |
 | Docker image with WebSocket dependency | Not run here | Docker CLI is installed but the daemon is unavailable; `Dockerfile` installs `websockets` and exposes 5001 |
 | Windows/macOS desktop run | Not run locally | Requires those hosts; CI packaging remains the release gate |
 | Android host/guest run | Not run locally | MAUI workload unavailable here; previous release CI validated Android |

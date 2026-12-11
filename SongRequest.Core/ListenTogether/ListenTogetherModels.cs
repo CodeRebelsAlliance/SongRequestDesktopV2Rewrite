@@ -153,6 +153,17 @@ public sealed class ListenTogetherSearchResult
     public List<string> Sources { get; set; } = new();
 }
 
+/// <summary>Host clock/playback sample published with each lobby snapshot.</summary>
+public sealed class ListenTogetherSyncState
+{
+    public long Sequence { get; set; }
+    public long ServerTimeMs { get; set; }
+    public long HostUtcMs { get; set; }
+    public long PositionMs { get; set; }
+    public bool Playing { get; set; }
+    public string TrackId { get; set; } = string.Empty;
+}
+
 /// <summary>Lobby header/member/queue snapshot pushed to every client.</summary>
 public sealed class ListenTogetherLobby
 {
@@ -169,6 +180,7 @@ public sealed class ListenTogetherLobby
     public ListenTogetherQueueItem? Current { get; set; }
     public bool IsPlaying { get; set; }
     public double PositionSeconds { get; set; }
+    public ListenTogetherSyncState? Sync { get; set; }
     public bool IsClosed { get; set; }
 }
 

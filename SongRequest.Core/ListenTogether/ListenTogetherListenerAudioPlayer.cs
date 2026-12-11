@@ -17,6 +17,10 @@ public sealed class ListenTogetherListenerAudioPlayer : IDisposable
 
     public Func<IAudioOutput> OutputFactory { get; set; } = AudioOutputFactory.Create;
     public bool IsPlaying { get; private set; }
+
+    public double BufferedSeconds => _source is FFmpegAudioSource stream
+        ? stream.BufferedDuration.TotalSeconds
+        : 0;
     public string? LastError { get; private set; }
     public event Action? StatusChanged;
 

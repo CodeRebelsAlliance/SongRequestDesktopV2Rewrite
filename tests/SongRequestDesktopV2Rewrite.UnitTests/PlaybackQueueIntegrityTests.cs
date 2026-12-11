@@ -296,6 +296,44 @@ public class AutoAdvancePrefetchTests : IDisposable
     }
 
     [Fact]
+    public async Task PrefetchAhead_TwoOpensTheNextTwoTracks()
+    {
+        var paths = new[] { "a.mp3", "b.mp3", "c.mp3", "d.mp3" }
+            .Select(name => Path.Combine(_dir, name)).ToArray();
+        foreach (var path in paths) File.WriteAllBytes(path, new byte[128]);
+
+        var opened = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        AudioSourceFactory.Provider = path =>
+        {
+            if (path.StartsWith(_dir, StringComparison.Ordinal)) opened.Enqueue(path);
+            return new FakeAudioSource(frames: 44100 * 10);
+        };
+
+        var engine = new MusicEngine
+        {
+            ConfigAccessor = () => new Config { NormalizeVolume = false },
+            CrossfadeSeconds = 0,
+            AutoTick = false,
+            PrefetchAhead = 2,
+        };
+        engine.OutputFactory = () => new FakeAudioOutput();
+        foreach (var path in paths)
+            engine.AddSong(new Song(Path.GetFileName(path), "artist", null,
+                TimeSpan.FromSeconds(10), path) { PerceivedLoudness = -14 });
+        engine.StartPlayback(new FakeAudioSource(frames: 44100 * 10) { CurrentTime = TimeSpan.FromSeconds(1) });
+        engine.ProcessTick();
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (opened.Count < 2 && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+
+        var names = opened.Select(Path.GetFileName).ToList();
+        Assert.Contains("b.mp3", names);
+        Assert.Contains("c.mp3", names);
+        Assert.DoesNotContain("d.mp3", names);
+    }
+
+    [Fact]
     public async Task ZeroCrossfade_AutoAdvance_UsesThePrefetchedReader()
     {
         var a = Path.Combine(_dir, "a.mp3");

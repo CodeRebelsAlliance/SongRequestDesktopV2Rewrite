@@ -4,7 +4,9 @@ Status: **implemented 2026-12-11 — beta complete (M0–M8)**
 Progress: M0–M8 implemented and verified locally: feature flag, protocol/domain
 skeleton, machine identity/friends, lobby lifecycle, roles and granular
 permissions, shared library catalog, federated search and versioned queue,
-host-mixed Ogg/Opus relay with source upload and desktop listening, standalone
+host-mixed Ogg/Opus relay with source upload, desktop listening, two-track
+prefetch, host-clock/jitter/sequence tracking and 60-second 8-reader soak,
+standalone
 browser listener page with guest identity, secure library/artwork access and
 responsive playback, shared queue provenance, activity feed, presence and
 reconnect handling, rate limits, security headers, media validation, token
