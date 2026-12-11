@@ -38,9 +38,11 @@ test('current version has a substantive changelog section', () => {
 });
 
 test('packaging extractor emits UTF-8 even under a legacy Windows code page', () => {
+  // Use a known historical section with non-ASCII content: the encoding check
+  // should not depend on the current release's wording.
   const section = execFileSync(
     'python3',
-    [path.join(root, 'packaging', 'release-changelog.py'), '--version', readVersion()],
+    [path.join(root, 'packaging', 'release-changelog.py'), '--version', '7.0.0'],
     { encoding: 'utf8', env: { ...process.env, PYTHONIOENCODING: 'cp1252' } }
   );
   assert.match(section, /→/);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using SongRequestDesktopV2Rewrite;
@@ -215,6 +216,68 @@ public class PlaybackRecoveryTests
 
         Assert.Single(engine.Queue);
         Assert.Equal(1, notifications);
+    }
+
+    [Fact]
+    public async Task Crossfade_DoesNotTripTheStallWatchdogOnTheNewTrack()
+    {
+        var dir = TestSupport.NewTempDir("crossfade-watchdog");
+        var a = Path.Combine(dir, "a.mp3");
+        var b = Path.Combine(dir, "b.mp3");
+        File.WriteAllBytes(a, new byte[16]);
+        File.WriteAllBytes(b, new byte[16]);
+
+        var previous = AudioSourceFactory.Provider;
+        AudioSourceFactory.Provider = _ => new FakeAudioSource(frames: 44100 * 60);
+        try
+        {
+            var engine = new MusicEngine
+            {
+                ConfigAccessor = NoNormalization,
+                AutoTick = false,
+                CrossfadeSeconds = 1,
+                Delay = _ => Task.CompletedTask,
+            };
+            int outputs = 0;
+            engine.OutputFactory = () => { outputs++; return new FakeAudioOutput(); };
+            engine.AddSong(new Song("a", "artist", null, TimeSpan.FromSeconds(60), a) { PerceivedLoudness = -14 });
+            engine.AddSong(new Song("b", "artist", null, TimeSpan.FromSeconds(60), b) { PerceivedLoudness = -14 });
+
+            var outgoing = new FakeAudioSource(frames: 44100 * 60) { CurrentTime = TimeSpan.FromSeconds(30) };
+            engine.StartPlayback(outgoing);
+            engine.ProcessTick(); // records the outgoing track's 30 s position
+            Assert.Equal(1, outputs);
+
+            engine.Next();
+
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while ((engine.IsCrossfading || engine.CurrentSong?.Title != "b") && DateTime.UtcNow < deadline)
+                await Task.Delay(10);
+
+            Assert.False(engine.IsCrossfading, "the crossfade never completed");
+            Assert.Equal("b", engine.CurrentSong?.Title);
+            Assert.Equal(1, outputs);
+            var nextSource = Assert.IsType<FakeAudioSource>(engine.CurrentReader);
+
+            // Six seconds into the new track: the outgoing 30 s baseline used to
+            // make the watchdog think the decoder was frozen, so it restarted the
+            // track (small audible gap) and the Android media notification blinked.
+            nextSource.CurrentTime = TimeSpan.FromSeconds(6);
+            typeof(MusicEngine)
+                .GetField("_lastProgressUtc", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(engine, DateTime.UtcNow.AddSeconds(-7));
+
+            engine.ProcessTick();
+            await Task.Delay(250);
+
+            Assert.Equal(1, outputs);
+            Assert.Same(nextSource, engine.CurrentReader);
+        }
+        finally
+        {
+            AudioSourceFactory.Provider = previous;
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
     }
 
     [Fact]

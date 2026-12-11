@@ -169,6 +169,13 @@ public sealed class MediaSessionBridge : IDisposable
                 : _engine.IsPlaybackActive ? MediaPlaybackState.Paused
                 : MediaPlaybackState.Stopped;
 
+            // A hand-off tears the output down for a moment (and preparation may
+            // not have an output yet). Publishing that transient Stopped state
+            // makes Android stop its foreground service and remove the media
+            // notification, which then reappears when the new track starts.
+            if (state == MediaPlaybackState.Stopped && _engine.IsTransitionInProgress)
+                return;
+
             var position = _engine.CurrentReader?.CurrentTime ?? TimeSpan.Zero;
             if (position < TimeSpan.Zero) position = TimeSpan.Zero;
 

@@ -9,7 +9,7 @@ remaining work. For how to run them, see [`../tests/README.md`](../tests/README.
 
 ## 1. Current state
 
-- **`tests/SongRequestDesktopV2Rewrite.UnitTests/`** (xUnit, `net10.0`) — **731 tests**
+- **`tests/SongRequestDesktopV2Rewrite.UnitTests/`** (xUnit, `net10.0`) — **733 tests**
   (including playback failure injection, queue scaling/clearing, feature inventory,
   smart artist names and equalizer bypass/headroom).
 - **`tests/SongRequestDesktopV2Rewrite.IntegrationTests/`** — **53 tests** (FFmpeg
@@ -18,7 +18,7 @@ remaining work. For how to run them, see [`../tests/README.md`](../tests/README.
   bus, Linux MPRIS on the session bus, loopback checks that backend requests carry
   the identifying User-Agent; skipped automatically when FFmpeg/devices/a bus are
   absent).
-- **`tests/js/`** — **159 tests** in 10 files via `node --test tests/js`
+- **`tests/js/`** — **160 tests** in 10 files via `node --test tests/js`
   (hostbridge, keys, markdown, vizmath, karaoke runtime, stage bridge and the
   desktop/mobile page guards).
 - CI (`.github/workflows/release.yml`) runs a **`Tests` job** (unit + integration +

@@ -831,7 +831,14 @@ public sealed class MusicEngine : IDisposable
     private void NotePlaybackProgress(TimeSpan position, bool ended)
     {
         long ticks = position.Ticks;
-        if (ended || ticks > System.Threading.Interlocked.Read(ref _lastTickPositionTicks) + TimeSpan.TicksPerSecond / 20)
+        long last = System.Threading.Interlocked.Read(ref _lastTickPositionTicks);
+
+        // A position that moved backwards means the reader was replaced (track
+        // hand-off) or the user seeked, not that the decoder stalled. Rebase the
+        // watchdog: otherwise the crossfade's new track is measured against the
+        // outgoing track's much larger position and the 6 s guard restarts it
+        // mid-song.
+        if (ended || ticks < last || ticks > last + TimeSpan.TicksPerSecond / 20)
         {
             System.Threading.Interlocked.Exchange(ref _lastTickPositionTicks, ticks);
             _lastProgressUtc = DateTime.UtcNow;
@@ -2032,6 +2039,18 @@ public sealed class MusicEngine : IDisposable
         CurrentVolProvider = NextVolProvider;
         NextReader = null!;
         NextVolProvider = null!;
+
+        // Rebase the stall watchdog onto the new track. The tick skips progress
+        // checks while the crossfade runs, and the incoming track's position is
+        // far behind the outgoing track's. Without this the 6 s watchdog used to
+        // treat the new track as stalled a few seconds after the hand-off and
+        // restart it (audible cutout, Android notification blink).
+        try
+        {
+            System.Threading.Interlocked.Exchange(ref _lastTickPositionTicks, CurrentReader.CurrentTime.Ticks);
+            _lastProgressUtc = DateTime.UtcNow;
+        }
+        catch { }
 
         if (Mixer != null && oldProvider != null)
         {
