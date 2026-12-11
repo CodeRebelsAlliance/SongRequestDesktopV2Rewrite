@@ -596,4 +596,43 @@ public class InteropDispatchTests
             while (responses.TryDequeue(out _)) { }
         }
     }
+
+    [Fact]
+    public async Task ListenTogether_StateToggleAndQualityAreExposed()
+    {
+        var (_, interop, responses) = Create();
+        var previousEnabled = ConfigService.Instance.Current.ListenTogetherEnabled;
+        var previousQuality = ConfigService.Instance.Current.ListenTogetherQualityKbps;
+        try
+        {
+            ConfigService.Instance.Update(cfg =>
+            {
+                cfg.ListenTogetherEnabled = false;
+                cfg.ListenTogetherQualityKbps = 320;
+            });
+
+            var initial = await Request(interop, responses, "listenTogetherGetState", "lt1");
+            Assert.False(initial["result"]?["enabled"]?.ToObject<bool>() ?? true);
+            Assert.Equal(320, initial["result"]?["qualityKbps"]?.ToObject<int>());
+
+            var enable = await Request(interop, responses, "listenTogetherSetEnabled", "lt2",
+                msg => msg["enabled"] = true);
+            Assert.True(enable["result"]?["success"]?.ToObject<bool>() ?? false);
+            Assert.True(ConfigService.Instance.Current.ListenTogetherEnabled);
+
+            var quality = await Request(interop, responses, "listenTogetherSetQuality", "lt3",
+                msg => msg["kbps"] = 510);
+            Assert.Equal(510, ConfigService.Instance.Current.ListenTogetherQualityKbps);
+            Assert.Equal(510, quality["result"]?["state"]?["qualityKbps"]?.ToObject<int>());
+        }
+        finally
+        {
+            ConfigService.Instance.Update(cfg =>
+            {
+                cfg.ListenTogetherEnabled = previousEnabled;
+                cfg.ListenTogetherQualityKbps = previousQuality;
+            });
+            while (responses.TryDequeue(out _)) { }
+        }
+    }
 }

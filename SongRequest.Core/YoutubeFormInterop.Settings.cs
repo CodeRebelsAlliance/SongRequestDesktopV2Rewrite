@@ -73,6 +73,8 @@ public partial class YoutubeFormInterop
             autoGrabCookies = cfg.AutoGrabCookies,
             newLaunchExperience = cfg.NewLaunchExperience,
             systemMediaIntegration = cfg.SystemMediaIntegration,
+            listenTogetherEnabled = cfg.ListenTogetherEnabled,
+            listenTogetherQualityKbps = cfg.ListenTogetherQualityKbps,
             autoAnalyzeSongs = cfg.AutoAnalyzeSongs,
             autoAnalyzeLibraryOnAdd = cfg.AutoAnalyzeLibraryOnAdd,
             autoAnalyzeLibraryOnAlgorithmUpdate = cfg.AutoAnalyzeLibraryOnAlgorithmUpdate,

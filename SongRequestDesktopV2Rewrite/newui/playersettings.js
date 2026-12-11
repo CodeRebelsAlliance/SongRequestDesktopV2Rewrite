@@ -178,6 +178,13 @@
           rowCheck('ps-announcements', 'Announcements', 'Disable the announcement engine and its shortcut', cfg.enableAnnouncements) +
           rowCheck('ps-autopilot', 'Autopilot', 'Automatically add newly sent-in songs to the queue', cfg.autoEnqueue) +
           rowCheck('ps-autoplay', 'Autoplay recommendations', 'Keep playing recommended library songs when the queue runs out', cfg.autoplayEnabled) +
+          rowCheck('ps-listen-together', 'ListenTogether (Beta)', 'Shared listening lobbies with friends and a browser guest client', cfg.listenTogetherEnabled) +
+          rowSelect('ps-listen-together-quality', 'Listener audio quality', 'Opus stream published by the lobby host', String(cfg.listenTogetherQualityKbps || 320), [
+            ['192', '192 kbps'],
+            ['256', '256 kbps'],
+            ['320', '320 kbps (default)'],
+            ['510', '510 kbps']
+          ]) +
         '</section>' +
 
         '<section class="ps-card">' +
@@ -352,6 +359,13 @@
       bindCheck('ps-announcements', 'enableAnnouncements');
       bindCheck('ps-autopilot', 'autoEnqueue');
       bindCheck('ps-autoplay', 'autoplayEnabled');
+      bindCheck('ps-listen-together', 'listenTogetherEnabled');
+      var listenQuality = $('ps-listen-together-quality');
+      if (listenQuality) listenQuality.addEventListener('change', function () {
+        var value = parseInt(this.value, 10) || 320;
+        cfg.listenTogetherQualityKbps = value;
+        saveOne('listenTogetherQualityKbps', value).catch(function (e) { toast(e.message, 'error'); });
+      });
       bindCheck('ps-lyrics-hidden', 'lyricsHidden', function (value) {
         cfg.lyricsHidden = value; applyLyricsSettings();
       });

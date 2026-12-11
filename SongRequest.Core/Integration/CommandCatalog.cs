@@ -285,6 +285,11 @@ public static class CommandCatalog
         Add("deleteAiVocalModel", "Karaoke", "Delete a downloaded local AI vocal-separation model.", new[] { "modelId" }, true);
         Add("selectAiVocalModel", "Karaoke", "Select the local AI vocal-separation model used for karaoke generation.", new[] { "modelId" });
 
+        // ── ListenTogether (beta) ─────────────────────────────────────────
+        Add("listenTogetherGetState", "ListenTogether", "Read the beta flag, listener quality and lobby state.", null);
+        Add("listenTogetherSetEnabled", "ListenTogether", "Enable or disable the ListenTogether beta feature.", new[] { "enabled" });
+        Add("listenTogetherSetQuality", "ListenTogether", "Set the listener stream quality in kbps (192/256/320/510; default 320).", new[] { "kbps" });
+
         return list
             .GroupBy(c => c.Name, StringComparer.Ordinal)
             .Select(g => g.First())

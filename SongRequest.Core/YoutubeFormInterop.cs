@@ -1412,6 +1412,12 @@ public partial class YoutubeFormInterop
                     result = ClearPlaylistQueue(msg);
                     break;
 
+                case "listenTogetherGetState":
+                case "listenTogetherSetEnabled":
+                case "listenTogetherSetQuality":
+                    result = HandleListenTogetherCommand(method, msg);
+                    break;
+
                 case "musicShareStart":
                     result = await MusicShareStart(msg);
                     break;
@@ -2586,6 +2592,9 @@ public partial class YoutubeFormInterop
                 }
                 if (settings.TryGetValue("globalKeyboardShortcuts", out var gks)) cfg.GlobalKeyboardShortcuts = gks.ToObject<bool>();
                 if (settings.TryGetValue("systemMediaIntegration", out var smi)) cfg.SystemMediaIntegration = smi.ToObject<bool>();
+                if (settings.TryGetValue("listenTogetherEnabled", out var lte)) cfg.ListenTogetherEnabled = lte.ToObject<bool>();
+                if (settings.TryGetValue("listenTogetherQualityKbps", out var ltq))
+                    cfg.ListenTogetherQualityKbps = ltq.ToObject<int>();
                 if (settings.TryGetValue("audioSampleRate", out var asr))
                 {
                     cfg.AudioSampleRate = asr.ToObject<int>();

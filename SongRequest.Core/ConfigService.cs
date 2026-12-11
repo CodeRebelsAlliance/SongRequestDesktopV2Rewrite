@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using Newtonsoft.Json;
 using System.Linq;
+using SongRequestDesktopV2Rewrite.ListenTogether;
 
 namespace SongRequestDesktopV2Rewrite;
 
@@ -72,6 +73,8 @@ namespace SongRequestDesktopV2Rewrite;
         private bool _autoAnalyzeLibraryOnAdd = true;
         private bool _autoAnalyzeLibraryOnAlgorithmUpdate = true;
         private bool _karaokeMode = false;
+        private bool _listenTogetherEnabled = false;
+        private int _listenTogetherQualityKbps = 320;
         private bool _playKaraokeVersions = false;
         private bool _enhancedVocalRemoval = false;
         private string _aiVocalModelId = AiVocalModelCatalog.DefaultId;
@@ -504,6 +507,27 @@ namespace SongRequestDesktopV2Rewrite;
         {
             get => _karaokeMode;
             set => SetField(ref _karaokeMode, value);
+        }
+
+        /// <summary>
+        /// Opt-in beta master switch for SongRequest ListenTogether. Off by default;
+        /// when off the feature makes no backend calls and adds no UI entry points.
+        /// </summary>
+        public bool ListenTogetherEnabled
+        {
+            get => _listenTogetherEnabled;
+            set => SetField(ref _listenTogetherEnabled, value);
+        }
+
+        /// <summary>
+        /// Host-published listener stream quality in kbps. Defaults to 320 kbps;
+        /// listeners may choose a lower local ceiling.
+        /// </summary>
+        public int ListenTogetherQualityKbps
+        {
+            get => _listenTogetherQualityKbps;
+            set => SetField(ref _listenTogetherQualityKbps,
+                ListenTogetherAudioQuality.Normalize(value));
         }
 
         /// <summary>

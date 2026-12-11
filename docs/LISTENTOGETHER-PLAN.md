@@ -1,6 +1,8 @@
 # SongRequest ListenTogether — Milestone Plan
 
-Status: **accepted 2026-12-11 — implementation not started**
+Status: **accepted 2026-12-11 — implementation started (M0)**
+Progress: M0 feature flag, protocol/domain skeleton, backend package boundaries
+and 320 kbps listener-quality setting are implemented; M1 is next.
 Feature: **SongRequest ListenTogether** (beta)
 Repositories: `SongRequestDesktopV2Rewrite` (desktop/core) and
 `../NewSongRequests` (Flask backend + web client)
@@ -83,6 +85,10 @@ queue, no clock sync, no multi-source audio and no browser UI.
 - New config setting `ListenTogetherEnabled` (default **false**) with a
   **Beta** label in Player Settings → Playback (or a dedicated
   “ListenTogether (Beta)” card).
+- Listener audio quality is configurable: **320 kbps default**, with 192/256/
+  320/510 kbps options (Opus stereo) and a future lossless mode. The setting is
+  host-controlled for the lobby but each listener can choose a lower local
+  ceiling.
 - When disabled, no ListenTogether button, no network calls, no backend
   registration.
 - When enabled, a **ListenTogether** action appears in the player’s Share area
@@ -235,7 +241,10 @@ visualization, future DSP), the host remains the mixer:
 4. The host mixes local + remote sources with the existing `MusicEngine`/
    `MixingSampleProvider`, applies crossfade/EQ/normalization and publishes one
    mixed stereo stream to the backend.
-5. Desktop listeners and the web client receive the host-mixed stream over
+5. The mixed stream is encoded as Opus at the configured listener quality
+   (default **320 kbps**; 192/256/320/510 selectable). The host controls the
+   lobby quality; listeners may choose a lower local ceiling.
+6. Desktop listeners and the web client receive the host-mixed stream over
    binary WSS with a jitter buffer. The host also plays the same mix locally;
    its local output is delayed by the measured relay latency so host and
    listeners stay aligned (or it consumes its own echoed stream if the measured
@@ -640,7 +649,7 @@ library, queue if allowed, and leave without installing the desktop app.
 | Drift over 3 h | < 250 ms, corrected continuously |
 | Lobby size (beta) | 2–8 members |
 | Library search p95 | < 300 ms for 1k songs |
-| Audio bitrate | Opus 160–192 kbps stereo (default) |
+| Audio bitrate | Opus **320 kbps stereo default**; 192/256/320/510 selectable |
 | Backend memory per idle lobby | < 5 MB + bounded audio ring |
 | Reconnect recovery | < 3 s, no duplicate queue entries |
 
@@ -682,5 +691,5 @@ separate backend UI, and immediate lobby close when the host leaves.
 
 Still open:
 
-1. **Group size / quality**: beta cap 8 members and Opus ~192 kbps acceptable?
+1. **Group size**: is a beta cap of 8 members acceptable?
 2. **Chat/reactions**: include in v1 or defer to a later milestone?
