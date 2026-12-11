@@ -211,13 +211,13 @@
     if (next) state = next;
     if (!state) return;
     var enabled = !!state.enabled;
-    openBtn.style.display = enabled ? '' : 'none';
+    // Keep the entry point discoverable even while the beta is off; opening it
+    // shows the explicit enable button and makes no backend calls until the user
+    // opts in. The admin toggle is server-side only.
+    openBtn.style.display = '';
     els.disabled.hidden = enabled;
     els.content.hidden = !enabled;
-    if (!enabled) {
-      if (modal.style.display === 'flex') close();
-      return;
-    }
+    if (!enabled) return;
 
     renderIdentity();
     renderFriends();
