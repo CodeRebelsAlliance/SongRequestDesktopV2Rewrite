@@ -27,6 +27,9 @@ Patch release for the ListenTogether beta rollout and Windows release packaging.
 - **Desktop entry point**: the ListenTogether menu item stays discoverable while
   the local beta is off; opening it shows the explicit enable action instead of
   disappearing.
+- **Desktop panel state**: transient registration/command errors no longer
+  replace the enabled state and flip the panel back to “disabled”; the actual
+  error is shown instead.
 - **Windows release builds**: FFmpeg ZIPs are extracted with PowerShell
   `Expand-Archive`, fixing the missing `unzip` failure on Windows runners.
 
