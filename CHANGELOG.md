@@ -7,6 +7,24 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.1.5 - 2026-12-15
+
+Feature update for richer audio analysis and external lighting integration.
+
+### Added
+
+- Song analysis now exposes additional `bpmSegments` data: timed local BPM
+  windows with per-segment confidence, while the existing global `bpm`,
+  `bpmConfidence` and `beatOffsetSeconds` fields stay unchanged.
+
+### Changed
+
+- Analysis algorithm bumped to **3.1**; cached analyses from older algorithm
+  versions are treated as stale and regenerated automatically.
+- Product version bumped to **7.1.5**.
+
+**Full comparison:** [v7.1.4...v7.1.5](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.1.4...v7.1.5)
+
 ## 7.1.4 - 2026-12-11
 
 Patch release for ListenTogether relay connectivity and room-library artwork.

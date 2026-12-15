@@ -69,6 +69,19 @@ public sealed class SongQualityReport
     public string Summary { get; set; } = "";
 }
 
+/// <summary>Local tempo estimate for one window of the track.</summary>
+public sealed class SongBpmSegment
+{
+    public double StartSeconds { get; set; }
+    public double EndSeconds { get; set; }
+
+    /// <summary>Estimated local BPM for this window.</summary>
+    public double Bpm { get; set; }
+
+    /// <summary>Confidence (0..1) of the local tempo estimate.</summary>
+    public double Confidence { get; set; }
+}
+
 /// <summary>Complete result of analysing one audio file.</summary>
 public sealed class SongAnalysis
 {
@@ -104,6 +117,13 @@ public sealed class SongAnalysis
     public List<SongDrop> Drops { get; set; } = new();
     public List<SongPart> Parts { get; set; } = new();
     public List<SongAnalysisFrame> Timeline { get; set; } = new();
+
+    /// <summary>
+    /// Windowed local tempo estimates. These are additional to <see cref="Bpm"/>
+    /// and let clients follow tempo drift/segmented BPM without changing the
+    /// meaning of the existing global analysis fields.
+    /// </summary>
+    public List<SongBpmSegment> BpmSegments { get; set; } = new();
 
     public string DisplayBpm => Bpm > 0 ? Math.Round(Bpm).ToString("0") : "—";
     public string DisplayLoudness => IntegratedLoudnessLufs > -70

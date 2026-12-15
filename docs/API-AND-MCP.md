@@ -234,7 +234,9 @@ The analysis result contains `bpm`, `bpmConfidence`, `beatOffsetSeconds`,
 `drops` (time, confidence, type/label), detected `parts` (intro, verse,
 pre-chorus, chorus, bridge, outro with `startSeconds`/`endSeconds`, label and
 confidence), a per-window `timeline` (RMS/peak/low/mid/high energy and novelty)
-and the decoder `analysisPath`. `lyricsUsedForParts` indicates that timed
+and the decoder `analysisPath`. Additional `bpmSegments` data lists timed local
+tempo windows (`startSeconds`, `endSeconds`, `bpm`, `confidence`) alongside the
+unchanged global BPM/beat fields. `lyricsUsedForParts` indicates that timed
 non-caption lyrics refined the chapters. Each cached result also carries
 `algorithmVersion`; stale versions are ignored and regenerated according to the
 library auto-analysis settings. Analysis runs in the background; progress

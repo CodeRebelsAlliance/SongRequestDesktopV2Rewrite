@@ -22,7 +22,7 @@ public sealed class SongAnalyzer
     /// Bump whenever analysis/chapter/BPM/drop logic changes. Cached analyses with
     /// an older value are treated as stale and can be re-generated automatically.
     /// </summary>
-    public const string CurrentAlgorithmVersion = "3.0";
+    public const string CurrentAlgorithmVersion = "3.1";
 
     private const int FftSize = 1024;
     private const int HopSize = 512;
@@ -181,6 +181,8 @@ public sealed class SongAnalyzer
         result.BeatOffsetSeconds = Round(beatOffset, 3);
         result.BeatsDetected = beats;
         result.IsLowConfidence = bpm <= 0 || confidence < 0.18;
+        result.BpmSegments = DetectTempoSegments(frames, HopSize / (double)sampleRate,
+            effectiveDuration, result.Bpm, result.BpmConfidence);
 
         result.Drops = DetectDrops(frames, HopSize / (double)sampleRate);
         result.Parts = DetectParts(frames, HopSize / (double)sampleRate, effectiveDuration,
@@ -191,7 +193,7 @@ public sealed class SongAnalyzer
         result.Quality = BuildQuality(path, format, effectiveDuration, info.Length, result, clipped, totalSamples);
         result.AnalysisPath =
             $"{result.Quality.Codec} {sampleRate} Hz/{channels}ch → mono downmix → " +
-            $"{FftSize}-point FFT (hop {HopSize}) → RMS/band/onset → tempo autocorrelation → drop novelty scan";
+            $"{FftSize}-point FFT (hop {HopSize}) → RMS/band/onset → tempo autocorrelation → segmented tempo → drop novelty scan";
         result.AnalyzedUtc = DateTime.UtcNow;
 
         Report(path, 1.0, "Done");
@@ -448,6 +450,180 @@ public sealed class SongAnalyzer
         double beatSeconds = 60.0 / Math.Max(1, bestBpm);
         int beats = (int)Math.Floor(n * hopSeconds / beatSeconds);
         return (bestBpm, confidence, bestPhase * hopSeconds, beats);
+    }
+
+    /// <summary>
+    /// Builds windowed local tempo estimates. The existing global BPM/beat
+    /// fields are preserved; clients that understand <c>bpmSegments</c> can
+    /// follow tempo drift or half/double-time sections segment by segment.
+    /// </summary>
+    private static List<SongBpmSegment> DetectTempoSegments(
+        List<RawFrame> frames,
+        double hopSeconds,
+        double duration,
+        double globalBpm,
+        double globalConfidence)
+    {
+        var result = new List<SongBpmSegment>();
+        if (frames.Count < 24 || duration <= 0)
+            return result;
+
+        double safeGlobal = globalBpm > 20 ? globalBpm : 120.0;
+        double segmentSeconds = Math.Clamp(8.0 * 4.0 * 60.0 / safeGlobal, 8.0, 24.0);
+        if (duration <= segmentSeconds * 1.25)
+        {
+            result.Add(new SongBpmSegment
+            {
+                StartSeconds = 0,
+                EndSeconds = Math.Round(duration, 2),
+                Bpm = Math.Round(globalBpm > 20 ? globalBpm : safeGlobal, 1),
+                Confidence = Math.Round(Math.Clamp(globalConfidence, 0, 1), 3)
+            });
+            return result;
+        }
+
+        double start = 0;
+        while (start < duration - 0.05)
+        {
+            double end = Math.Min(duration, start + segmentSeconds);
+            if (duration - end < segmentSeconds * 0.35)
+                end = duration;
+
+            int from = Math.Max(0, (int)Math.Floor((start - 1.5) / hopSeconds));
+            int to = Math.Min(frames.Count, (int)Math.Ceiling((end + 1.5) / hopSeconds));
+            var (segBpm, conf) = EstimateLocalTempo(frames, hopSeconds, from, to,
+                globalBpm, globalConfidence);
+            if (segBpm <= 20)
+            {
+                segBpm = safeGlobal;
+                conf = 0;
+            }
+
+            result.Add(new SongBpmSegment
+            {
+                StartSeconds = Math.Round(start, 2),
+                EndSeconds = Math.Round(end, 2),
+                Bpm = Math.Round(segBpm, 1),
+                Confidence = Math.Round(Math.Clamp(conf, 0, 1), 3)
+            });
+
+            if (end >= duration - 0.001)
+                break;
+            start = end;
+        }
+        return result;
+    }
+
+    private static (double Bpm, double Confidence) EstimateLocalTempo(
+        List<RawFrame> frames,
+        double hopSeconds,
+        int from,
+        int to,
+        double globalBpm,
+        double globalConfidence)
+    {
+        int n = to - from;
+        if (n < 32)
+            return (0, 0);
+
+        var onset = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            double prevDb = i > 0 ? frames[from + i - 1].RmsDb : frames[from].RmsDb;
+            double rise = Math.Max(0, frames[from + i].RmsDb - prevDb);
+            onset[i] = frames[from + i].Flux + rise * 0.18;
+        }
+
+        int smoothWindow = Math.Max(8, (int)Math.Round(0.75 / hopSeconds));
+        double running = 0;
+        for (int i = 0; i < n; i++)
+        {
+            running += onset[i];
+            if (i >= smoothWindow) running -= onset[i - smoothWindow];
+            double baseline = running / Math.Min(i + 1, smoothWindow);
+            onset[i] = Math.Max(0, onset[i] - baseline);
+        }
+
+        double mean = onset.Average();
+        double variance = onset.Sum(v => (v - mean) * (v - mean)) / n;
+        if (variance <= 1e-12)
+            return (0, 0);
+
+        bool constrain = globalBpm > 20 && globalConfidence > 0.08;
+        double minBpm = constrain ? Math.Max(55, globalBpm * 0.72) : 55;
+        double maxBpm = constrain ? Math.Min(205, globalBpm * 1.35) : 205;
+        int minLag = Math.Max(2, (int)Math.Floor(60.0 / maxBpm / hopSeconds));
+        int maxLag = Math.Min(n / 2 - 1, (int)Math.Ceiling(60.0 / minBpm / hopSeconds));
+        if (maxLag <= minLag)
+            return (0, 0);
+
+        double globalMean = mean + 1e-9;
+        var scores = new double[maxLag + 1];
+
+        double AcfAt(int lag)
+        {
+            double acf = 0;
+            for (int i = lag; i < n; i++)
+                acf += (onset[i] - mean) * (onset[i - lag] - mean);
+            acf /= (n - lag) * variance;
+            return acf;
+        }
+
+        for (int lag = minLag; lag <= maxLag; lag++)
+        {
+            double acf = AcfAt(lag);
+            double harmonic = acf;
+            if (lag * 2 <= maxLag) harmonic += 0.35 * Math.Max(0, AcfAt(lag * 2));
+            if (lag * 3 <= maxLag) harmonic += 0.18 * Math.Max(0, AcfAt(lag * 3));
+
+            double bestPhaseAverage = 0;
+            for (int phase = 0; phase < lag; phase++)
+            {
+                double sum = 0;
+                int count = 0;
+                for (int i = phase; i < n; i += lag) { sum += onset[i]; count++; }
+                if (count > 0) bestPhaseAverage = Math.Max(bestPhaseAverage, sum / count);
+            }
+            double phaseScore = Math.Clamp((bestPhaseAverage / globalMean - 1.0) / 3.0, 0, 1);
+            double bpm = 60.0 / (lag * hopSeconds);
+            double score = (0.58 * Math.Max(0, harmonic) + 0.42 * phaseScore) * TempoPrior(bpm);
+            if (globalBpm > 20)
+            {
+                double ratio = Math.Log(bpm / globalBpm, 2);
+                double localPrior = Math.Exp(-0.5 * (ratio / 0.45) * (ratio / 0.45));
+                score *= 0.55 + 0.45 * localPrior;
+            }
+            scores[lag] = score;
+        }
+
+        int bestLag = -1;
+        double bestScore = 0;
+        double scoreSum = 0;
+        for (int lag = minLag; lag <= maxLag; lag++)
+        {
+            scoreSum += scores[lag];
+            if (scores[lag] > bestScore)
+            {
+                bestScore = scores[lag];
+                bestLag = lag;
+            }
+        }
+        if (bestLag < 0 || bestScore <= 0)
+            return (0, 0);
+
+        double second = 0;
+        for (int lag = minLag; lag <= maxLag; lag++)
+        {
+            if (Math.Abs(lag - bestLag) <= Math.Max(2, bestLag * 0.06))
+                continue;
+            second = Math.Max(second, scores[lag]);
+        }
+        double meanScore = scoreSum / (maxLag - minLag + 1);
+        double contrast = Math.Clamp((bestScore - second) / bestScore, 0, 1);
+        double prominence = Math.Clamp((bestScore - meanScore) / bestScore, 0, 1);
+        double confidence = Math.Clamp(contrast * 0.5 + prominence * 0.5, 0, 1);
+        double localBpm = 60.0 / (bestLag * hopSeconds);
+        return (localBpm, confidence);
     }
 
     private static double TempoPrior(double bpm)

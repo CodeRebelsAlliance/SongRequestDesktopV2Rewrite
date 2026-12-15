@@ -30,6 +30,16 @@ public class SongAnalysisTests
         Assert.InRange(analysis.Timeline.Count, 10, 2000);
         Assert.Contains(analysis.Drops, d => Math.Abs(d.Time - 5) < 2.5);
         Assert.Contains("FFT", analysis.AnalysisPath);
+        Assert.Contains("segmented tempo", analysis.AnalysisPath);
+        Assert.NotEmpty(analysis.BpmSegments);
+        Assert.All(analysis.BpmSegments, seg =>
+        {
+            Assert.True(seg.EndSeconds > seg.StartSeconds);
+            Assert.InRange(seg.Bpm, 55, 205);
+            Assert.InRange(seg.Confidence, 0, 1);
+        });
+        Assert.Equal(0, analysis.BpmSegments[0].StartSeconds);
+        Assert.Equal(analysis.DurationSeconds, analysis.BpmSegments[^1].EndSeconds, 1);
     }
 
     [Fact]

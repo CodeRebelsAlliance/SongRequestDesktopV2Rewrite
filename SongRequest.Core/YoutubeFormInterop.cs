@@ -2515,6 +2515,7 @@ public partial class YoutubeFormInterop
                 artist = analysis.Artist,
                 bpm = analysis.Bpm,
                 bpmConfidence = analysis.BpmConfidence,
+                bpmSegments = analysis.BpmSegments,
                 beatOffsetSeconds = analysis.BeatOffsetSeconds,
                 loudnessLufs = analysis.IntegratedLoudnessLufs,
                 loudnessRangeLu = analysis.LoudnessRangeLu,
