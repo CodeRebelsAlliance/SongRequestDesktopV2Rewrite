@@ -23,6 +23,11 @@ Feature update for richer audio analysis and external lighting integration.
   versions are treated as stale and regenerated automatically.
 - Product version bumped to **7.1.5**.
 
+### Fixed
+
+- Android build metadata now uses version code 70105 so 7.1.5 packages upgrade
+  over previous installs.
+
 **Full comparison:** [v7.1.4...v7.1.5](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.1.4...v7.1.5)
 
 ## 7.1.4 - 2026-12-11
