@@ -343,7 +343,7 @@ public partial class YoutubeFormInterop
                     });
                 _analysis.Analyzed += analysis =>
                 {
-                    MusicPlayerSendEvent("songAnalysisUpdate", CamelCase(analysis));
+                    MusicPlayerSendEvent("songAnalysisUpdate", CamelCase(BuildAnalysisPayload(analysis)));
                     try
                     {
                         var current = _ytForm.Music.Queue.FirstOrDefault();
@@ -2506,47 +2506,57 @@ public partial class YoutubeFormInterop
             var analysis = await _analysis.AnalyzeAsync(
                 target.Value.Path, target.Value.Title, target.Value.Artist, force).ConfigureAwait(false);
 
-            return new
-            {
-                success = true,
-                key = SongAnalysisService.KeyFor(analysis.SongPath),
-                songPath = analysis.SongPath,
-                title = analysis.Title,
-                artist = analysis.Artist,
-                bpm = analysis.Bpm,
-                bpmConfidence = analysis.BpmConfidence,
-                bpmSegments = analysis.BpmSegments,
-                risers = analysis.Risers,
-                beatOffsetSeconds = analysis.BeatOffsetSeconds,
-                loudnessLufs = analysis.IntegratedLoudnessLufs,
-                loudnessRangeLu = analysis.LoudnessRangeLu,
-                peakDb = analysis.PeakDb,
-                dynamicRangeDb = analysis.DynamicRangeDb,
-                durationSeconds = analysis.DurationSeconds,
-                isLowConfidence = analysis.IsLowConfidence,
-                quality = analysis.Quality,
-                drops = analysis.Drops,
-                parts = analysis.Parts,
-                timeline = analysis.Timeline,
-                beats = analysis.Beats,
-                energy = analysis.Energy,
-                noteRate = analysis.NoteRate,
-                fastNoteRate = analysis.FastNoteRate,
-                speed = analysis.Speed,
-                beatStrength = analysis.BeatStrength,
-                beatRegularity = analysis.BeatRegularity,
-                hasConstantBeat = analysis.HasConstantBeat,
-                hasBeatAnalysis = analysis.HasBeatAnalysis,
-                analysisPath = analysis.AnalysisPath,
-                analyzedUtc = analysis.AnalyzedUtc,
-                algorithmVersion = analysis.AlgorithmVersion,
-                lyricsUsedForParts = analysis.LyricsUsedForParts
-            };
+            return BuildAnalysisPayload(analysis);
         }
         catch (Exception ex)
         {
             return new { success = false, error = ex.Message };
         }
+    }
+
+    /// <summary>
+    /// Canonical analysis payload shared by analyzeSong, getSongAnalysis and the
+    /// songAnalysisUpdate event. Keeping one projection ensures the debug view in
+    /// the analysis modal matches exactly what QLC++ receives over the API.
+    /// </summary>
+    private static object BuildAnalysisPayload(SongAnalysis analysis)
+    {
+        return new
+        {
+            success = true,
+            key = SongAnalysisService.KeyFor(analysis.SongPath),
+            songPath = analysis.SongPath,
+            title = analysis.Title,
+            artist = analysis.Artist,
+            bpm = analysis.Bpm,
+            bpmConfidence = analysis.BpmConfidence,
+            bpmSegments = analysis.BpmSegments,
+            risers = analysis.Risers,
+            beatOffsetSeconds = analysis.BeatOffsetSeconds,
+            loudnessLufs = analysis.IntegratedLoudnessLufs,
+            loudnessRangeLu = analysis.LoudnessRangeLu,
+            peakDb = analysis.PeakDb,
+            dynamicRangeDb = analysis.DynamicRangeDb,
+            durationSeconds = analysis.DurationSeconds,
+            isLowConfidence = analysis.IsLowConfidence,
+            quality = analysis.Quality,
+            drops = analysis.Drops,
+            parts = analysis.Parts,
+            timeline = analysis.Timeline,
+            beats = analysis.Beats,
+            energy = analysis.Energy,
+            noteRate = analysis.NoteRate,
+            fastNoteRate = analysis.FastNoteRate,
+            speed = analysis.Speed,
+            beatStrength = analysis.BeatStrength,
+            beatRegularity = analysis.BeatRegularity,
+            hasConstantBeat = analysis.HasConstantBeat,
+            hasBeatAnalysis = analysis.HasBeatAnalysis,
+            analysisPath = analysis.AnalysisPath,
+            analyzedUtc = analysis.AnalyzedUtc,
+            algorithmVersion = analysis.AlgorithmVersion,
+            lyricsUsedForParts = analysis.LyricsUsedForParts
+        };
     }
 
     private static readonly JsonSerializerSettings CamelCaseSettings = new()

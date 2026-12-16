@@ -56,6 +56,11 @@ public class AdvancedAudioCommandTests
                 ["songPath"] = path
             });
             Assert.Equal(result?["bpm"]?.ToObject<double>(), cached?["bpm"]?.ToObject<double>());
+            Assert.Equal(result?["loudnessLufs"]?.ToObject<double>(), cached?["loudnessLufs"]?.ToObject<double>());
+            Assert.Equal(result?["energy"]?.ToObject<double>(), cached?["energy"]?.ToObject<double>());
+            Assert.NotNull(cached?["bpmSegments"] as JArray);
+            Assert.NotNull(cached?["risers"] as JArray);
+            Assert.NotNull(cached?["beats"] as JArray);
 
             var cache = await interop.ExecuteCommandAsync("getSongAnalysisCache");
             Assert.NotNull(cache?["analyses"] as JArray);

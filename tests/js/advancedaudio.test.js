@@ -198,6 +198,36 @@ test('auto-analysis has a setting on desktop and mobile', () => {
   assert.match(mobile, /openPlayerSettingsTab/);
 });
 
+test('detailed analysis modal exposes the complete QLC++ payload', () => {
+  const js = read('advancedaudio.js');
+  const css = read('advancedaudio.css');
+
+  // All rich analysis channels are rendered in dedicated tabs, not only the
+  // original BPM/loudness/drop summary.
+  for (const token of [
+    'analysisTabs', 'renderSectionsTab', 'renderRhythmTab', 'renderTimelineTab',
+    'renderQualityTab', 'renderRawTab', 'ad-analysis-tabs', 'ad-analysis-bpm',
+    'ad-analysis-beats', 'ad-analysis-detail-levels', 'ad-analysis-detail-rhythm',
+    'ad-analysis-json', 'ad-analysis-copy-json', 'bpmSegments', 'risers',
+    'noteRate', 'fastNoteRate', 'beatStrength', 'beatRegularity', 'isolatedBeats',
+    'hasConstantBeat', 'hasBeatAnalysis', 'lowEnergy', 'brightness',
+    'isolated', 'confidence', 'novelty', 'peakDb', 'startBpm', 'peakBpm', 'endBpm'
+  ]) {
+    assert.ok(js.includes(token), `analysis UI should render ${token}`);
+  }
+  assert.match(js, /renderSectionsTab/);
+  assert.match(js, /renderRhythmTab/);
+  assert.match(js, /renderTimelineTab/);
+  assert.match(js, /renderQualityTab/);
+  assert.match(js, /renderRawTab/);
+  assert.match(js, /JSON\.stringify\(analysis, null, 2\)/);
+  assert.match(css, /#ad-panel\.is-analysis/);
+  assert.match(css, /\.ad-analysis-tabs/);
+  assert.match(css, /\.ad-data-table/);
+  assert.match(css, /\.ad-json/);
+  assert.match(css, /\.ad-meter-grid/);
+});
+
 test('analysis result exposes song parts in the panel', () => {
   const js = read('advancedaudio.js');
   assert.match(js, /Song parts \/ chapters/);

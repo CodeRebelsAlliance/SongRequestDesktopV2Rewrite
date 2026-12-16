@@ -435,13 +435,14 @@ public partial class YoutubeFormInterop
         return (path, title, artist);
     }
 
-    private SongAnalysis? GetSongAnalysis(JObject msg)
+    private object? GetSongAnalysis(JObject msg)
     {
         var target = ResolveAnalysisTarget(msg);
         if (target == null) return null;
         // Stale algorithm versions are deliberately treated as missing so the
         // auto/library analyzer regenerates them.
-        return _analysis.GetFresh(target.Value.Path);
+        var analysis = _analysis.GetFresh(target.Value.Path);
+        return analysis == null ? null : BuildAnalysisPayload(analysis);
     }
 
     /// <summary>Chapters for a song when a current cached analysis exists, for lyric pages.</summary>
@@ -598,7 +599,7 @@ public partial class YoutubeFormInterop
             var cached = _analysis.GetFresh(path);
             if (cached != null)
             {
-                MusicPlayerSendEvent("songAnalysisUpdate", CamelCase(cached));
+                MusicPlayerSendEvent("songAnalysisUpdate", CamelCase(BuildAnalysisPayload(cached)));
                 return;
             }
 

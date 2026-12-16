@@ -7,6 +7,47 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.3.0 - 2026-12-16
+
+Feature update turning the song analysis modal into a complete debugging and
+visualisation dashboard for the payload consumed by QLC++.
+
+### Added
+
+- Song analysis modal now has dedicated tabs for **Overview**, **Sections**,
+  **Rhythm & Beats**, **Timeline**, **Quality** and **Raw JSON**, with a wider
+  desktop dashboard layout and a touch-friendly mobile sheet.
+- Overview shows all root rhythm metrics with meters (`energy`, `speed`,
+  `noteRate`, `fastNoteRate`, `beatStrength`, `beatRegularity`,
+  `hasConstantBeat`, `hasBeatAnalysis`) plus complete analysis metadata.
+- Sections tab displays every `parts` field, `drops`, `risers` and
+  `bpmSegments` in cards and full tables, with a local tempo graph.
+- Rhythm & Beats tab plots every beat event (strength/confidence/isolation),
+  filters regular versus isolated hits and lists all beat fields.
+- Timeline tab plots audio levels and rhythm signals, including `peakDb`,
+  `novelty`, `beatStrength`, `noteRate` and `fastNoteRate`, plus the complete
+  timeline data table.
+- Quality tab shows every quality report field and the decoder pipeline;
+  Raw JSON tab shows the exact payload with copy-to-clipboard and top-level
+  field chips.
+
+### Changed
+
+- `analyzeSong`, `getSongAnalysis` and `songAnalysisUpdate` now share one
+  canonical analysis payload, so the debug view displays exactly the fields
+  and values QLC++ receives (`loudnessLufs`, nested metrics, arrays and all).
+- Product version bumped to **7.3.0**.
+
+### Fixed
+
+- Opening a cached analysis from the toolbar now shows loudness, peak and the
+  full rhythm metrics consistently instead of relying on a differently shaped
+  cached model response.
+- Large analysis results (beat and timeline tables) are scrollable inside the
+  modal without pushing the action buttons out of view.
+
+**Full comparison:** [v7.2.1...v7.3.0](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.2.1...v7.3.0)
+
 ## 7.2.1 - 2026-12-16
 
 Patch release improving drop/riser confidence handling and drop accuracy.
