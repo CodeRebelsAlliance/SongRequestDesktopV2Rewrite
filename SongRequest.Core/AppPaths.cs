@@ -206,10 +206,17 @@ public static class AppPaths
     public static string ResolvePortablePath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return path ?? string.Empty;
-        if (!path.StartsWith(PortablePrefix, StringComparison.Ordinal)) return path;
-
-        var relative = path[PortablePrefix.Length..].Replace('/', Path.DirectorySeparatorChar);
-        return Path.Combine(DataRoot, relative);
+        if (path.StartsWith(PortablePrefix, StringComparison.Ordinal))
+        {
+            var relative = path[PortablePrefix.Length..].Replace('/', Path.DirectorySeparatorChar);
+            return Path.Combine(DataRoot, relative);
+        }
+        if (!Path.IsPathRooted(path))
+        {
+            try { return Path.GetFullPath(path); }
+            catch { return path; }
+        }
+        return path;
     }
 
     /// <summary>

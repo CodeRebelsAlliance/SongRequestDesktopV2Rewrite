@@ -231,13 +231,25 @@ the badges in the music player UI.
 The analysis result contains `bpm`, `bpmConfidence`, `beatOffsetSeconds`,
 `loudnessLufs`, `loudnessRangeLu`, `peakDb`, `dynamicRangeDb`, a `quality` object
 (`score`, `tier`, codec, bitrate, sample rate, clipping, dynamic range), detected
-`drops` (time, confidence, type/label), detected `parts` (intro, verse,
+`drops` (time, confidence, type/label; confidence is tempo-aware and drops use sustained-energy, spectral and recent-context checks), detected `parts` (intro, verse,
 pre-chorus, chorus, bridge, outro with `startSeconds`/`endSeconds`, label and
 confidence), a per-window `timeline` (RMS/peak/low/mid/high energy and novelty)
 and the decoder `analysisPath`. Additional `bpmSegments` data lists timed local
 tempo windows (`startSeconds`, `endSeconds`, `bpm`, `confidence`) alongside the
-unchanged global BPM/beat fields. `lyricsUsedForParts` indicates that timed
-non-caption lyrics refined the chapters. Each cached result also carries
+unchanged global BPM/beat fields. Detected accelerating risers are exposed as
+`risers` (`startSeconds`, `peakSeconds`, `endSeconds`, `startBpm`, `peakBpm`,
+`endBpm`, `confidence`; riser confidence includes tempo confidence and return-to-normal quality).
+
+Each section (`parts`) also carries richer ratings: normalized `energy`,
+`lowEnergy`, `brightness`, local `bpm`, `noteRate` and `fastNoteRate` (notes per
+second), perceived `speed` (tempo + note density), `beatStrength`,
+`beatRegularity`, `hasConstantBeat` and an `isolatedBeats` count. Timeline frames
+add `beatStrength`, `noteRate` and `fastNoteRate`. The root exposes whole-song
+`beats` (`time`, normalized `strength`, `confidence`, `isolated`), `energy`,
+`noteRate`, `fastNoteRate`, `speed`, `beatStrength`, `beatRegularity`,
+`hasConstantBeat` and `hasBeatAnalysis`. Isolated beat hits are preserved in
+free-time/beatless passages instead of being forced onto a rigid BPM grid.
+`lyricsUsedForParts` indicates that timed non-caption lyrics refined the chapters. Each cached result also carries
 `algorithmVersion`; stale versions are ignored and regenerated according to the
 library auto-analysis settings. Analysis runs in the background; progress
 arrives as the `songAnalysisProgress` WebSocket event, and a finished run emits

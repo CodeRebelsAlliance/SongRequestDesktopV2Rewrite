@@ -42,6 +42,13 @@ public class AdvancedAudioCommandTests
             Assert.NotNull(result?["quality"]?["sampleRate"]);
             Assert.True((result?["timeline"] as JArray)?.Count > 0);
             Assert.True((result?["parts"] as JArray)?.Count > 0);
+            Assert.True(result?["hasBeatAnalysis"]?.ToObject<bool>());
+            Assert.NotNull(result?["beats"] as JArray);
+            Assert.NotNull(result?["parts"]?[0]?["energy"]);
+            Assert.NotNull(result?["parts"]?[0]?["speed"]);
+            Assert.NotNull(result?["parts"]?[0]?["noteRate"]);
+            Assert.NotNull(result?["timeline"]?[0]?["noteRate"]);
+            Assert.NotNull(result?["timeline"]?[0]?["beatStrength"]);
             Assert.NotNull(result?["analysisPath"]?.ToString());
 
             var cached = await interop.ExecuteCommandAsync("getSongAnalysis", new JObject

@@ -161,13 +161,16 @@
     if (!ka || !kb) return false;
     if (ka === kb) return true;
 
-    // Mobile stores library paths with the "~/" data-root prefix, while the
-    // analysis resolves them to an absolute sandbox path. Compare the relative
-    // suffix so chapters still attach to the playing track.
-    if (ka.indexOf('~/') === 0 || kb.indexOf('~/') === 0) {
-      var a2 = ka.replace(/^~\//, '');
-      var b2 = kb.replace(/^~\//, '');
-      return a2 === b2 || a2.endsWith('/' + b2) || b2.endsWith('/' + a2);
+    // Desktop downloads can be stored as relative paths such as
+    // "data/downloadedvideos/id.mp3", while analysis events contain the
+    // absolute path. Mobile additionally uses the "~/" data-root prefix.
+    var a2 = ka.replace(/^~\//, '').replace(/^\.\//, '');
+    var b2 = kb.replace(/^~\//, '').replace(/^\.\//, '');
+    if (a2 === b2) return true;
+    var aAbs = ka.charAt(0) === '/';
+    var bAbs = kb.charAt(0) === '/';
+    if (aAbs !== bAbs) {
+      return a2.endsWith('/' + b2) || b2.endsWith('/' + a2);
     }
     return false;
   }
@@ -184,6 +187,7 @@
     if (!data || !data.songPath) return;
     state.analyses[pathKey(data.songPath)] = data;
     if (samePath(state.currentSongPath, data.songPath)) {
+      if (state.currentSongPath) state.analyses[pathKey(state.currentSongPath)] = data;
       state.progressAnalysis = data;
       state.analysisPending = false;
       state.analysisPendingProgress = 1;

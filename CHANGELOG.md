@@ -7,6 +7,63 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.2.1 - 2026-12-16
+
+Patch release improving drop/riser confidence handling and drop accuracy.
+
+### Changed
+
+- Drop detection is now confidence-aware and uses sustained linear-energy
+  windows, 200 ms persistence blocks, last-second retention, absolute
+  bass/sub and presence/high gains, recent-context novelty, song-relative
+  loudness prominence and tempo confidence. Crashes, short transients and
+  choruses that get quieter are rejected; moderate lifts before a much larger
+  drop become build-up markers.
+- Drop onsets are refined from a local energy-change contrast peak and snapped
+  to the detected beat grid when tempo confidence is reliable.
+- Riser detection now incorporates tempo confidence, return-to-normal quality
+  and stronger evidence thresholds for low-confidence analyses.
+- Analysis algorithm bumped to **3.3**; cached analyses from older algorithm
+  versions are regenerated automatically.
+- Product version bumped to **7.2.1**.
+
+**Full comparison:** [v7.2.0...v7.2.1](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.2.0...v7.2.1)
+
+## 7.2.0 - 2026-12-16
+
+Feature update for more accurate beat synchronisation and live lighting integration.
+
+### Added
+
+- Rich rhythm analysis per section and per timeline frame: normalized energy,
+  note/onset rate, fast-note rate, perceived speed, beat strength, beat
+  regularity, stable-beat detection and isolated single-beat counts/events.
+  Beatless passages keep their individual hits instead of forcing a beat grid.
+- Riser detection: accelerating build-up passages that speed up to a fast
+  transient peak and then return to the normal song tempo are reported as
+  `risers` (`startSeconds`, `peakSeconds`, `endSeconds`, `startBpm`, `peakBpm`,
+  `endBpm`, `confidence`).
+- API responses now include the new `risers` list alongside `bpmSegments`.
+
+### Changed
+
+- Reworked tempo detection with fractional-period comb/phase scoring, low-band
+  beat emphasis and accurate beat phase, fixing tracks that were previously
+  detected at 3:2 / half-time aliases or had a drifting beat offset.
+- Segmented BPM now uses the same fractional-tempo method over shorter local
+  windows and reports reliable per-section tempos with confidence values.
+- Analysis algorithm bumped to **3.2**; cached analyses from older algorithm
+  versions are regenerated automatically.
+- Product version bumped to **7.2.0**.
+
+### Fixed
+
+- YouTube-downloaded / sent-in songs no longer get stuck showing
+  "Analyzing": relative download paths and absolute analysis paths are now
+  matched consistently in the player UI and path resolver.
+
+**Full comparison:** [v7.1.5...v7.2.0](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.1.5...v7.2.0)
+
 ## 7.1.5 - 2026-12-15
 
 Feature update for richer audio analysis and external lighting integration.

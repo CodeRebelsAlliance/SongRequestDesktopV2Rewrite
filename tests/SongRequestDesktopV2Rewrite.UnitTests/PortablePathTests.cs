@@ -71,6 +71,11 @@ public class PortablePathTests
 
             // Round trip.
             Assert.Equal(resolved, AppPaths.ResolvePortablePath(AppPaths.ToPortablePath(resolved)));
+
+            // Desktop downloads may be stored relative to the working dir;
+            // resolve them so analysis events and UI paths match.
+            Assert.Equal(Path.GetFullPath(Path.Combine("data", "downloadedvideos", "abc.mp3")),
+                AppPaths.ResolvePortablePath(Path.Combine("data", "downloadedvideos", "abc.mp3")));
         }
         finally
         {

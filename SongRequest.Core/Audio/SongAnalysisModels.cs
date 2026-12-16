@@ -13,6 +13,30 @@ public sealed class SongAnalysisFrame
     public double MidEnergy { get; set; }
     public double HighEnergy { get; set; }
     public double Novelty { get; set; }
+
+    /// <summary>Local beat/kick pulse strength (0..1) after normalization.</summary>
+    public double BeatStrength { get; set; }
+
+    /// <summary>Local note/onset activity in notes per second.</summary>
+    public double NoteRate { get; set; }
+
+    /// <summary>Local high-frequency/fast-note onset activity in notes per second.</summary>
+    public double FastNoteRate { get; set; }
+}
+
+/// <summary>One detected beat/hit event, either part of a regular pulse or isolated.</summary>
+public sealed class SongBeat
+{
+    public double Time { get; set; }
+
+    /// <summary>Normalized hit strength (0..1).</summary>
+    public double Strength { get; set; }
+
+    /// <summary>Confidence that this is a real rhythmic hit (0..1).</summary>
+    public double Confidence { get; set; }
+
+    /// <summary>True for single/sparse hits outside a stable beat grid.</summary>
+    public bool Isolated { get; set; }
 }
 
 /// <summary>A detected drop/build-up/breakdown with a confidence (0..1).</summary>
@@ -47,6 +71,39 @@ public sealed class SongPart
     public double Confidence { get; set; }
 
     public double EnergyDb { get; set; }
+
+    /// <summary>Normalized section energy/loudness rating (0..1).</summary>
+    public double Energy { get; set; }
+
+    /// <summary>Low-frequency/bass energy share (0..1).</summary>
+    public double LowEnergy { get; set; }
+
+    /// <summary>High-frequency/brightness rating (0..1).</summary>
+    public double Brightness { get; set; }
+
+    /// <summary>Local tempo estimate for this section in BPM.</summary>
+    public double Bpm { get; set; }
+
+    /// <summary>Detected note/onset rate for this section in notes per second.</summary>
+    public double NoteRate { get; set; }
+
+    /// <summary>Detected high-frequency/fast-note onset rate in events per second.</summary>
+    public double FastNoteRate { get; set; }
+
+    /// <summary>Perceived speed rating (0..1), combining tempo and note density.</summary>
+    public double Speed { get; set; }
+
+    /// <summary>Average beat pulse strength (0..1).</summary>
+    public double BeatStrength { get; set; }
+
+    /// <summary>How regular/continuous the beat is in this section (0..1).</summary>
+    public double BeatRegularity { get; set; }
+
+    /// <summary>True when the section has a stable, repeating beat pulse.</summary>
+    public bool HasConstantBeat { get; set; }
+
+    /// <summary>Number of single/isolated beat hits in this section.</summary>
+    public int IsolatedBeats { get; set; }
 }
 
 /// <summary>Signal/quality facts gathered while decoding the track.</summary>
@@ -79,6 +136,21 @@ public sealed class SongBpmSegment
     public double Bpm { get; set; }
 
     /// <summary>Confidence (0..1) of the local tempo estimate.</summary>
+    public double Confidence { get; set; }
+}
+
+/// <summary>
+/// A build-up/riser where the pulse accelerates to a fast peak and then
+/// returns to the normal song tempo (typically at the drop).
+/// </summary>
+public sealed class SongRiser
+{
+    public double StartSeconds { get; set; }
+    public double PeakSeconds { get; set; }
+    public double EndSeconds { get; set; }
+    public double StartBpm { get; set; }
+    public double PeakBpm { get; set; }
+    public double EndBpm { get; set; }
     public double Confidence { get; set; }
 }
 
@@ -118,12 +190,42 @@ public sealed class SongAnalysis
     public List<SongPart> Parts { get; set; } = new();
     public List<SongAnalysisFrame> Timeline { get; set; } = new();
 
+    /// <summary>Detected rhythmic hit/beat events across the song.</summary>
+    public List<SongBeat> Beats { get; set; } = new();
+
+    /// <summary>Normalized whole-song energy rating (0..1).</summary>
+    public double Energy { get; set; }
+
+    /// <summary>Whole-song average note/onset rate in notes per second.</summary>
+    public double NoteRate { get; set; }
+
+    /// <summary>Whole-song average fast/high-frequency note rate.</summary>
+    public double FastNoteRate { get; set; }
+
+    /// <summary>Whole-song perceived speed rating (0..1).</summary>
+    public double Speed { get; set; }
+
+    /// <summary>Whole-song average beat pulse strength (0..1).</summary>
+    public double BeatStrength { get; set; }
+
+    /// <summary>Whole-song average beat regularity (0..1).</summary>
+    public double BeatRegularity { get; set; }
+
+    /// <summary>True when the main body of the song has a stable beat pulse.</summary>
+    public bool HasConstantBeat { get; set; }
+
+    /// <summary>True when this analysis includes the richer rhythm/part metrics.</summary>
+    public bool HasBeatAnalysis { get; set; }
+
     /// <summary>
     /// Windowed local tempo estimates. These are additional to <see cref="Bpm"/>
     /// and let clients follow tempo drift/segmented BPM without changing the
     /// meaning of the existing global analysis fields.
     /// </summary>
     public List<SongBpmSegment> BpmSegments { get; set; } = new();
+
+    /// <summary>Detected accelerating risers/build-ups that resolve back to normal tempo.</summary>
+    public List<SongRiser> Risers { get; set; } = new();
 
     public string DisplayBpm => Bpm > 0 ? Math.Round(Bpm).ToString("0") : "—";
     public string DisplayLoudness => IntegratedLoudnessLufs > -70
