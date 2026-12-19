@@ -7,6 +7,28 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.3.1 - 2026-12-19
+
+Patch release fixing Music Share playback pitch and speed on audio devices that
+capture at 48 kHz or another non-44.1 kHz sample rate.
+
+### Changed
+
+- Music Share now reads the engine's actual capture sample rate and channel
+  count and sends 500 ms chunks in that format instead of assuming 44.1 kHz
+  stereo.
+- Music Share playback now configures its output for the received chunk
+  format and reconfigures automatically if the stream format changes.
+- Product version bumped to **7.3.1**.
+
+### Fixed
+
+- Music Share no longer plays back too slowly or at a lower pitch when the
+  sender captures at 48 kHz or another sample rate; shared audio now plays at
+  the correct pitch and speed.
+
+**Full comparison:** [v7.3.0...v7.3.1](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.3.0...v7.3.1)
+
 ## 7.3.0 - 2026-12-16
 
 Feature update turning the song analysis modal into a complete debugging and

@@ -50,6 +50,20 @@ public class MusicShareAudioPlayerTests
     }
 
     [Fact]
+    public void EnsureFormat_ReconfiguresOutputForReceivedChunkRate()
+    {
+        var output = new FakeAudioOutput();
+        using var player = new MusicShareAudioPlayer { OutputFactory = () => output };
+        player.Start();
+
+        player.EnsureFormat(48000, 2);
+
+        Assert.NotNull(output.WaveSource);
+        Assert.Equal(48000, output.WaveSource!.WaveFormat.SampleRate);
+        Assert.Equal(2, output.WaveSource.WaveFormat.Channels);
+    }
+
+    [Fact]
     public void Feed_WithoutStart_IsNoOp()
     {
         using var player = new MusicShareAudioPlayer();

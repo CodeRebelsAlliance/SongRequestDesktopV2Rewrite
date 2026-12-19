@@ -218,7 +218,7 @@ public partial class YoutubeFormInterop
     private DateTime _musicShareSessionStart;
     private long _musicShareBytesSent;
     private readonly System.Collections.Generic.List<float> _musicShareAccumulatedSamples = new();
-    private const int MUSIC_SHARE_TARGET_SAMPLES = 44100;
+    private const int MUSIC_SHARE_CHUNK_MILLISECONDS = 500;
     private LyricsService? _musicShareLyricsService;
     private Song? _musicShareLastSong;
     private string? _musicShareCachedLyrics;
@@ -4440,16 +4440,22 @@ public partial class YoutubeFormInterop
         if (!_musicShareSharing || _musicShareMetadataOnly || _musicShareService == null) return;
         try
         {
+            var engine = sender as MusicEngine ?? _ytForm.Music;
+            var sampleRate = Math.Max(1, engine?.CaptureSampleRate ?? 44_100);
+            var channels = Math.Max(1, engine?.CaptureChannels ?? 2);
+            var frames = Math.Max(1, (sampleRate * MUSIC_SHARE_CHUNK_MILLISECONDS) / 1000);
+            var targetSamples = frames * channels;
+
             var copy = new float[samples.Length];
             Array.Copy(samples, copy, samples.Length);
             _musicShareAccumulatedSamples.AddRange(copy);
 
-            if (_musicShareAccumulatedSamples.Count >= MUSIC_SHARE_TARGET_SAMPLES)
+            if (_musicShareAccumulatedSamples.Count >= targetSamples)
             {
-                var chunk = new float[MUSIC_SHARE_TARGET_SAMPLES];
-                _musicShareAccumulatedSamples.CopyTo(0, chunk, 0, MUSIC_SHARE_TARGET_SAMPLES);
-                _musicShareAccumulatedSamples.RemoveRange(0, MUSIC_SHARE_TARGET_SAMPLES);
-                await _musicShareService.SendAudioChunkAsync(chunk, 44100, 2);
+                var chunk = new float[targetSamples];
+                _musicShareAccumulatedSamples.CopyTo(0, chunk, 0, targetSamples);
+                _musicShareAccumulatedSamples.RemoveRange(0, targetSamples);
+                await _musicShareService.SendAudioChunkAsync(chunk, sampleRate, channels);
                 _musicShareBytesSent += chunk.Length * sizeof(float);
             }
         }
@@ -4624,7 +4630,14 @@ public partial class YoutubeFormInterop
 
     private void MusicShare_ServiceAudioChunkReceived(object? sender, AudioChunk chunk)
     {
-        _musicShareAudioPlayer?.Feed(chunk.Data, _musicShareService?.GetBufferLevel() ?? 0);
+        if (_musicShareAudioPlayer == null) return;
+        if (chunk.SampleRate > 0)
+        {
+            _musicShareAudioPlayer.EnsureFormat(
+                chunk.SampleRate,
+                chunk.Channels > 0 ? chunk.Channels : 2);
+        }
+        _musicShareAudioPlayer.Feed(chunk.Data, _musicShareService?.GetBufferLevel() ?? 0);
     }
 
     private object MusicShareSetVolume(JObject msg)

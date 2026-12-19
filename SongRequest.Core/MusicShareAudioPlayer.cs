@@ -9,13 +9,15 @@ namespace SongRequestDesktopV2Rewrite;
 /// </summary>
 public sealed class MusicShareAudioPlayer : IDisposable
 {
-    private const int SampleRate = 44100;
-    private const int Channels = 2;
+    private const int DefaultSampleRate = 44100;
+    private const int DefaultChannels = 2;
 
     private readonly object _lock = new();
     private IAudioOutput? _output;
     private BufferedWaveProvider? _buffer;
     private bool _playbackStarted;
+    private int _sampleRate = DefaultSampleRate;
+    private int _channels = DefaultChannels;
 
     /// <summary>Creates the output device (overridable in tests).</summary>
     public Func<IAudioOutput> OutputFactory { get; set; } = AudioOutputFactory.Create;
@@ -37,31 +39,63 @@ public sealed class MusicShareAudioPlayer : IDisposable
         }
     }
 
-    public void Start()
+    public void Start(int sampleRate = DefaultSampleRate, int channels = DefaultChannels)
     {
         lock (_lock)
         {
             if (_output != null) return;
-            try
+            _sampleRate = Math.Max(1, sampleRate);
+            _channels = Math.Clamp(channels, 1, 8);
+            StartLocked();
+        }
+    }
+
+    /// <summary>Reconfigures playback if a received stream uses a different format.</summary>
+    public void EnsureFormat(int sampleRate, int channels)
+    {
+        sampleRate = Math.Max(1, sampleRate);
+        channels = Math.Clamp(channels, 1, 8);
+        lock (_lock)
+        {
+            if (_sampleRate == sampleRate && _channels == channels) return;
+            _sampleRate = sampleRate;
+            _channels = channels;
+            if (_output != null)
             {
-                var format = WaveFormat.CreateIeeeFloatWaveFormat(SampleRate, Channels);
-                _buffer = new BufferedWaveProvider(format)
-                {
-                    BufferDuration = TimeSpan.FromSeconds(5),
-                    DiscardOnBufferOverflow = true
-                };
-                _output = OutputFactory();
-                _output.Init(_buffer);
-                _output.Volume = _volume;
-                _output.PlaybackStopped += (_, _) => _playbackStarted = false;
-                _playbackStarted = false;
-            }
-            catch
-            {
-                _output?.Dispose();
+                try { _output.Stop(); } catch { }
+                try { _output.Dispose(); } catch { }
                 _output = null;
                 _buffer = null;
+                _playbackStarted = false;
             }
+            if (_output == null)
+            {
+                StartLocked();
+            }
+        }
+    }
+
+    private void StartLocked()
+    {
+        try
+        {
+            var format = WaveFormat.CreateIeeeFloatWaveFormat(_sampleRate, _channels);
+            _buffer = new BufferedWaveProvider(format)
+            {
+                BufferDuration = TimeSpan.FromSeconds(5),
+                DiscardOnBufferOverflow = true
+            };
+            _output = OutputFactory();
+            _output.Init(_buffer);
+            _output.Volume = _volume;
+            _output.PlaybackStopped += (_, _) => _playbackStarted = false;
+            _playbackStarted = false;
+        }
+        catch
+        {
+            _output?.Dispose();
+            _output = null;
+            _buffer = null;
         }
     }
 
