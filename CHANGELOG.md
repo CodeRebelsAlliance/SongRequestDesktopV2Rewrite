@@ -12,13 +12,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 Patch release fixing Music Share playback pitch and speed on audio devices that
 capture at 48 kHz or another non-44.1 kHz sample rate.
 
+### Added
+
+- Music Share playback now supports streams captured at arbitrary sample rates
+  and channel counts, configuring the audio output for the received chunk
+  format and reconfiguring automatically when that format changes.
+- Added a regression test verifying that Music Share playback reconfigures its
+  output to a received 48 kHz stereo chunk format.
+
 ### Changed
 
 - Music Share now reads the engine's actual capture sample rate and channel
   count and sends 500 ms chunks in that format instead of assuming 44.1 kHz
   stereo.
-- Music Share playback now configures its output for the received chunk
-  format and reconfigures automatically if the stream format changes.
+- Music Share chunk accumulation is calculated in frames from the active
+  capture format rather than from a fixed sample count.
 - Product version bumped to **7.3.1**.
 
 ### Fixed
