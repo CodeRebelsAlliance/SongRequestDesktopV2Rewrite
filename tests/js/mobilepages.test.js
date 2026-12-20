@@ -738,7 +738,7 @@ test('presentation keeps its zoom transform and scrolls only the lyrics viewport
   assert.match(js, /SongRequestKaraoke\.scrollToElement\(presLyrics, active, false\)/);
 });
 
-test('presentation gradient drift matches the expanded music player', () => {
+test('presentation and music player gradients animate with composited transforms', () => {
   const presentation = read('presentation.css');
   const player = read('musicplayer.css');
 
@@ -757,15 +757,17 @@ test('presentation gradient drift matches the expanded music player', () => {
     return '';
   }
 
-  assert.match(presentation,
-    /#pres-player-panel::before\s*\{[^}]*background-size:\s*400% 400%[^}]*animation:\s*gradientDrift 12s ease infinite/s);
+  // Animating background-position repainted the full panel/player gradient every
+  // frame; a slightly oversized layer moved with transform stays composited.
+  assert.match(presentation, /#pres-player-panel::before\s*\{[^}]*animation:\s*gradientDrift/s);
+  assert.match(presentation, /#pres-player-panel::before\s*\{[^}]*will-change:\s*transform/s);
   const presentationDrift = block(presentation, '@keyframes gradientDrift');
-  assert.match(presentationDrift, /0%\s*\{\s*background-position:\s*0% 50%/);
-  assert.match(presentationDrift, /100%\s*\{\s*background-position:\s*0% 50%/);
-  // The old presentation drift moved a static gradient with transform, which
-  // looked frozen next to the music player's moving colour field.
-  assert.doesNotMatch(presentationDrift, /transform:/);
-  assert.match(block(player, '@keyframes gradientDrift'), /background-position:/);
+  assert.match(presentationDrift, /translate3d/);
+  assert.doesNotMatch(presentationDrift, /background-position:/);
+  assert.match(player, /#player-bar::before\s*\{[^}]*animation:\s*gradientDrift/s);
+  const playerDrift = block(player, '@keyframes gradientDrift');
+  assert.match(playerDrift, /translate3d/);
+  assert.doesNotMatch(playerDrift, /background-position:/);
 });
 
 test('presentation keeps queue artwork and ticks without the music player window', () => {

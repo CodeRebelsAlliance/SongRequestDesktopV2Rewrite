@@ -2,22 +2,16 @@
    the experimental-AI disclaimer. Loaded by the settings page, desktop player
    and mobile player. */
 
+/* Transform-only sweep: the old background-position pan repainted the badge
+   every frame, and the animated box-shadow forced continuous paint on cards. */
 @keyframes ai-pan {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
-@keyframes ai-glow {
-  0%, 100% {
-    box-shadow: 0 0 10px rgba(124, 58, 237, .32), 0 0 22px rgba(34, 211, 238, .14);
-  }
-  50% {
-    box-shadow: 0 0 16px rgba(34, 211, 238, .42), 0 0 30px rgba(244, 114, 182, .20);
-  }
+  0%   { transform: translateX(-130%); }
+  100% { transform: translateX(230%); }
 }
 
 .ai-badge {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -27,8 +21,7 @@
   border: 1px solid rgba(255, 255, 255, .24);
   color: #fff;
   background-image: linear-gradient(110deg, #7c3aed, #06b6d4, #f472b6, #7c3aed);
-  background-size: 300% 100%;
-  animation: ai-pan 5s ease infinite, ai-glow 3.6s ease-in-out infinite;
+  box-shadow: 0 0 12px rgba(124, 58, 237, .28);
   font-size: 10.5px;
   font-weight: 800;
   letter-spacing: .09em;
@@ -37,6 +30,17 @@
   vertical-align: middle;
   white-space: nowrap;
 }
+.ai-badge::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .36), transparent);
+  animation: ai-pan 5s ease infinite;
+  will-change: transform;
+  z-index: 0;
+}
+.ai-badge > * { position: relative; z-index: 1; }
 .ai-badge i { font-size: 9.5px; }
 .ai-badge[hidden] { display: none !important; }
 
@@ -60,8 +64,7 @@
     linear-gradient(120deg, #7c3aed, #06b6d4, #f472b6, #7c3aed) !important;
   background-origin: padding-box, border-box !important;
   background-clip: padding-box, border-box !important;
-  background-size: auto, 300% 100% !important;
-  animation: ai-pan 9s ease infinite;
+  background-size: auto, 100% 100% !important;
   box-shadow: 0 0 24px rgba(124, 58, 237, .10);
 }
 .ai-settings-card.is-active {
@@ -77,11 +80,9 @@
 .ai-settings-card .settings-card-title {
   margin-bottom: 0;
   background-image: linear-gradient(90deg, #c4b5fd, #67e8f9, #f9a8d4, #c4b5fd);
-  background-size: 220% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: ai-pan 7s ease infinite;
 }
 
 /* Mobile settings sheet AI section. */
@@ -95,8 +96,7 @@
     linear-gradient(120deg, #7c3aed, #06b6d4, #f472b6, #7c3aed);
   background-origin: padding-box, border-box;
   background-clip: padding-box, border-box;
-  background-size: auto, 300% 100%;
-  animation: ai-pan 9s ease infinite;
+  background-size: auto, 100% 100%;
   box-shadow: 0 0 22px rgba(124, 58, 237, .12);
 }
 .mm-ai-settings.is-active {
@@ -120,8 +120,7 @@
     linear-gradient(120deg, #7c3aed, #06b6d4, #f472b6, #7c3aed);
   background-origin: padding-box, border-box;
   background-clip: padding-box, border-box;
-  background-size: auto, 280% 100%;
-  animation: ai-pan 9s ease infinite;
+  background-size: auto, 100% 100%;
 }
 .ai-disclaimer-hero {
   display: flex;
@@ -199,11 +198,8 @@
 .mm-ai-disclaimer input { margin-top: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ai-badge,
-  .ai-settings-card,
-  .ai-settings-card .settings-card-title,
-  .mm-ai-settings,
-  .ai-disclaimer-modal .modal {
+  .ai-badge::before {
     animation: none !important;
+    display: none;
   }
 }
