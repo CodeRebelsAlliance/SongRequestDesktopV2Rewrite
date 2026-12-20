@@ -903,11 +903,68 @@ public sealed class MusicEngine : IDisposable
         if (CurrentVolProvider != null) CurrentVolProvider.Volume = Volume;
     }
 
+    private readonly object _seekSync = new();
+    private CancellationTokenSource? _seekCts;
+
+    /// <summary>
+    /// Moves the reader to <paramref name="target"/>. Decoders whose seek can block
+    /// (FFmpeg process restart/drain) run on a worker with the previous pending
+    /// seek cancelled; lightweight sources keep the synchronous path.
+    /// </summary>
+    private void SeekReader(IAudioSource reader, TimeSpan target)
+    {
+        if (reader is not IBackgroundSeekAudioSource)
+        {
+            reader.CurrentTime = target;
+            return;
+        }
+
+        CancellationTokenSource cts;
+        lock (_seekSync)
+        {
+            try { _seekCts?.Cancel(); } catch { }
+            try { _seekCts?.Dispose(); } catch { }
+            cts = new CancellationTokenSource();
+            _seekCts = cts;
+        }
+
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                if (!cts.IsCancellationRequested) reader.CurrentTime = target;
+            }
+            catch { }
+            finally
+            {
+                lock (_seekSync)
+                {
+                    if (ReferenceEquals(_seekCts, cts))
+                    {
+                        _seekCts = null;
+                        cts.Dispose();
+                    }
+                }
+            }
+        });
+    }
+
+    private void CancelPendingSeek()
+    {
+        lock (_seekSync)
+        {
+            try { _seekCts?.Cancel(); } catch { }
+            try { _seekCts?.Dispose(); } catch { }
+            _seekCts = null;
+        }
+    }
+
     public void Seek(double normalizedPosition)
     {
-        if (CurrentReader == null) return;
+        var reader = CurrentReader;
+        if (reader == null) return;
         double clamped = Math.Clamp(normalizedPosition, 0.0, 1.0);
-        CurrentReader.CurrentTime = TimeSpan.FromSeconds(clamped * CurrentReader.TotalTime.TotalSeconds);
+        SeekReader(reader, TimeSpan.FromSeconds(clamped * reader.TotalTime.TotalSeconds));
         ComputeQueueTimings();
     }
 
@@ -1237,7 +1294,9 @@ public sealed class MusicEngine : IDisposable
         // The button must answer the first tap: report the pending start now and
         // reset it if preparation fails or the user cancels with another tap.
         PlayStateChanged?.Invoke(true);
-        _ = PlaySongPreparedAsync(s, request, cts, fromHistory);
+        // Path resolution, probing and decoder priming can take hundreds of
+        // milliseconds; keep them off the caller's (UI) thread.
+        _ = System.Threading.Tasks.Task.Run(() => PlaySongPreparedAsync(s, request, cts, fromHistory));
     }
 
     /// <summary>Cancels a pending start (the play button pressed while preparing).</summary>
@@ -1348,11 +1407,22 @@ public sealed class MusicEngine : IDisposable
 
         try
         {
-            var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
-            if (!IsPlayablePath(path)) return false;
-            var reader = OpenPlaybackSource(path);
-            RunOnUiThread(() => StartPlayback(reader, position, autoPlay, fromHistory: true));
-            return true;
+            return await System.Threading.Tasks.Task.Run(async () =>
+            {
+                var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
+                if (!IsPlayablePath(path)) return false;
+                var reader = OpenPlaybackSource(path);
+                try
+                {
+                    StartPlayback(reader, position, autoPlay, fromHistory: true);
+                }
+                catch
+                {
+                    try { reader.Dispose(); } catch { }
+                    throw;
+                }
+                return true;
+            }).ConfigureAwait(false);
         }
         catch
         {
@@ -1470,7 +1540,7 @@ public sealed class MusicEngine : IDisposable
         // playback history (up to three songs).
         if (CurrentReader != null && CurrentReader.CurrentTime > TimeSpan.FromSeconds(3))
         {
-            CurrentReader.CurrentTime = TimeSpan.Zero;
+            SeekReader(CurrentReader, TimeSpan.Zero);
             ComputeQueueTimings();
             return;
         }
@@ -1488,7 +1558,7 @@ public sealed class MusicEngine : IDisposable
             return;
         }
 
-        if (CurrentReader != null) CurrentReader.CurrentTime = TimeSpan.Zero;
+        if (CurrentReader != null) SeekReader(CurrentReader, TimeSpan.Zero);
         if (CurrentReader == null && Queue.Count > 0)
             PlaySong(Queue[0]);
         ComputeQueueTimings();
@@ -1553,6 +1623,7 @@ public sealed class MusicEngine : IDisposable
     public void StopPlayback()
     {
         System.Threading.Interlocked.Increment(ref _playbackEpoch);
+        CancelPendingSeek();
         IsCrossfading = false;
         _playStartQueued = false;
         _lastTickPositionTicks = 0;
@@ -1560,13 +1631,15 @@ public sealed class MusicEngine : IDisposable
         EndTransition();
         ClearPrefetched();
 
-        if (Output != null)
+        var output = Output;
+        if (output != null)
         {
-            try { Output.PlaybackStopped -= Output_PlaybackStopped; } catch { }
-            try { Output.Stop(); } catch { }
-            try { Output.Dispose(); } catch { }
+            try { output.PlaybackStopped -= Output_PlaybackStopped; } catch { }
             Output = null!;
         }
+
+        // Stop the decoder first: an output thread blocked in Read() can otherwise
+        // hold its device lock while Stop()/Dispose() waits for it on the UI thread.
         if (CurrentReader != null)
         {
             try { CurrentReader.Dispose(); } catch { }
@@ -1576,6 +1649,12 @@ public sealed class MusicEngine : IDisposable
         {
             try { NextReader.Dispose(); } catch { }
             NextReader = null!;
+        }
+
+        if (output != null)
+        {
+            try { output.Stop(); } catch { }
+            try { output.Dispose(); } catch { }
         }
 
         CurrentVolProvider = null!;

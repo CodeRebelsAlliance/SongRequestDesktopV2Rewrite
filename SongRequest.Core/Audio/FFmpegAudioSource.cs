@@ -18,7 +18,7 @@ namespace SongRequestDesktopV2Rewrite;
 /// position) restarts FFmpeg with <c>-ss</c>; seeking forwards skips samples
 /// in-buffer, which keeps the loudness-sampling scan cheap.
 /// </summary>
-internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider
+internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgroundSeekAudioSource
 {
     private const int ChunkSize = 1 << 16; // 64 KiB
 

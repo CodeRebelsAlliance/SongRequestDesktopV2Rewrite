@@ -218,6 +218,58 @@ public class PlaybackRecoveryTests
         Assert.Equal(1, notifications);
     }
 
+    private sealed class BlockingSeekSource : IAudioSource, NAudio.Wave.ISampleProvider, IBackgroundSeekAudioSource
+    {
+        private readonly ManualResetEventSlim _entered;
+        private readonly ManualResetEventSlim _release;
+        private TimeSpan _position;
+
+        public BlockingSeekSource(ManualResetEventSlim entered, ManualResetEventSlim release)
+        {
+            _entered = entered;
+            _release = release;
+        }
+
+        public NAudio.Wave.WaveFormat WaveFormat { get; } =
+            NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
+        public TimeSpan TotalTime => TimeSpan.FromSeconds(10);
+        public TimeSpan CurrentTime
+        {
+            get => _position;
+            set
+            {
+                _entered.Set();
+                _release.Wait(TimeSpan.FromSeconds(5));
+                _position = value;
+            }
+        }
+        public long Length => 10 * 44100 * 2 * 4;
+        public long Position { get; set; }
+        public bool IsEndOfStream => false;
+        public float Volume { get; set; } = 1f;
+        public int Read(float[] buffer, int offset, int count) => 0;
+        public NAudio.Wave.ISampleProvider ToSampleProvider() => this;
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void Seek_OnBackgroundSeekSource_DoesNotBlockTheCaller()
+    {
+        var engine = new MusicEngine { ConfigAccessor = NoNormalization, AutoTick = false };
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        engine.CurrentReader = new BlockingSeekSource(entered, release);
+
+        var started = DateTime.UtcNow;
+        engine.Seek(0.5);
+        var elapsed = DateTime.UtcNow - started;
+
+        Assert.True(elapsed < TimeSpan.FromMilliseconds(500),
+            $"Seek blocked the caller for {elapsed.TotalMilliseconds:F0} ms");
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(2)), "the background seek never reached the source");
+        release.Set();
+    }
+
     [Fact]
     public async Task Crossfade_DoesNotTripTheStallWatchdogOnTheNewTrack()
     {

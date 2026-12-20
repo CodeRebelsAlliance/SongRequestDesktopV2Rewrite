@@ -38,3 +38,12 @@ public interface IAudioSource : IDisposable
 
     ISampleProvider ToSampleProvider();
 }
+
+/// <summary>
+/// Marker for decoders whose <see cref="IAudioSource.CurrentTime"/> setter can
+/// block noticeably (process restart, buffer drain, codec flush). The engine
+/// moves seeks on these sources off the UI thread.
+/// </summary>
+public interface IBackgroundSeekAudioSource
+{
+}
