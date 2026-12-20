@@ -801,22 +801,35 @@ public partial class YoutubeFormInterop
 
                     if (files != null && files.Length > 0)
                     {
-                        PostToUi(() =>
+                        // Metadata probing (ffprobe/TagLib) is slow; do it on a worker
+                        // and add the whole selection with one queue notification.
+                        var addNext = string.Equals(mode, "addNext", StringComparison.OrdinalIgnoreCase);
+                        var selected = files;
+                        _ = System.Threading.Tasks.Task.Run(() =>
                         {
-                            var mp = _ytForm.Music;
-                            if (mp != null)
+                            try
                             {
-                                foreach (var filePath in files)
+                                var mp = _ytForm.Music;
+                                if (mp == null) return;
+                                var prepared = new List<Song>();
+                                foreach (var filePath in selected)
                                 {
-                                    if (mp.TryCreateSongFromFile(filePath, out var song, out _))
-                                    {
-                                        if (mode == "addNext")
-                                            mp.AddNextSongExternal(song);
-                                        else
-                                            mp.AddSongExternal(song);
-                                    }
+                                    if (mp.TryCreateSongFromFile(filePath, out var song, out _) && song != null)
+                                        prepared.Add(song);
                                 }
+                                if (prepared.Count == 0) return;
+
+                                void Apply()
+                                {
+                                    try { _ytForm.Music?.AddPreparedSongs(prepared, addNext); }
+                                    catch { }
+                                }
+
+                                var shell = _ytForm.NewUiRef;
+                                if (shell != null) shell.PostToUi(Apply);
+                                else PostToUi(Apply);
                             }
+                            catch { }
                         });
                     }
                     SendResponse(id, new { success = true });
@@ -2928,6 +2941,7 @@ public partial class YoutubeFormInterop
             _karaokePayloadCache.Clear();
         }
 
+        DisposeQueueUpdates();
         if (_musicPlayerSubscribed)
         {
             var mp = _ytForm.Music;
@@ -2937,6 +2951,7 @@ public partial class YoutubeFormInterop
                 mp.QueueChanged -= OnQueueChanged;
                 mp.PlaylistQueueChanged -= OnQueueChanged;
                 mp.QueuesChanged -= OnQueueChanged;
+                mp.AutoplayQueueChanged -= OnQueueChanged;
                 mp.HistoryChanged -= OnQueueChanged;
             }
             _musicPlayerSubscribed = false;

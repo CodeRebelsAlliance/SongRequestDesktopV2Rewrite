@@ -128,6 +128,41 @@ public class MusicEngineTests
     }
 
     [Fact]
+    public void AddPreparedSongs_RaisesOneNotification_AndKeepsOrder()
+    {
+        var engine = new MusicEngine { ConfigAccessor = () => NoNormalization() };
+        engine.AddSong(Track("now"));
+        int updates = 0;
+        engine.QueueChanged += (_, _) => updates++;
+
+        engine.AddPreparedSongs(new[]
+        {
+            Track("one"),
+            Track("two"),
+            Track("three"),
+        });
+
+        Assert.Equal(1, updates);
+        Assert.Equal(new[] { "now", "one", "two", "three" }, engine.Queue.Select(s => s.Title));
+    }
+
+    [Fact]
+    public void AddPreparedSongs_AddNext_InsertsAfterNowPlaying()
+    {
+        var engine = new MusicEngine { ConfigAccessor = () => NoNormalization() };
+        engine.AddSong(Track("now"));
+        engine.AddSong(Track("last"));
+        int updates = 0;
+        engine.QueueChanged += (_, _) => updates++;
+
+        engine.AddPreparedSongs(new[] { Track("next1"), Track("next2") }, addNext: true);
+
+        Assert.Equal(1, updates);
+        Assert.Equal("now", engine.Queue[0].Title);
+        Assert.Equal(new[] { "next2", "next1", "last" }, engine.Queue.Skip(1).Select(s => s.Title));
+    }
+
+    [Fact]
     public void ShuffleQueue_RaisesOneNotification()
     {
         var engine = new MusicEngine { ConfigAccessor = () => NoNormalization() };

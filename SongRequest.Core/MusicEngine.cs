@@ -383,6 +383,39 @@ public sealed class MusicEngine : IDisposable
             _ = System.Threading.Tasks.Task.Run(() => CalculateSongLoudness(s));
     }
 
+    /// <summary>
+    /// Adds a batch of already-probed songs (for example files picked in a local
+    /// import) with one queue notification. <paramref name="addNext"/> keeps the
+    /// historical "insert at index 1" behaviour of <see cref="AddNextSongExternal"/>.
+    /// </summary>
+    public void AddPreparedSongs(IReadOnlyList<Song>? songs, bool addNext = false)
+    {
+        if (songs == null || songs.Count == 0) return;
+
+        var added = new List<Song>(songs.Count);
+        using (BeginBulkUpdate())
+        {
+            foreach (var song in songs)
+            {
+                if (song == null) continue;
+                if (addNext)
+                {
+                    if (Queue.Count > 1) Queue.Insert(1, song);
+                    else Queue.Add(song);
+                }
+                else Queue.Add(song);
+                added.Add(song);
+            }
+        }
+
+        var cfg = ConfigAccessor();
+        if (cfg != null && cfg.NormalizeVolume && cfg.NormalizationActive)
+        {
+            foreach (var song in added.Take(3))
+                _ = System.Threading.Tasks.Task.Run(() => CalculateSongLoudness(song));
+        }
+    }
+
     /// <summary>Creates a Song from a local file (WPF-free: no platform thumbnail).</summary>
     public bool TryCreateSongFromFile(string filePath, out Song? song, out string errorMessage)
     {
@@ -395,10 +428,11 @@ public sealed class MusicEngine : IDisposable
 
             string title = System.IO.Path.GetFileNameWithoutExtension(filePath);
             string artist = "Unknown";
+            string? imageBase64 = null;
 
             try
             {
-                var tfile = global::TagLib.File.Create(filePath);
+                using var tfile = global::TagLib.File.Create(filePath);
                 if (!string.IsNullOrWhiteSpace(tfile.Tag.Title)) title = tfile.Tag.Title;
                 if (tfile.Tag.Performers != null && tfile.Tag.Performers.Length > 0)
                 {
@@ -408,10 +442,13 @@ public sealed class MusicEngine : IDisposable
                         .ToList();
                     artist = names.Count > 0 ? ArtistNames.Join(names) : "Unknown";
                 }
+
+                var pic = tfile.Tag.Pictures?.FirstOrDefault();
+                if (pic?.Data?.Data != null && pic.Data.Data.Length > 0)
+                    imageBase64 = "data:" + (pic.MimeType ?? "image/jpeg") + ";base64," + Convert.ToBase64String(pic.Data.Data);
             }
             catch { }
 
-            var imageBase64 = TryGetEmbeddedImageBase64(filePath);
             song = new Song(title, artist, imageBase64, duration, filePath);
             return true;
         }
@@ -420,19 +457,6 @@ public sealed class MusicEngine : IDisposable
             errorMessage = ex.Message;
             return false;
         }
-    }
-
-    private static string? TryGetEmbeddedImageBase64(string filePath)
-    {
-        try
-        {
-            var tfile = global::TagLib.File.Create(filePath);
-            var pic = tfile.Tag.Pictures?.FirstOrDefault();
-            if (pic?.Data?.Data != null && pic.Data.Data.Length > 0)
-                return "data:" + (pic.MimeType ?? "image/jpeg") + ";base64," + Convert.ToBase64String(pic.Data.Data);
-        }
-        catch { }
-        return null;
     }
 
     // ──────────────────────────────────────────────────────────────

@@ -14,12 +14,63 @@ namespace SongRequestDesktopV2Rewrite;
 
 public partial class YoutubeFormInterop
 {
+    private readonly object _queueUpdateSync = new();
+    private Timer? _queueUpdateTimer;
+    private int _queueUpdatePending;
+
     private void OnQueueChanged(object? sender, EventArgs e)
     {
-        SendQueueUpdate();
-        SendPresentationQueueUpdate();
-        _ = PrefetchNextLyricsAsync();
-        PrewarmKaraokeVersions();
+        // Queue changes arrive in bursts (auto-advance also fires HistoryChanged,
+        // playlist refills fire several collection events). Coalesce them into one
+        // serialization/render pass instead of building the full queue per event.
+        if (Interlocked.Exchange(ref _queueUpdatePending, 1) != 0) return;
+        lock (_queueUpdateSync)
+        {
+            _queueUpdateTimer ??= new Timer(_ => FlushQueuedUpdates(), null, Timeout.Infinite, Timeout.Infinite);
+            try { _queueUpdateTimer.Change(60, Timeout.Infinite); }
+            catch { Interlocked.Exchange(ref _queueUpdatePending, 0); }
+        }
+    }
+
+    private void FlushQueuedUpdates()
+    {
+        void Run()
+        {
+            Interlocked.Exchange(ref _queueUpdatePending, 0);
+            try
+            {
+                SendQueueUpdate();
+                SendPresentationQueueUpdate();
+                _ = PrefetchNextLyricsAsync();
+                PrewarmKaraokeVersions();
+            }
+            catch { }
+        }
+
+        try
+        {
+            var shell = _ytForm.NewUiRef;
+            if (shell != null) shell.PostToUi(Run);
+            else _ytForm.PostToUi(Run);
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _queueUpdatePending, 0);
+        }
+    }
+
+    private void DisposeQueueUpdates()
+    {
+        Timer? timer;
+        lock (_queueUpdateSync)
+        {
+            timer = _queueUpdateTimer;
+            _queueUpdateTimer = null;
+        }
+        Interlocked.Exchange(ref _queueUpdatePending, 0);
+        if (timer == null) return;
+        try { timer.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+        try { timer.Dispose(); } catch { }
     }
 
     /// <summary>
@@ -226,20 +277,39 @@ public partial class YoutubeFormInterop
         }
     }
 
+    private readonly object _libraryLookupSync = new();
+    private Dictionary<string, LibrarySong>? _libraryLookupCache;
+    private int _libraryLookupCount = -1;
+    private DateTime _libraryLookupModified;
+
     private Dictionary<string, LibrarySong> BuildLibraryLookupByPath()
     {
-        var byPath = new Dictionary<string, LibrarySong>(StringComparer.OrdinalIgnoreCase);
-        try
+        var data = _libraryService.Data;
+        lock (_libraryLookupSync)
         {
-            lock (_libraryService.Data)
+            lock (data)
             {
-                foreach (var song in _libraryService.Data.Songs)
+                // The library only changes via scan/edit/delete (which update the
+                // count or LastModifiedUtc); rebuilding a dictionary of thousands of
+                // songs for every queue tick was needless work.
+                if (_libraryLookupCache != null &&
+                    _libraryLookupCount == data.Songs.Count &&
+                    _libraryLookupModified == data.LastModifiedUtc)
+                {
+                    return _libraryLookupCache;
+                }
+
+                var byPath = new Dictionary<string, LibrarySong>(StringComparer.OrdinalIgnoreCase);
+                foreach (var song in data.Songs)
                     if (!string.IsNullOrEmpty(song.FilePath))
                         byPath[song.FilePath] = song;
+
+                _libraryLookupCache = byPath;
+                _libraryLookupCount = data.Songs.Count;
+                _libraryLookupModified = data.LastModifiedUtc;
+                return byPath;
             }
         }
-        catch { }
-        return byPath;
     }
 
     private void RememberQueueThumbnail(string? songPath, string thumbnail)
@@ -516,11 +586,8 @@ public partial class YoutubeFormInterop
         LibrarySong? libSong = null;
         try
         {
-            lock (_libraryService.Data)
-            {
-                libSong = _libraryService.Data.Songs.FirstOrDefault(s =>
-                    string.Equals(s.FilePath, songPath, StringComparison.OrdinalIgnoreCase));
-            }
+            if (!string.IsNullOrEmpty(songPath))
+                BuildLibraryLookupByPath().TryGetValue(songPath, out libSong);
         }
         catch { /* fall through to the other sources */ }
 
