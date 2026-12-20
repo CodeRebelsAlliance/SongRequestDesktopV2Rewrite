@@ -22,7 +22,7 @@ namespace SongRequest.Mobile;
 /// supplies one, otherwise the track's native format, so library scans stay
 /// cheap.
 /// </summary>
-internal sealed class AndroidAudioSource : IAudioSource
+internal sealed class AndroidAudioSource : IAudioSource, IPreloadableAudioSource
 {
     /// <summary>Decoder dequeue timeout while waiting for codec output (µs).</summary>
     private const long DrainTimeoutUs = 5_000;
@@ -157,6 +157,13 @@ internal sealed class AndroidAudioSource : IAudioSource
     }
 
     public ISampleProvider ToSampleProvider() => this;
+
+    /// <summary>Starts the background decoder thread so prefetched tracks are ready.</summary>
+    public void Prime()
+    {
+        if (_disposed) return;
+        EnsureStarted();
+    }
 
     public int Read(float[] buffer, int offset, int count)
     {
@@ -560,7 +567,7 @@ internal sealed class AndroidAudioSource : IAudioSource
             }
         }
 
-        public WaveFormat WaveFormat => WaveFormat.CreateIeeeFloatWaveFormat(_rate, _channels);
+        public WaveFormat WaveFormat => NAudio.Wave.WaveFormat.CreateIeeeFloatWaveFormat(_rate, _channels);
 
         /// <summary>Pumps until the first decoded buffer is available or the stream ends.</summary>
         public bool Prepare()

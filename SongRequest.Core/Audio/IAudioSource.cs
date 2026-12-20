@@ -47,3 +47,12 @@ public interface IAudioSource : IDisposable
 public interface IBackgroundSeekAudioSource
 {
 }
+
+/// <summary>
+/// Optional decoder hook to start its background process/thread ahead of time
+/// (prefetch) without consuming samples from the stream.
+/// </summary>
+public interface IPreloadableAudioSource
+{
+    void Prime();
+}

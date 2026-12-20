@@ -1078,8 +1078,32 @@ public sealed class MusicEngine : IDisposable
     /// transitions then do not pay the decoder start-up cost at the end of the
     /// track (the main cause of the 0-crossfade/auto-advance gap).
     /// </summary>
+    private Song? _lastPrefetchCandidate;
+    private DateTime _lastPrefetchAttemptUtc = DateTime.MinValue;
+
     private void PrefetchNextIfNeeded()
     {
+        // This runs on the 10 Hz tick. Check the immediate next track first and
+        // avoid re-walking the queue / touching the filesystem when it is already
+        // prefetched or was checked a moment ago.
+        Song? nextCandidate = null;
+        if (Queue.Count > 1) nextCandidate = Queue[1];
+        else if (HasAutoplayNext && AutoplayQueue.Count > 0) nextCandidate = AutoplayQueue[0];
+        if (nextCandidate == null) return;
+
+        lock (_prefetchGate)
+        {
+            for (int i = 0; i < _prefetchedReaders.Count; i++)
+                if (SameSong(_prefetchedReaders[i].Song, nextCandidate)) return;
+        }
+
+        var now = DateTime.UtcNow;
+        if (SameSong(_lastPrefetchCandidate, nextCandidate) &&
+            now - _lastPrefetchAttemptUtc < TimeSpan.FromMilliseconds(500))
+            return;
+        _lastPrefetchCandidate = nextCandidate;
+        _lastPrefetchAttemptUtc = now;
+
         var plan = BuildPrefetchPlan();
         if (plan.Count == 0) return;
 
@@ -1088,13 +1112,23 @@ public sealed class MusicEngine : IDisposable
             for (int index = _prefetchedReaders.Count - 1; index >= 0; index--)
             {
                 var entry = _prefetchedReaders[index];
-                if (plan.Any(song => SameSong(song, entry.Song))) continue;
+                bool wanted = false;
+                for (int p = 0; p < plan.Count; p++)
+                    if (SameSong(plan[p], entry.Song)) { wanted = true; break; }
+                if (wanted) continue;
                 _prefetchedReaders.RemoveAt(index);
                 try { entry.Reader.Dispose(); } catch { }
             }
             if (_prefetchBusy != 0) return;
-            if (plan.All(song => _prefetchedReaders.Any(entry => SameSong(entry.Song, song))))
-                return;
+            bool allPrefetched = true;
+            for (int p = 0; p < plan.Count; p++)
+            {
+                bool found = false;
+                for (int e = 0; e < _prefetchedReaders.Count; e++)
+                    if (SameSong(_prefetchedReaders[e].Song, plan[p])) { found = true; break; }
+                if (!found) { allPrefetched = false; break; }
+            }
+            if (allPrefetched) return;
             _prefetchBusy = 1;
         }
 
@@ -1115,9 +1149,14 @@ public sealed class MusicEngine : IDisposable
                         .ConfigureAwait(false);
                     if (!IsPlayablePath(path)) continue;
                     var reader = OpenPlaybackSource(path);
-                    // Android's decoder chain is built lazily on the first sample
-                    // read; build it here on the worker so the transition is instant.
-                    try { reader.ToSampleProvider(); } catch { }
+                    // Start the decoder process/thread on the worker so an
+                    // automatic transition does not pay decoder start-up latency.
+                    try
+                    {
+                        if (reader is IPreloadableAudioSource preload) preload.Prime();
+                        else reader.ToSampleProvider();
+                    }
+                    catch { }
                     opened.Add((song, reader));
                 }
 
@@ -1164,13 +1203,13 @@ public sealed class MusicEngine : IDisposable
 
     private List<Song> BuildPrefetchPlan()
     {
-        var plan = new List<Song>();
-        foreach (var song in Queue.Skip(1))
+        var plan = new List<Song>(PrefetchAhead);
+        for (int i = 1; i < Queue.Count && plan.Count < PrefetchAhead; i++)
         {
-            if (plan.Count >= PrefetchAhead) break;
+            var song = Queue[i];
             if (IsPlayablePath(song.songPath)) plan.Add(song);
         }
-        if (plan.Count < PrefetchAhead && HasAutoplayNext)
+        if (plan.Count < PrefetchAhead && HasAutoplayNext && AutoplayQueue.Count > 0)
         {
             var autoplay = AutoplayQueue[0];
             if (IsPlayablePath(autoplay.songPath)) plan.Add(autoplay);

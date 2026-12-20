@@ -18,7 +18,7 @@ namespace SongRequestDesktopV2Rewrite;
 /// position) restarts FFmpeg with <c>-ss</c>; seeking forwards skips samples
 /// in-buffer, which keeps the loudness-sampling scan cheap.
 /// </summary>
-internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgroundSeekAudioSource
+internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgroundSeekAudioSource, IPreloadableAudioSource
 {
     private const int ChunkSize = 1 << 16; // 64 KiB
 
@@ -198,6 +198,17 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgr
         if (_disposed) return;
         _decodeStarted = true;
         StartProcess(BytesToTime(_seekBaseBytes));
+    }
+
+    /// <summary>Starts the decoder process ahead of playback (for gapless transitions).</summary>
+    public void Prime()
+    {
+        if (_isLiveStream) return;
+        lock (_readLock)
+        {
+            if (_disposed) return;
+            EnsureStarted();
+        }
     }
 
     private bool WaitForChunk(out byte[]? chunk)
