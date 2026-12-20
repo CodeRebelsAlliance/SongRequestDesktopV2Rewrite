@@ -20,6 +20,8 @@ internal static class AndroidPlatform
 
         // ── Decode: the platform's own demuxer + decoder ──────────────────────
         AudioSourceFactory.Provider = path => new AndroidAudioSource(path);
+        AudioSourceFactory.PlaybackProvider = (path, sampleRate, channels) =>
+            new AndroidAudioSource(path, sampleRate, channels);
 
         // ── System media controls (lock screen, notification, headset) ────────
         MediaSessionFactory.Register(new AndroidMediaSessionBackend());

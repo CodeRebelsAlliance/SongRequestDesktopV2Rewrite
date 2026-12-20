@@ -16,6 +16,14 @@ public static class AudioSourceFactory
     /// <summary>Opens a decoded audio source. Registered by the host (optional).</summary>
     public static Func<string, IAudioSource>? Provider { get; set; }
 
+    /// <summary>
+    /// Opens a playback source that converts directly to the mixer format.
+    /// Hosts with a native decoder may register this overload so rate/channel
+    /// conversion happens on their decoder thread instead of the audio render
+    /// thread; falls back to <see cref="Provider"/> when unset.
+    /// </summary>
+    public static Func<string, int, int, IAudioSource>? PlaybackProvider { get; set; }
+
     public static IAudioSource Open(string path)
         => Provider?.Invoke(path) ?? OpenWithFFmpeg(path);
 
@@ -27,7 +35,9 @@ public static class AudioSourceFactory
     /// engine resamples only when necessary.
     /// </summary>
     public static IAudioSource OpenForPlayback(string path, int sampleRate, int channels)
-        => Provider?.Invoke(path) ?? OpenWithFFmpeg(path, sampleRate, channels);
+        => PlaybackProvider?.Invoke(path, sampleRate, channels)
+           ?? Provider?.Invoke(path)
+           ?? OpenWithFFmpeg(path, sampleRate, channels);
 
     /// <summary>Opens a live HTTP stream without probing (duration/seek are unknown).</summary>
     public static IAudioSource OpenStream(string url, int sampleRate = 48000, int channels = 2)
