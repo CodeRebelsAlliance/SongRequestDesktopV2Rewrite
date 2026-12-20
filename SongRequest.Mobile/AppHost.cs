@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Microsoft.Maui.ApplicationModel;
 using SongRequestDesktopV2Rewrite;
 using SongRequestDesktopV2Rewrite.Integration;
@@ -199,6 +200,9 @@ public sealed class AppHost : IDisposable
     }
 
     private volatile IReadOnlyList<CarMediaEntry> _carQueueCache = Array.Empty<CarMediaEntry>();
+    private Timer? _carQueueSyncTimer;
+    private int _carQueueSyncPending;
+    private bool _carModeSubscribed;
 
     private void RegisterCarMediaBridge()
     {
@@ -250,6 +254,7 @@ public sealed class AppHost : IDisposable
             play: PlayCarMediaId);
 
         CarMediaBridge.SetReady(Host.SetupComplete);
+        _carQueueSyncTimer = new Timer(_ => DispatchCarQueueSync(), null, Timeout.Infinite, Timeout.Infinite);
 
         // Android Auto's queue view reads the framework media-session queue; keep
         // it in step with the engine without waiting for a browse request.
@@ -257,6 +262,8 @@ public sealed class AppHost : IDisposable
         Host.Music.PlaylistQueueChanged += OnCarQueueChanged;
         Host.Music.QueuesChanged += OnCarQueueChanged;
         Host.Music.AutoplayQueueChanged += OnCarQueueChanged;
+        CarModeState.Changed += OnCarModeChanged;
+        _carModeSubscribed = true;
 #if ANDROID
         // The media session may be created after AppHost (or recreated); publish
         // the current queue as soon as it has a token.
@@ -265,24 +272,49 @@ public sealed class AppHost : IDisposable
         OnCarQueueChanged();
     }
 
+    private void OnCarModeChanged(bool enabled)
+    {
+        if (enabled) OnCarQueueChanged();
+    }
+
     private void OnCarQueueChanged(object? sender, EventArgs e) => OnCarQueueChanged();
 
     private void OnCarQueueChanged()
     {
-        // The engine queues are UI-thread collections; snapshot them there and let
-        // the car browse/search threads read the immutable snapshot.
+        // Queue events can arrive in bursts (playlist import, auto-advance, bulk
+        // removals). Coalesce them and build the snapshot on the UI thread once.
+        if (Interlocked.Exchange(ref _carQueueSyncPending, 1) != 0) return;
+        try { _carQueueSyncTimer?.Change(150, Timeout.Infinite); }
+        catch { Interlocked.Exchange(ref _carQueueSyncPending, 0); }
+    }
+
+    private void DispatchCarQueueSync()
+    {
         if (!MainThread.IsMainThread)
         {
-            MainThread.BeginInvokeOnMainThread(OnCarQueueChanged);
+            MainThread.BeginInvokeOnMainThread(RunCarQueueSync);
             return;
         }
+        RunCarQueueSync();
+    }
 
+    private void RunCarQueueSync()
+    {
+        // The engine queues are UI-thread collections; snapshot them there and let
+        // the car browse/search threads read the immutable snapshot.
+        Interlocked.Exchange(ref _carQueueSyncPending, 0);
         var entries = BuildCarQueueEntries();
         _carQueueCache = entries;
         try { CarMediaBridge.NotifyQueueChanged(); } catch { }
 
 #if ANDROID
-        try { AndroidSessionHolder.UpdateQueue(entries); } catch { }
+        // Android Auto's queue is only relevant while a car client / car UI mode
+        // is active. Publishing it on every queue change decoded artwork and
+        // crossed the binder on the UI thread even on a phone in normal mode.
+        if (CarModeState.IsCarMode)
+        {
+            try { AndroidSessionHolder.UpdateQueue(entries); } catch { }
+        }
 #endif
     }
 
@@ -291,34 +323,41 @@ public sealed class AppHost : IDisposable
         var entries = new List<CarMediaEntry>();
         try
         {
-            entries.AddRange(Host.Music.Queue.Select((song, index) => QueueEntry(song, "queue:" + index)));
-            entries.AddRange(Host.Music.PlaylistQueue.Select((song, index) => QueueEntry(song, "plqueue:" + index)));
+            // Build the path index once per snapshot instead of scanning the whole
+            // library for every queued row.
+            var libraryByPath = new Dictionary<string, LibrarySong>(StringComparer.OrdinalIgnoreCase);
+            lock (Interop.LibraryService.Data)
+            {
+                foreach (var librarySong in Interop.LibraryService.Data.Songs)
+                {
+                    if (!string.IsNullOrEmpty(librarySong.FilePath))
+                        libraryByPath[librarySong.FilePath] = librarySong;
+                }
+            }
+
+            entries.AddRange(Host.Music.Queue.Select((song, index) =>
+                QueueEntry(song, "queue:" + index, libraryByPath)));
+            entries.AddRange(Host.Music.PlaylistQueue.Select((song, index) =>
+                QueueEntry(song, "plqueue:" + index, libraryByPath)));
         }
         catch { }
         return entries;
     }
 
-    private CarMediaEntry QueueEntry(Song song, string id) => new(
-        id,
-        song.Title,
-        song.Artist,
-        "",
-        LibraryArtworkForPath(song.songPath),
-        (long)song.Duration.TotalMilliseconds);
-
-    private string? LibraryArtworkForPath(string? filePath)
+    private static CarMediaEntry QueueEntry(
+        Song song, string id, IReadOnlyDictionary<string, LibrarySong> libraryByPath)
     {
-        if (string.IsNullOrEmpty(filePath)) return null;
-        try
-        {
-            lock (Interop.LibraryService.Data)
-            {
-                return Interop.LibraryService.Data.Songs
-                    .FirstOrDefault(s => string.Equals(s.FilePath, filePath, StringComparison.OrdinalIgnoreCase))
-                    ?.ThumbnailPath;
-            }
-        }
-        catch { return null; }
+        LibrarySong? librarySong = null;
+        if (!string.IsNullOrEmpty(song.songPath))
+            libraryByPath.TryGetValue(song.songPath, out librarySong);
+
+        return new CarMediaEntry(
+            id,
+            song.Title,
+            song.Artist,
+            "",
+            librarySong?.ThumbnailPath,
+            (long)song.Duration.TotalMilliseconds);
     }
 
     private static CarMediaEntry LibraryEntry(LibrarySong song) => new(
@@ -542,6 +581,20 @@ public sealed class AppHost : IDisposable
 
     public void Dispose()
     {
+        Host.Music.QueueChanged -= OnCarQueueChanged;
+        Host.Music.PlaylistQueueChanged -= OnCarQueueChanged;
+        Host.Music.QueuesChanged -= OnCarQueueChanged;
+        Host.Music.AutoplayQueueChanged -= OnCarQueueChanged;
+        if (_carModeSubscribed)
+        {
+            try { CarModeState.Changed -= OnCarModeChanged; } catch { }
+            _carModeSubscribed = false;
+        }
+#if ANDROID
+        try { AndroidSessionHolder.SessionChanged -= OnCarQueueChanged; } catch { }
+#endif
+        var timer = Interlocked.Exchange(ref _carQueueSyncTimer, null);
+        try { timer?.Dispose(); } catch { }
         try { PlayerSession.Dispose(); } catch { }
         try { Interop.QuitRequested = null; } catch { }
         try { AppBootstrap.Shutdown(); } catch { }
