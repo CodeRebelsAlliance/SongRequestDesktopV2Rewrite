@@ -22,7 +22,7 @@ namespace SongRequest.Mobile;
 /// supplies one, otherwise the track's native format, so library scans stay
 /// cheap.
 /// </summary>
-internal sealed class AndroidAudioSource : IAudioSource, IPreloadableAudioSource
+internal sealed class AndroidAudioSource : IAudioSource, ISampleProvider, IPreloadableAudioSource
 {
     /// <summary>Decoder dequeue timeout while waiting for codec output (µs).</summary>
     private const long DrainTimeoutUs = 5_000;
