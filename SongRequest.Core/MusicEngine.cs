@@ -2294,6 +2294,20 @@ public sealed class MusicEngine : IDisposable
                         _ = System.Threading.Tasks.Task.Run(() => CalculateSongLoudness(song));
                     }
 
+                    // A 0-crossfade advance with a healthy running output can swap
+                    // the mixer input in place instead of tearing down and rebuilding
+                    // the audio output/device/thread for every track.
+                    if (Output?.PlaybackState == PlaybackState.Playing &&
+                        Mixer != null && CurrentReader != null && CurrentVolProvider != null)
+                    {
+                        if (await CrossfadeToSong(nextSong, 0).ConfigureAwait(false))
+                        {
+                            started = nextSong;
+                            break;
+                        }
+                        if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch)) return;
+                    }
+
                     reader = TakePrefetched(nextSong);
                     if (reader == null)
                     {

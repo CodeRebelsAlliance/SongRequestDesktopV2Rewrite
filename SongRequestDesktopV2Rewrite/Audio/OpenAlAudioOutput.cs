@@ -9,7 +9,8 @@ namespace SongRequestDesktopV2Rewrite;
 /// <summary>
 /// Cross-platform <see cref="IAudioOutput"/> backed by OpenAL Soft (via
 /// Silk.NET). Samples are pulled from the supplied <see cref="ISampleProvider"/>,
-/// converted to 16-bit and streamed through a small ring of OpenAL buffers.
+/// converted to float/16-bit PCM and streamed through a small ring of OpenAL
+/// buffers.
 ///
 /// Mirrors the semantics of the NAudio <c>WaveOutEvent</c> implementation:
 /// a starved/ended source raises <see cref="PlaybackStopped"/>, and
@@ -30,6 +31,10 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
     /// failed with <c>AL_INVALID_NAME</c>, the music's buffers stopped being queued and
     /// the track "hung"/looped while the chime stayed broken. Each output therefore
     /// selects its context <i>inside</i> this gate, immediately before its calls.
+    ///
+    /// The gate is deliberately held only around OpenAL calls: sample decoding
+    /// runs outside it so one stalled decoder cannot block other outputs or UI
+    /// state/volume calls.
     /// </summary>
     internal static readonly object AlGate = new();
 
@@ -53,6 +58,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
     private uint _ditherState = 0x9E3779B9u;
 
     private Thread? _thread;
+    private AutoResetEvent? _wake;
     private volatile bool _running;
     private bool _started;
     private bool _stoppedRaised;
@@ -161,25 +167,13 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
             fixed (uint* p = &_source) _al.GenSources(1, p);
             _al.SetSourceProperty(_source, SourceFloat.Gain, _volume);
 
-            PrimeBuffers();
-
             _started = true;
             _state = PlaybackState.Stopped;
 
+            _wake = new AutoResetEvent(false);
             _running = true;
             _thread = new Thread(FeedLoop) { IsBackground = true, Name = "openal-feed" };
             _thread.Start();
-        }
-    }
-
-    private void PrimeBuffers()
-    {
-        for (int i = 0; i < BufferCount; i++)
-        {
-            int frames = FillBuffer(_bufferIds[i]);
-            if (frames <= 0) break;
-            EnsureCurrent();
-            fixed (uint* p = &_bufferIds[i]) _al.SourceQueueBuffers(_source, 1, p);
         }
     }
 
@@ -195,9 +189,13 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
             EnsureCurrent();
 
             _al.GetSourceProperty(_source, GetSourceInteger.BuffersQueued, out int queued);
-            if (queued == 0) PrimeBuffers();
+            if (queued > 0)
+                EnsureSourcePlaying();
 
-            EnsureSourcePlaying();
+            // The feed thread fills the buffer ring when it sees an empty queue;
+            // priming is asynchronous so starting playback never decodes on the
+            // caller's thread.
+            try { _wake?.Set(); } catch { }
             return _state == PlaybackState.Playing;
         }
     }
@@ -211,6 +209,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
             EnsureCurrent();
             _al.SourcePause(_source);
             if (_state == PlaybackState.Playing) _state = PlaybackState.Paused;
+            try { _wake?.Set(); } catch { }
         }
     }
 
@@ -229,6 +228,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
                 fixed (uint* p = _unqueueScratch) _al.SourceUnqueueBuffers(_source, n, p);
             }
             _state = PlaybackState.Stopped;
+            try { _wake?.Set(); } catch { }
         }
         RaiseStopped();
     }
@@ -239,74 +239,149 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
 
         while (_running)
         {
-            bool starved = false;
-            try { starved = RefillOnce(); }
-            catch { starved = true; }
+            bool playing = false;
+            bool finished = false;
+            try { finished = RefillOnce(out playing); }
+            catch { finished = true; }
 
-            if (starved)
+            if (finished)
             {
-                if (!_stoppedRaised)
+                bool raise = false;
+                lock (_sync)
                 {
-                    _stoppedRaised = true;
-                    lock (_sync) { if (_state == PlaybackState.Playing) _state = PlaybackState.Stopped; }
-                    RaiseStopped();
+                    if (_state == PlaybackState.Playing)
+                    {
+                        _state = PlaybackState.Stopped;
+                        raise = !_stoppedRaised;
+                        _stoppedRaised = true;
+                    }
                 }
-                Thread.Sleep(20);
+                if (raise) RaiseStopped();
             }
-            else
+
+            try
             {
-                Thread.Sleep(5);
+                // Active playback keeps a short poll for refill; paused/stopped
+                // streams sleep until Play/Pause/Stop wakes them.
+                var wait = finished ? 50 : playing ? 10 : 100;
+                _wake?.WaitOne(wait);
+            }
+            catch
+            {
+                if (!_running) break;
             }
         }
     }
 
-    /// <summary>Refills any processed buffers. Returns true if the source had no data (starved/ended).</summary>
-    private bool RefillOnce()
+    /// <summary>
+    /// Unqueues processed buffers, refills them from the provider outside the
+    /// OpenAL gate and uploads them. Returns true when the stream ended and the
+    /// output should report <see cref="PlaybackStopped"/>.
+    /// </summary>
+    private bool RefillOnce(out bool playing)
     {
+        playing = false;
+        int processed = 0;
+        int queued = 0;
+
         lock (AlGate)
         lock (_sync)
         {
             if (!_started || _disposed) return false;
-            EnsureCurrent();
+            playing = _state == PlaybackState.Playing;
+            if (!playing) return false;
 
             EnsureCurrent();
-            _al.GetSourceProperty(_source, GetSourceInteger.BuffersProcessed, out int processed);
-            if (processed == 0)
+            _al.GetSourceProperty(_source, GetSourceInteger.BuffersProcessed, out processed);
+            _al.GetSourceProperty(_source, GetSourceInteger.BuffersQueued, out queued);
+
+            if (processed > 0)
             {
-                if (_state == PlaybackState.Playing)
+                processed = Math.Min(processed, BufferCount);
+                for (int i = 0; i < processed; i++)
                 {
-                    // The source may have stopped with nothing left to process (the
-                    // processed count can read 0 once it drains). If the provider is
-                    // exhausted and the source is no longer playing, we are done.
-                    _al.GetSourceProperty(_source, GetSourceInteger.SourceState, out int state);
-                    if (_sourceExhausted && (SourceState)state != SourceState.Playing) return true;
-
-                    EnsureSourcePlaying();
+                    uint id;
+                    _al.SourceUnqueueBuffers(_source, 1, &id);
+                    _unqueueScratch[i] = id;
                 }
-                return false;
+                queued -= processed;
             }
+            else
+            {
+                _al.GetSourceProperty(_source, GetSourceInteger.SourceState, out int state);
+                if ((SourceState)state == SourceState.Playing)
+                    return false;
 
-            bool starved = false;
-            bool queuedAny = false;
+                if (_sourceExhausted && queued == 0)
+                    return true;
+
+                if (queued > 0)
+                {
+                    EnsureSourcePlaying();
+                    return false;
+                }
+                // queued == 0 with a live provider: fall through and fill all
+                // buffers (first Play or a restart after a starved source).
+            }
+        }
+
+        bool failed = false;
+        int filled = 0;
+
+        if (processed > 0)
+        {
             for (int i = 0; i < processed; i++)
             {
-                uint id;
-                _al.SourceUnqueueBuffers(_source, 1, &id);
-                int frames = FillBuffer(id);
-                if (frames > 0)
-                {
-                    EnsureCurrent();
-                    _al.SourceQueueBuffers(_source, 1, &id);
-                    queuedAny = true;
-                }
-                else
-                {
-                    starved = true;
-                }
+                uint id = _unqueueScratch[i];
+                if (FillBuffer(id)) { QueueBuffer(id); filled++; }
+                else failed = true;
             }
+        }
+        else if (queued == 0)
+        {
+            for (int i = 0; i < BufferCount; i++)
+            {
+                uint id = _bufferIds[i];
+                if (FillBuffer(id)) { QueueBuffer(id); filled++; }
+                else { failed = true; break; }
+            }
+        }
 
-            if (queuedAny && _state == PlaybackState.Playing) EnsureSourcePlaying();
-            return starved;
+        if (filled == 0 && failed)
+        {
+            lock (AlGate)
+            lock (_sync)
+            {
+                if (!_started || _disposed) return false;
+                EnsureCurrent();
+                _al.GetSourceProperty(_source, GetSourceInteger.BuffersQueued, out int remaining);
+                if (remaining == 0) return true;
+                EnsureSourcePlaying();
+            }
+            return false;
+        }
+
+        lock (AlGate)
+        lock (_sync)
+        {
+            if (!_started || _disposed) return false;
+            if (_state == PlaybackState.Playing)
+            {
+                EnsureCurrent();
+                EnsureSourcePlaying();
+            }
+        }
+        return false;
+    }
+
+    private void QueueBuffer(uint bufferId)
+    {
+        lock (AlGate)
+        lock (_sync)
+        {
+            if (!_started || _disposed || _state == PlaybackState.Stopped) return;
+            EnsureCurrent();
+            _al.SourceQueueBuffers(_source, 1, &bufferId);
         }
     }
 
@@ -317,11 +392,15 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
         if ((SourceState)st != SourceState.Playing) _al.SourcePlay(_source);
     }
 
-    /// <summary>Reads up to one buffer of samples and uploads them to OpenAL. Returns frames written.</summary>
-    private int FillBuffer(uint bufferId)
+    /// <summary>
+    /// Reads up to one buffer of samples and uploads them to OpenAL. Returns true
+    /// when frames were queued. The provider read happens without holding the
+    /// OpenAL gates so a slow decoder cannot block other outputs or UI calls.
+    /// </summary>
+    private bool FillBuffer(uint bufferId)
     {
         var provider = _provider;
-        if (provider == null) return 0;
+        if (provider == null) return false;
 
         int sampleCount = FramesPerBuffer * _channels;
         int read = 0;
@@ -334,7 +413,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
         if (read <= 0)
         {
             _sourceExhausted = true;
-            return 0;
+            return false;
         }
 
         for (int i = 0; i < read; i++)
@@ -357,31 +436,40 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
         }
 
         int frames = read / _channels;
-        if (frames <= 0) return 0;
+        if (frames <= 0) return false;
 
         _sourceExhausted = false;
 
-        // The provider read above runs arbitrary code (decoding), which can take long
-        // enough for another output's thread to make its own context current. Never
-        // assume the context is still ours: re-select right before the call.
-        EnsureCurrent();
-
-        if (_useFloat)
+        lock (AlGate)
+        lock (_sync)
         {
-            // AL_FORMAT_MONO_FLOAT32 = 0x10010, STEREO_FLOAT32 = 0x10011.
-            var format = (BufferFormat)(_channels == 1 ? 0x10010 : 0x10011);
-            fixed (float* p = _floatScratch)
+            if (!_started || _disposed || _state == PlaybackState.Stopped) return false;
+            // The provider read above runs arbitrary code (decoding), which can take
+            // long enough for another output's thread to make its context current.
+            // Never assume the context is still ours: re-select right before the call.
+            EnsureCurrent();
+
+            if (_useFloat)
             {
-                _al.BufferData(bufferId, format, p, read * sizeof(float), _sampleRate);
+                // AL_FORMAT_MONO_FLOAT32 = 0x10010, STEREO_FLOAT32 = 0x10011.
+                var format = (BufferFormat)(_channels == 1 ? 0x10010 : 0x10011);
+                fixed (float* p = _floatScratch)
+                {
+                    _al.BufferData(bufferId, format, p, read * sizeof(float), _sampleRate);
+                }
             }
-            return frames;
+            else
+            {
+                fixed (short* p = _shortScratch)
+                {
+                    _al.BufferData(bufferId,
+                        _channels == 1 ? BufferFormat.Mono16 : BufferFormat.Stereo16,
+                        p, frames * _channels * 2, _sampleRate);
+                }
+            }
         }
 
-        fixed (short* p = _shortScratch)
-        {
-            _al.BufferData(bufferId, _channels == 1 ? BufferFormat.Mono16 : BufferFormat.Stereo16, p, frames * _channels * 2, _sampleRate);
-        }
-        return frames;
+        return true;
     }
 
     private void EnsureCurrent()
@@ -416,6 +504,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
         }
 
         _running = false;
+        try { _wake?.Set(); } catch { }
         try { _thread?.Join(750); } catch { }   // must be outside the gate: the feed thread needs it
 
         lock (AlGate)
@@ -440,5 +529,8 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
             _context = null;
             _device = null;
         }
+
+        try { _wake?.Dispose(); } catch { }
+        _wake = null;
     }
 }
