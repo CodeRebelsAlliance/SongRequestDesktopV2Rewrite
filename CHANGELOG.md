@@ -7,6 +7,67 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.3.2 - 2026-12-20
+
+Performance and animation release: reduces playback stalls and UI-thread work on
+all platforms, makes Android decoding and mobile state updates smoother, and
+replaces repaint-heavy animations with composited transitions.
+
+### Added
+
+- Android playback now decodes and resamples on a dedicated background thread
+  with a bounded PCM queue, so the AudioTrack render thread only copies ready
+  samples and no longer stalls on MediaCodec work.
+- Prefetched tracks now prime their decoder process/thread ahead of automatic
+  transitions, keeping zero-crossfade hand-offs responsive.
+- Added regression coverage for background seeks, batched local-file queue
+  additions and capture-tap listener gating.
+
+### Changed
+
+- Playback preparation, file/decoder probing, output startup/teardown and
+  blocking FFmpeg seeks now run off the UI thread; stopping playback releases the
+  reader before the audio output.
+- OpenAL desktop output no longer polls every 5 ms while idle or holds the global
+  audio lock while decoding samples, and zero-crossfade advances reuse the
+  running output instead of recreating the device/context.
+- The post-EQ capture tap only copies audio while visualization, Music Share or
+  ListenTogether is actually listening; flat equalizer bands are skipped.
+- Mobile car/Android Auto queue snapshots are debounced, built with an indexed
+  library lookup, and only published to the media session while car mode is
+  active.
+- Mobile native mini-player updates, navigation colour animations, Android media
+  notification rebuilds and interop request handling were moved off or throttled
+  on the UI thread.
+- Queue notifications are coalesced, library path lookups are cached, and local
+  file picks are probed in the background and appended in one batch.
+- Player session saves use compact JSON and split structure changes from
+  throttled position saves; startup restore runs off the UI thread.
+- Desktop and presentation gradient animations now use composited transforms
+  instead of repainting `background-position`; AI/skeleton/shimmer animations
+  avoid continuous backdrop/blur/shadow repaints; mobile player transitions no
+  longer animate layout properties, and artwork palettes are cached.
+- Hidden or disabled karaoke/visualization loops stop running, visualization
+  reuses FFT buffers, and the advanced-audio maintenance timer only runs while a
+  sleep timer or pending analysis is active.
+- Product version bumped to **7.3.2**; Android version code updated to **70302**.
+
+### Fixed
+
+- Fixed UI freezes and stutter when starting, seeking, switching or stopping
+  playback, especially with large queues and real FFmpeg/OpenAL or MediaCodec
+  decoders.
+- Fixed Android playback CPU/GC churn from per-buffer decoder allocations and
+  render-thread resampling.
+- Fixed mobile jank caused by rebuilding the car queue on every queue change and
+  by repeated main-thread tick/notification work.
+- Fixed desktop/mobile ghost animation loops that kept running while panels were
+  hidden or playback was idle.
+- Fixed redundant full-queue serialization and local-file probe/update storms
+  when adding multiple songs.
+
+**Full comparison:** [v7.3.1...v7.3.2](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.3.1...v7.3.2)
+
 ## 7.3.1 - 2026-12-19
 
 Patch release fixing Music Share playback pitch and speed on audio devices that
