@@ -389,6 +389,7 @@
 
   function close() {
     if (!dom) return;
+    stopSleepTicker();
     dom.overlay.classList.remove('is-open');
     setTimeout(function () {
       if (!dom.overlay.classList.contains('is-open')) dom.overlay.hidden = true;
@@ -786,19 +787,27 @@
     }).catch(function (err) { toast(err.message, true); });
   }
 
+  function stopSleepTicker() {
+    if (!state.sleepTimerHandle) return;
+    clearInterval(state.sleepTimerHandle);
+    state.sleepTimerHandle = null;
+  }
+
   function startSleepTicker() {
-    if (state.sleepTimerHandle) clearInterval(state.sleepTimerHandle);
+    stopSleepTicker();
+    if (!state.sleep || !state.sleep.isActive || !state.sleep.endsAtUtc) return;
     state.sleepTimerHandle = setInterval(function () {
-      if (!state.sleep || !state.sleep.isActive || !state.sleep.endsAtUtc) return;
+      if (state.view !== 'sleep' || !state.sleep || !state.sleep.isActive || !state.sleep.endsAtUtc) {
+        stopSleepTicker();
+        return;
+      }
       var remaining = (new Date(state.sleep.endsAtUtc).getTime() - Date.now()) / 1000;
       state.sleep.remainingSeconds = Math.max(0, remaining);
       updateSleepPill();
-      if (state.view === 'sleep') {
-        var time = global.document.getElementById('ad-sleep-time');
-        if (time) time.textContent = formatRemaining(remaining);
-        var fill = global.document.getElementById('ad-sleep-progress-fill');
-        if (fill) fill.style.width = sleepProgress(state.sleep) + '%';
-      }
+      var time = global.document.getElementById('ad-sleep-time');
+      if (time) time.textContent = formatRemaining(remaining);
+      var fill = global.document.getElementById('ad-sleep-progress-fill');
+      if (fill) fill.style.width = sleepProgress(state.sleep) + '%';
     }, 1000);
   }
 
@@ -841,6 +850,7 @@
     var toolbar = doc ? doc.getElementById('btn-sleep-timer') : null;
     if (!pill) return;
     var sleep = state.sleep;
+    if (sleep && sleep.isActive) ensureMaintenanceTicker();
     if (!sleep || !sleep.isActive) {
       pill.hidden = true;
       if (toolbar) {
@@ -2439,6 +2449,7 @@
     }
 
     var pending = !!state.analysisPending && !!state.currentSongPath;
+    if (pending) ensureMaintenanceTicker();
     var progress = Math.max(0, Math.min(100, Math.round((state.analysisPendingProgress || 0) * 100)));
     var label = progress > 0 ? 'Analyzing ' + progress + '%' : 'Analyzing';
     var html = '<i class="fas fa-circle-notch fa-spin"></i> ' + label;
@@ -2649,9 +2660,30 @@
   }
   bindToolbarButtons();
 
+  // Idle maintenance timer: only runs while a sleep timer countdown or a pending
+  // song analysis is actually displayed, instead of waking the page every second
+  // for the whole session.
+  var maintenanceTimer = null;
+
+  function tickMaintenance() {
+    updateSleepPill();
+    updateAnalysisPendingUi();
+    var sleepActive = !!(state.sleep && state.sleep.isActive);
+    var pendingActive = !!(state.analysisPending && state.currentSongPath);
+    if (sleepActive || pendingActive) return;
+    if (maintenanceTimer) {
+      clearInterval(maintenanceTimer);
+      maintenanceTimer = null;
+    }
+  }
+
+  function ensureMaintenanceTicker() {
+    if (maintenanceTimer) return;
+    maintenanceTimer = setInterval(tickMaintenance, 1000);
+  }
+
   // Pick up an already-running timer when the page loads/reloads. Deferring lets
   // the page register its own music bridge first.
   setTimeout(function () { refreshStates(); }, 400);
-  setInterval(function () { updateSleepPill(); updateAnalysisPendingUi(); }, 1000);
 
 })(typeof window !== 'undefined' ? window : globalThis);

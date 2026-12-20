@@ -40,6 +40,7 @@
   let _sampleRate = 44100;
   let _lastFrameTime = 0;
   let _analysisDirty = false;
+  let _rafId = 0;
   let _eq = { enabled: false, preampDb: 0, preset: 'Flat', gains: [0,0,0,0,0,0,0,0,0,0] };
 
   function decodeFrame(evt) {
@@ -59,6 +60,7 @@
       buildMono();
       _lastFrameTime = performance.now();
       _analysisDirty = true;
+      scheduleRender();
     } catch (e) { /* ignore malformed frame */ }
   }
 
@@ -108,10 +110,27 @@
 
   const BAR_COUNT = 64;
   const FFT_SIZE = 2048;
+  // Reused FFT work buffers; allocating two 2048-float arrays per audio frame
+  // produced megabytes of garbage per second while the window was open.
+  const fftRe = new Float32Array(FFT_SIZE);
+  const fftIm = new Float32Array(FFT_SIZE);
   // 1..(binCount-1) of a 2048-point FFT, log-spaced for the circular view.
   const bandEdges = viz.spectrumEdges(BAR_COUNT, FFT_SIZE / 2, 1, FFT_SIZE / 2 - 1);
   const smoothed = new Float32Array(BAR_COUNT);
   let autoGain = 1.0;
+
+  function fillFft(samples) {
+    const N = FFT_SIZE;
+    const mono = samples;
+    const start = Math.max(0, mono.length - N);
+    for (let i = 0; i < N; i++) {
+      const s = (start + i < mono.length) ? mono[start + i] : 0;
+      const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)); // Hann
+      fftRe[i] = s * w;
+      fftIm[i] = 0;
+    }
+    fft(fftRe, fftIm);
+  }
 
   // ── RTA ────────────────────────────────────────────────────────
   // Third-octave analyser with a calibrated dBFS scale, peak hold and the live
@@ -140,18 +159,9 @@
 
   function computeSpectrum() {
     const N = FFT_SIZE;
-    const re = new Float32Array(N);
-    const im = new Float32Array(N);
-    const mono = _mono;
-    const start = Math.max(0, mono.length - N);
-    for (let i = 0; i < N; i++) {
-      const s = (start + i < mono.length) ? mono[start + i] : 0;
-      const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)); // Hann
-      re[i] = s * w;
-    }
-    fft(re, im);
+    fillFft(_mono);
 
-    const mag = viz.magnitudes(re, im, N / 2);
+    const mag = viz.magnitudes(fftRe, fftIm, N / 2);
     // Log bands with fractional edges (no two bars share a bin) + a frequency tilt,
     // so the bass is not pinned at full scale while everything else sits near zero.
     const bands = viz.applyTilt(
@@ -179,17 +189,8 @@
     _analysisDirty = false;
 
     const N = FFT_SIZE;
-    const re = new Float32Array(N);
-    const im = new Float32Array(N);
-    const mono = _mono;
-    const start = Math.max(0, mono.length - N);
-    for (let i = 0; i < N; i++) {
-      const s = (start + i < mono.length) ? mono[start + i] : 0;
-      const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
-      re[i] = s * w;
-    }
-    fft(re, im);
-    const mag = viz.magnitudes(re, im, N / 2);
+    fillFft(_mono);
+    const mag = viz.magnitudes(fftRe, fftIm, N / 2);
     if (!_rtaEdges || _rtaEdgeRate !== _sampleRate) {
       _rtaEdges = viz.octaveEdges(_sampleRate, N, 20, 20000, 3);
       _rtaEdgeRate = _sampleRate;
@@ -286,19 +287,17 @@
     }
 
     // Equalizer curve (log-frequency, ±18 dB display range around the current preamp)
-    const curvePoints = [];
     const steps = Math.max(60, Math.round(plotW / 4));
+    ctx.beginPath();
     for (let s = 0; s <= steps; s++) {
       const x = left + plotW * (s / steps);
       const hz = 20 * Math.pow(1000, s / steps); // 20 Hz .. 20 kHz
       const gain = eqResponseAt(hz);
-      const y = top + plotH * 0.5 - (gain / 18) * (plotH * 0.42);
-      curvePoints.push([x, Math.max(top + 2, Math.min(top + plotH - 2, y))]);
+      const y = Math.max(top + 4, Math.min(top + plotH - 4,
+        top + plotH * 0.5 - (gain / 18) * (plotH * 0.42)));
+      if (s === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
     }
-
-    ctx.beginPath();
-    ctx.moveTo(curvePoints[0][0], curvePoints[0][1]);
-    for (let i = 1; i < curvePoints.length; i++) ctx.lineTo(curvePoints[i][0], curvePoints[i][1]);
     ctx.strokeStyle = _eq.enabled ? 'rgba(255, 214, 120, 0.92)' : 'rgba(255,255,255,0.18)';
     ctx.lineWidth = 2;
     ctx.stroke();
@@ -490,18 +489,30 @@
   }
 
   // ── Main loop ──────────────────────────────────────────────────
+  // The loop only runs while audio frames are arriving and the page is visible;
+  // it stops after 400 ms without audio and restarts from decodeFrame() or a
+  // visibility change instead of waking up forever at 60 fps.
+  function scheduleRender() {
+    if (_rafId || document.hidden) return;
+    _rafId = requestAnimationFrame(render);
+  }
+
   function render() {
-    requestAnimationFrame(render);
+    _rafId = 0;
+    if (document.hidden) return;
     const w = canvas.clientWidth, h = canvas.clientHeight;
     const dpr = window.devicePixelRatio || 1;
     if (w > 0 && h > 0 &&
         (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr))) {
       resize();
     }
+    if (w <= 0 || h <= 0) return;
+
     ctx.clearRect(0, 0, w, h);
 
     const idle = performance.now() - _lastFrameTime > 400;
-    idleEl.style.display = idle ? 'flex' : 'none';
+    const idleDisplay = idle ? 'flex' : 'none';
+    if (idleEl.style.display !== idleDisplay) idleEl.style.display = idleDisplay;
     if (idle) return;
 
     switch (mode) {
@@ -511,8 +522,9 @@
       case 'VUMeter': renderVU(w, h); break;
       case 'Particles': renderParticles(w, h); break;
     }
+    scheduleRender();
   }
-  requestAnimationFrame(render);
+  scheduleRender();
 
   // ── UI ─────────────────────────────────────────────────────────
   document.querySelectorAll('.viz-mode').forEach(btn => {
@@ -559,6 +571,7 @@
   function announceReady() {
     resize();
     requestAnimationFrame(resize);
+    scheduleRender();
     postToHost('visualizationReady', {});
   }
   window.addEventListener('load', announceReady);

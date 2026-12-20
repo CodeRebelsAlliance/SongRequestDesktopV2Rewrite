@@ -57,8 +57,10 @@
       var entry = entryFor(containers[i]);
       if (entry) resetEntry(entry);
     }
-    if (enabled) paintAll(currentTime());
-    else stopLoop();
+    if (enabled) {
+      paintAll(currentTime());
+      if (clock.playing && hasVisibleContainer()) startLoop();
+    } else stopLoop();
 
     try {
       if (doc()) doc().dispatchEvent(new CustomEvent('karaokechange', { detail: { enabled: enabled } }));
@@ -73,8 +75,28 @@
     clock.base = currentTime();
     clock.stamp = nowMs();
     clock.playing = playing;
-    if (playing) startLoop();
+    if (playing && enabled && hasVisibleContainer()) startLoop();
     else stopLoop();
+  }
+
+  function isContainerVisible(container) {
+    if (!container || !container.isConnected) return false;
+    if (container.hidden) return false;
+    var owner = container.ownerDocument;
+    if (owner && owner.hidden) return false;
+    if (typeof container.getClientRects === 'function') {
+      try {
+        if (container.getClientRects().length === 0) return false;
+      } catch (e) { }
+    }
+    return true;
+  }
+
+  function hasVisibleContainer() {
+    for (var i = 0; i < containers.length; i++) {
+      if (isContainerVisible(containers[i])) return true;
+    }
+    return false;
   }
 
   function currentTime() {
@@ -340,7 +362,7 @@
   }
 
   function scrollToElement(container, element, immediate) {
-    if (!container || !element || !container.isConnected) return;
+    if (!isContainerVisible(container) || !element) return;
     var state = scrollState(container);
     if (!state) return;
 
@@ -365,6 +387,7 @@
     state.lastTime = 0;
     state.raf = global.requestAnimationFrame(function step(now) {
       state.raf = 0;
+      if (!isContainerVisible(container)) { state.target = null; return; }
       var current = container.scrollTop;
       if (state.target == null || nowMs() < state.pauseUntil) return;
 
@@ -656,9 +679,10 @@
         if (cache) cache.delete(container);
         continue;
       }
-      // No point animating a hidden lyrics panel (the mobile view keeps the
-      // last DOM around while closed).
-      if (container.hidden) continue;
+      // No point animating a hidden lyrics panel. Besides the `hidden` property,
+      // desktop panels are hidden through a collapsed ancestor (display:none),
+      // and hidden Windows/WebViews are skipped via ownerDocument.hidden.
+      if (!isContainerVisible(container)) continue;
       paint(container, time);
       painted++;
     }
@@ -686,7 +710,7 @@
 
   function frame() {
     rafId = 0;
-    if (!clock.playing) return;
+    if (!clock.playing || !enabled) return;
     // If every lyrics panel is hidden, stop burning animation frames. The next
     // update() restarts the loop when a panel becomes visible again.
     if (paintAll(currentTime()) > 0) startLoop();
@@ -730,9 +754,9 @@
     var stable = clock.playing ? currentTime() : incoming;
     lastTime = stable;
     register(container);
-    paint(container, stable);
+    if (enabled && isContainerVisible(container)) paint(container, stable);
 
-    if (clock.playing) startLoop();
+    if (clock.playing && enabled && hasVisibleContainer()) startLoop();
     else stopLoop();
     return stable;
   }
@@ -745,10 +769,11 @@
       var container = doc().getElementById(ids[i]);
       if (container) {
         register(container);
-        paint(container, time);
+        if (enabled && isContainerVisible(container)) paint(container, time);
       }
     }
-    if (clock.playing) startLoop();
+    if (clock.playing && enabled && hasVisibleContainer()) startLoop();
+    else stopLoop();
   }
 
   global.SongRequestKaraoke = {
