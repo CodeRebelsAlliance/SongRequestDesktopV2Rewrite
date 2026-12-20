@@ -670,7 +670,7 @@
   padding: 0 16px;
   border-radius: 999px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, .40);
-  backdrop-filter: blur(10px);
+  background-color: rgba(22, 22, 26, .94);
 }
 .ad-karaoke-global[hidden] { display: none !important; }
 :root[data-shell="mobile"] .ad-karaoke-pending {

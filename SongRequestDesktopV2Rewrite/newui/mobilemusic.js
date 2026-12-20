@@ -2201,8 +2201,29 @@
   }
 
   // ── Colours from the artwork ─────────────────────────────
+  // Album neighbours often share the same cover; cache the extracted palette so
+  // switching tracks inside an album does not decode/draw the image again.
+  var colorCache = {};
+  var colorCacheOrder = [];
+
   function extractColors(src) {
+    if (!src) return Promise.resolve(null);
+    if (Object.prototype.hasOwnProperty.call(colorCache, src)) {
+      return Promise.resolve(colorCache[src]);
+    }
     return new Promise(function (resolve) {
+      var settled = false;
+      function finish(colors) {
+        if (settled) return;
+        settled = true;
+        colorCache[src] = colors;
+        colorCacheOrder.push(src);
+        if (colorCacheOrder.length > 32) {
+          var old = colorCacheOrder.shift();
+          if (old && old !== src) delete colorCache[old];
+        }
+        resolve(colors);
+      }
       var image = new Image();
       image.onload = function () {
         try {
@@ -2237,7 +2258,7 @@
             .filter(function (bucket) { return bucket.n >= 3; })
             .sort(function (a, b) { return b.n - a.n; });
 
-          if (!sorted.length) { resolve(null); return; }
+          if (!sorted.length) { finish(null); return; }
 
           var first = sorted[0];
           var c1 = {
@@ -2259,12 +2280,12 @@
           }
 
           if (!c2) c2 = { r: Math.max(0, c1.r - 40), g: Math.max(0, c1.g - 40), b: Math.max(0, c1.b - 40) };
-          resolve({ primary: c1, secondary: c2 });
+          finish({ primary: c1, secondary: c2 });
         } catch (error) {
-          resolve(null);
+          finish(null);
         }
       };
-      image.onerror = function () { resolve(null); };
+      image.onerror = function () { finish(null); };
       image.src = src;
     });
   }
@@ -2284,6 +2305,7 @@
 
   function applyMusicColors(colors) {
     if (!colors) {
+      lastColors = '';
       playerView.style.setProperty('--mm-a1', '#1e1e1e');
       playerView.style.setProperty('--mm-a2', '#1e1e1e');
       playerView.style.setProperty('--mm-a3', '#1a1a1a');
@@ -2300,13 +2322,13 @@
 
     var palettePrimary = hex(colors.primary);
     var paletteSecondary = hex(colors.secondary);
-    if (window.SongRequestTheme) {
-      window.SongRequestTheme.apply({ primary: palettePrimary, secondary: paletteSecondary }, 'mm', '#1d1b20', '#26232c');
-    }
-
     var signature = palettePrimary + paletteSecondary;
     if (signature === lastColors) return;
     lastColors = signature;
+
+    if (window.SongRequestTheme) {
+      window.SongRequestTheme.apply({ primary: palettePrimary, secondary: paletteSecondary }, 'mm', '#1d1b20', '#26232c');
+    }
 
     playerView.style.setProperty('--mm-a1', darken(colors.primary, 0.40));
     playerView.style.setProperty('--mm-a2', darken(colors.secondary, 0.36));

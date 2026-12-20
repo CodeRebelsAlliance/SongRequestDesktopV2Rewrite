@@ -277,7 +277,7 @@ body {
   color: #888;
   text-align: center;
   line-height: 1.5;
-  transition: font-size 0.4s ease, color 0.4s ease, opacity 0.4s ease, font-weight 0.4s ease;
+  transition: color 0.4s ease, opacity 0.4s ease;
   opacity: 0.5;
   max-width: calc(100% - var(--lyric-base));
   width: 100%;

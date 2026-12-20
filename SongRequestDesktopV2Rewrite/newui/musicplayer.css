@@ -827,8 +827,7 @@ body { background: #121212; color: #e0e0e0; }
   display: flex;
   align-items: center;
   gap: 2px;
-  background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(8px);
+  background: rgba(0, 0, 0, 0.55);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 20px;
   padding: 5px 8px;
@@ -893,7 +892,7 @@ body { background: #121212; color: #e0e0e0; }
   color: #888;
   text-align: center;
   line-height: 1.5;
-  transition: font-size 0.4s ease, color 0.4s ease, opacity 0.4s ease, font-weight 0.4s ease;
+  transition: color 0.4s ease, opacity 0.4s ease;
   opacity: 0.5;
   max-width: calc(100% - var(--lyric-base));
   width: 100%;
@@ -1375,12 +1374,11 @@ body { background: #121212; color: #e0e0e0; }
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.6);
+  background: rgba(0,0,0,0.72);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
-  backdrop-filter: blur(4px);
   animation: fadeIn 0.2s ease;
 }
 .modal-panel {

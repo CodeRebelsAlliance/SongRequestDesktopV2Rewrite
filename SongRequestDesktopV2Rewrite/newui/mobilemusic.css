@@ -566,7 +566,6 @@ input[type="search"] {
   align-items: center;
   justify-content: center;
   gap: 18px;
-  transition: gap 0.3s ease;
 }
 
 #mm-art-wrap {
@@ -582,10 +581,8 @@ input[type="search"] {
   color: rgba(255, 255, 255, 0.22);
   font-size: 52px;
   flex-shrink: 0;
-  transition: width 0.38s cubic-bezier(0.2, 0.8, 0.2, 1),
-              height 0.38s cubic-bezier(0.2, 0.8, 0.2, 1),
-              border-radius 0.38s ease,
-              box-shadow 0.38s ease;
+  /* Size/radius changes are instant: transitioning width/height/font-size
+     reflowed the whole player on every frame of the lyrics toggle. */
 }
 
 #mm-art { width: 100%; height: 100%; object-fit: cover; }
@@ -654,7 +651,7 @@ input[type="search"] {
   line-height: 1.45;
   color: rgba(255, 255, 255, 0.42);
   padding: 7px 4px;
-  transition: color 0.3s ease, font-size 0.3s ease, opacity 0.3s ease;
+  transition: color 0.3s ease, opacity 0.3s ease;
 }
 
 .mm-lyrics .mm-line.is-active {
@@ -1671,10 +1668,9 @@ input[type="search"] {
   gap: 8px;
   padding: 7px 8px 7px 14px;
   border-radius: 16px;
-  background: rgba(36, 31, 43, 0.97);
+  background: rgba(36, 31, 43, 0.98);
   border: 1px solid var(--mm-outline);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(12px);
 }
 
 .mm-multi-bar[hidden] { display: none !important; }
