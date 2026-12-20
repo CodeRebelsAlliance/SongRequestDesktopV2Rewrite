@@ -3,7 +3,9 @@
 ## Session restore
 
 The music player writes `player-session.json` next to the app data
-(`AppPaths.AppDataDir`). It is debounced/periodic (5 s), atomic (temp file +
+(`AppPaths.AppDataDir`). It is debounced/periodic (checked every 5 s; queue and
+play-state changes save on the next tick, position-only progress is throttled
+to 15 s and stale snapshots refresh every 30 s), compact, atomic (temp file +
 rename), versioned, and capped at 8 MB. A missing, corrupt, oversized or
 older/newer-version file is ignored; it can never prevent startup.
 

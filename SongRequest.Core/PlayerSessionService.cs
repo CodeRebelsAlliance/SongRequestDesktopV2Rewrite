@@ -85,7 +85,7 @@ public sealed class PlayerSessionStore
 
             state.SavedAtUtc = DateTime.UtcNow;
             state.Version = PlayerSessionState.CurrentVersion;
-            File.WriteAllText(temp, JsonConvert.SerializeObject(state, Formatting.Indented));
+            File.WriteAllText(temp, JsonConvert.SerializeObject(state, Formatting.None));
             File.Move(temp, FilePath, overwrite: true);
             return true;
         }
@@ -110,11 +110,13 @@ public sealed class PlayerSessionStore
 public sealed class PlayerSessionService : IDisposable
 {
     private const int SaveIntervalMs = 5000;
+    private const int PositionSaveIntervalSeconds = 15;
 
     private readonly MusicEngine _engine;
     private readonly PlayerSessionStore _store;
     private readonly Timer _timer;
-    private int _dirty;
+    private int _structureDirty;
+    private int _positionDirty;
     private int _restoring;
     private int _disposed;
     private DateTime _lastSaveUtc = DateTime.MinValue;
@@ -135,9 +137,14 @@ public sealed class PlayerSessionService : IDisposable
         {
             try
             {
-                var dirty = Volatile.Read(ref _dirty) != 0;
-                var stale = DateTime.UtcNow - _lastSaveUtc > TimeSpan.FromSeconds(30);
-                if ((dirty || stale) && Volatile.Read(ref _restoring) == 0)
+                if (Volatile.Read(ref _restoring) != 0) return;
+                bool structureDirty = Volatile.Read(ref _structureDirty) != 0;
+                bool positionDirty = Volatile.Read(ref _positionDirty) != 0;
+                var now = DateTime.UtcNow;
+                bool stale = now - _lastSaveUtc > TimeSpan.FromSeconds(30);
+                bool positionDue = positionDirty &&
+                    now - _lastSaveUtc >= TimeSpan.FromSeconds(PositionSaveIntervalSeconds);
+                if (structureDirty || stale || positionDue)
                     Flush();
             }
             catch { }
@@ -147,11 +154,12 @@ public sealed class PlayerSessionService : IDisposable
     public bool RestoreCompleted { get; private set; }
     public string? LastError { get; private set; }
 
-    private void OnChanged(object? sender, EventArgs e) => MarkDirty();
-    private void OnNowPlayingChanged(Song? song) => MarkDirty();
-    private void OnPlayStateChanged(bool playing) => MarkDirty();
-    private void OnPositionChanged(double normalized, TimeSpan current, TimeSpan remaining) => MarkDirty();
-    private void MarkDirty() => Interlocked.Exchange(ref _dirty, 1);
+    private void OnChanged(object? sender, EventArgs e) => MarkStructureDirty();
+    private void OnNowPlayingChanged(Song? song) => MarkStructureDirty();
+    private void OnPlayStateChanged(bool playing) => MarkStructureDirty();
+    private void OnPositionChanged(double normalized, TimeSpan current, TimeSpan remaining)
+        => Interlocked.Exchange(ref _positionDirty, 1);
+    private void MarkStructureDirty() => Interlocked.Exchange(ref _structureDirty, 1);
 
     /// <summary>
     /// Loads and applies a saved session. The restored track is opened paused at
@@ -163,75 +171,84 @@ public sealed class PlayerSessionService : IDisposable
         if (Interlocked.Exchange(ref _restoring, 1) == 1) return false;
         try
         {
-            var state = _store.Load();
-            if (state == null)
+            // File IO, pruning and opening the saved track can take a while on a
+            // large queue; keep them off the caller's (startup/UI) thread.
+            return await Task.Run(async () =>
             {
-                RestoreCompleted = true;
-                return false;
-            }
-
-            var queue = BuildSongs(state.Queue, out _);
-            var playlistQueue = BuildSongs(state.PlaylistQueue, out _);
-            var history = BuildSongs(state.History, out _);
-
-            var currentPath = AppPaths.ResolvePortablePath(state.CurrentSongPath);
-            Song? current = queue.FirstOrDefault(s => SamePath(s.songPath, currentPath));
-            if (current == null && !string.IsNullOrWhiteSpace(currentPath) && File.Exists(currentPath))
-            {
-                current = new Song(
-                    Path.GetFileNameWithoutExtension(currentPath),
-                    "Unknown",
-                    null,
-                    TimeSpan.Zero,
-                    currentPath);
-                queue.Insert(0, current);
-            }
-
-            // A session without an explicit current track but with a queue should
-            // still restore the queue in a usable paused state.
-            if (current == null && queue.Count > 0)
-                current = queue[0];
-
-            if (current != null)
-            {
-                var index = queue.FindIndex(s => SamePath(s.songPath, current.songPath));
-                if (index > 0)
+                try
                 {
-                    queue.RemoveAt(index);
-                    queue.Insert(0, current);
+                    var state = _store.Load();
+                    if (state == null)
+                    {
+                        RestoreCompleted = true;
+                        return false;
+                    }
+
+                    var queue = BuildSongs(state.Queue, out _);
+                    var playlistQueue = BuildSongs(state.PlaylistQueue, out _);
+                    var history = BuildSongs(state.History, out _);
+
+                    var currentPath = AppPaths.ResolvePortablePath(state.CurrentSongPath);
+                    Song? current = queue.FirstOrDefault(s => SamePath(s.songPath, currentPath));
+                    if (current == null && !string.IsNullOrWhiteSpace(currentPath) && File.Exists(currentPath))
+                    {
+                        current = new Song(
+                            Path.GetFileNameWithoutExtension(currentPath),
+                            "Unknown",
+                            null,
+                            TimeSpan.Zero,
+                            currentPath);
+                        queue.Insert(0, current);
+                    }
+
+                    // A session without an explicit current track but with a queue should
+                    // still restore the queue in a usable paused state.
+                    if (current == null && queue.Count > 0)
+                        current = queue[0];
+
+                    if (current != null)
+                    {
+                        var index = queue.FindIndex(s => SamePath(s.songPath, current.songPath));
+                        if (index > 0)
+                        {
+                            queue.RemoveAt(index);
+                            queue.Insert(0, current);
+                        }
+                    }
+
+                    using (_engine.BeginBulkUpdate())
+                    {
+                        _engine.Queue.Clear();
+                        foreach (var song in queue) _engine.Queue.Add(song);
+                        _engine.PlaylistQueue.Clear();
+                        foreach (var song in playlistQueue) _engine.PlaylistQueue.Add(song);
+                    }
+
+                    _engine.RestorePlaybackHistory(history);
+                    _engine.SetVolume((float)Math.Clamp(state.Volume, 0.0, 1.0));
+                    _engine.SetCrossfade(Math.Clamp(state.CrossfadeSeconds, 0.0, _engine.CrossfadeMax));
+                    _engine.OutputDeviceNumber = state.OutputDeviceNumber;
+                    _engine.RepeatEnabled = state.RepeatEnabled;
+                    _engine.ComputeQueueTimings();
+
+                    if (current != null)
+                    {
+                        var position = TimeSpan.FromSeconds(Math.Max(0, state.PositionSeconds));
+                        await _engine.RestoreCurrentSongAsync(current, position, autoPlay: false).ConfigureAwait(false);
+                    }
+
+                    RestoreCompleted = true;
+                    Interlocked.Exchange(ref _structureDirty, 0);
+                    Interlocked.Exchange(ref _positionDirty, 0);
+                    return true;
                 }
-            }
-
-            using (_engine.BeginBulkUpdate())
-            {
-                _engine.Queue.Clear();
-                foreach (var song in queue) _engine.Queue.Add(song);
-                _engine.PlaylistQueue.Clear();
-                foreach (var song in playlistQueue) _engine.PlaylistQueue.Add(song);
-            }
-
-            _engine.RestorePlaybackHistory(history);
-            _engine.SetVolume((float)Math.Clamp(state.Volume, 0.0, 1.0));
-            _engine.SetCrossfade(Math.Clamp(state.CrossfadeSeconds, 0.0, _engine.CrossfadeMax));
-            _engine.OutputDeviceNumber = state.OutputDeviceNumber;
-            _engine.RepeatEnabled = state.RepeatEnabled;
-            _engine.ComputeQueueTimings();
-
-            if (current != null)
-            {
-                var position = TimeSpan.FromSeconds(Math.Max(0, state.PositionSeconds));
-                await _engine.RestoreCurrentSongAsync(current, position, autoPlay: false).ConfigureAwait(false);
-            }
-
-            RestoreCompleted = true;
-            Interlocked.Exchange(ref _dirty, 0);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            LastError = ex.Message;
-            RestoreCompleted = true;
-            return false;
+                catch (Exception ex)
+                {
+                    LastError = ex.Message;
+                    RestoreCompleted = true;
+                    return false;
+                }
+            }).ConfigureAwait(false);
         }
         finally
         {
@@ -243,17 +260,23 @@ public sealed class PlayerSessionService : IDisposable
     public bool Flush()
     {
         if (Volatile.Read(ref _restoring) != 0) return false;
-        Interlocked.Exchange(ref _dirty, 0);
+        Interlocked.Exchange(ref _structureDirty, 0);
+        Interlocked.Exchange(ref _positionDirty, 0);
         try
         {
             var ok = _store.Save(Capture());
-            if (!ok) Interlocked.Exchange(ref _dirty, 1);
+            if (!ok)
+            {
+                Interlocked.Exchange(ref _structureDirty, 1);
+                Interlocked.Exchange(ref _positionDirty, 1);
+            }
             else _lastSaveUtc = DateTime.UtcNow;
             return ok;
         }
         catch
         {
-            Interlocked.Exchange(ref _dirty, 1);
+            Interlocked.Exchange(ref _structureDirty, 1);
+            Interlocked.Exchange(ref _positionDirty, 1);
             return false;
         }
     }
