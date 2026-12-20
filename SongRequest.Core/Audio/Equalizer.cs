@@ -356,9 +356,12 @@ public sealed class EqualizerProcessor : ISampleProvider
     private readonly double[] _b2 = new double[EqualizerService.BandCount];
     private readonly double[] _a1 = new double[EqualizerService.BandCount];
     private readonly double[] _a2 = new double[EqualizerService.BandCount];
-    private readonly double[,] _z1;
-    private readonly double[,] _z2;
+    private readonly double[] _z1;
+    private readonly double[] _z2;
+    private readonly int[] _activeBands = new int[EqualizerService.BandCount];
+    private readonly int _channels;
 
+    private int _activeCount;
     private long _revision = -1;
     private bool _enabled;
     private float _preamp = 1f;
@@ -368,8 +371,10 @@ public sealed class EqualizerProcessor : ISampleProvider
         _source = source;
         _service = service;
         _format = source.WaveFormat;
-        _z1 = new double[EqualizerService.BandCount, Math.Max(1, _format.Channels)];
-        _z2 = new double[EqualizerService.BandCount, Math.Max(1, _format.Channels)];
+        _channels = Math.Max(1, _format.Channels);
+        int stateCount = EqualizerService.BandCount * _channels;
+        _z1 = new double[stateCount];
+        _z2 = new double[stateCount];
         Refresh(force: true);
     }
 
@@ -387,18 +392,21 @@ public sealed class EqualizerProcessor : ISampleProvider
         // above 0.98 while the EQ was off.
         if (!_enabled) return read;
 
-        int channels = _format.Channels;
+        int channels = _channels;
+        int activeCount = _activeCount;
         int end = offset + read;
+        int channel = 0;
         for (int i = offset; i < end; i++)
         {
-            int channel = (i - offset) % channels;
             double sample = buffer[i] * _preamp;
 
-            for (int band = 0; band < EqualizerService.BandCount; band++)
+            for (int active = 0; active < activeCount; active++)
             {
-                double y = _b0[band] * sample + _z1[band, channel];
-                _z1[band, channel] = _b1[band] * sample - _a1[band] * y + _z2[band, channel];
-                _z2[band, channel] = _b2[band] * sample - _a2[band] * y;
+                int band = _activeBands[active];
+                int state = band * channels + channel;
+                double y = _b0[band] * sample + _z1[state];
+                _z1[state] = _b1[band] * sample - _a1[band] * y + _z2[state];
+                _z2[state] = _b2[band] * sample - _a2[band] * y;
                 sample = y;
             }
 
@@ -412,6 +420,7 @@ public sealed class EqualizerProcessor : ISampleProvider
                 sample = -knee - (1.0 - knee) * Math.Tanh((-sample - knee) / (1.0 - knee));
 
             buffer[i] = (float)sample;
+            if (++channel >= channels) channel = 0;
         }
 
         return read;
@@ -428,6 +437,7 @@ public sealed class EqualizerProcessor : ISampleProvider
 
         var gains = snapshot.Gains ?? Array.Empty<float>();
         int sampleRate = _format.SampleRate > 0 ? _format.SampleRate : 44100;
+        _activeCount = 0;
 
         for (int band = 0; band < EqualizerService.BandCount; band++)
         {
@@ -443,6 +453,13 @@ public sealed class EqualizerProcessor : ISampleProvider
                 _a1[band] = 0; _a2[band] = 0;
                 continue;
             }
+
+            // A peaking band at 0 dB is identity for all practical purposes;
+            // skipping it in the per-sample loop is a significant saving for
+            // presets with several flat bands while keeping the coefficients
+            // below for the summed-response headroom calculation.
+            if (_enabled && Math.Abs(gainDb) > 0.0001)
+                _activeBands[_activeCount++] = band;
 
             double a = Math.Pow(10.0, gainDb / 40.0);
             double w0 = 2.0 * Math.PI * frequency / sampleRate;
@@ -481,9 +498,8 @@ public sealed class EqualizerProcessor : ISampleProvider
         {
             // New coefficients next time it is switched on; clear the filter state
             // so an old tail cannot ring into the new curve.
-            for (int band = 0; band < EqualizerService.BandCount; band++)
-                for (int ch = 0; ch < _z1.GetLength(1); ch++)
-                    _z1[band, ch] = _z2[band, ch] = 0;
+            Array.Clear(_z1, 0, _z1.Length);
+            Array.Clear(_z2, 0, _z2.Length);
         }
     }
 

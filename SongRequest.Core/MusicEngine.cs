@@ -808,7 +808,58 @@ public sealed class MusicEngine : IDisposable
 
     // Events (subscribed by hosts/services so the engine is not tied to the WPF window).
     public event EventHandler<NowPlayingEventArgs>? NowPlayingTick;
-    public event EventHandler<float[]>? AudioSamplesCaptured;
+
+    private readonly object _captureSync = new();
+    private EventHandler<float[]>? _audioSamplesCaptured;
+    private CapturingSampleProvider? _captureForwarderProvider;
+
+    /// <summary>
+    /// Post-EQ audio tap for visualization, Music Share and similar consumers.
+    /// The capture copy is only enabled while at least one handler is attached.
+    /// </summary>
+    public event EventHandler<float[]>? AudioSamplesCaptured
+    {
+        add
+        {
+            lock (_captureSync)
+            {
+                _audioSamplesCaptured += value;
+                AttachCaptureForwarderLocked();
+            }
+        }
+        remove
+        {
+            lock (_captureSync)
+            {
+                _audioSamplesCaptured -= value;
+                if (_audioSamplesCaptured == null)
+                    DetachCaptureForwarderLocked();
+            }
+        }
+    }
+
+    private void OnProviderSamplesCaptured(object? sender, float[] samples)
+        => _audioSamplesCaptured?.Invoke(this, samples);
+
+    private void AttachCaptureForwarderLocked()
+    {
+        var provider = CapturingProvider;
+        if (provider == null || _audioSamplesCaptured == null) return;
+        if (ReferenceEquals(_captureForwarderProvider, provider)) return;
+
+        DetachCaptureForwarderLocked();
+        provider.SamplesCaptured += OnProviderSamplesCaptured;
+        _captureForwarderProvider = provider;
+    }
+
+    private void DetachCaptureForwarderLocked()
+    {
+        var provider = _captureForwarderProvider;
+        if (provider == null) return;
+        _captureForwarderProvider = null;
+        try { provider.SamplesCaptured -= OnProviderSamplesCaptured; } catch { }
+    }
+
     public event EventHandler? QueueChanged;
     public event EventHandler? PlaylistQueueChanged;
     public event EventHandler? AutoplayQueueChanged;
@@ -1200,9 +1251,15 @@ public sealed class MusicEngine : IDisposable
         {
             // The equalizer sits before the capture tap so visualization, recording
             // and Music Share all see exactly what leaves the speakers.
-            EqualizerProcessor = new EqualizerProcessor(Mixer, Equalizer);
-            CapturingProvider = new CapturingSampleProvider(EqualizerProcessor);
-            CapturingProvider.SamplesCaptured += (_, samples) => AudioSamplesCaptured?.Invoke(this, samples);
+            lock (_captureSync)
+            {
+                if (CapturingProvider == null)
+                {
+                    EqualizerProcessor = new EqualizerProcessor(Mixer, Equalizer);
+                    CapturingProvider = new CapturingSampleProvider(EqualizerProcessor);
+                    AttachCaptureForwarderLocked();
+                }
+            }
         }
 
         var output = OutputFactory();
@@ -1661,7 +1718,11 @@ public sealed class MusicEngine : IDisposable
         NextVolProvider = null!;
         Mixer = null!;
         EqualizerProcessor = null;
-        CapturingProvider = null;
+        lock (_captureSync)
+        {
+            DetachCaptureForwarderLocked();
+            CapturingProvider = null;
+        }
 
         StopTickTimer();
         PlayStateChanged?.Invoke(false);

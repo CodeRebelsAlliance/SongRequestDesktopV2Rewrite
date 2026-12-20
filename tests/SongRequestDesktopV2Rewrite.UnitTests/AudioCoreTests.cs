@@ -119,3 +119,55 @@ public class InMemoryAudioSourceTests
         Assert.Equal(20, second.Read(new float[20], 0, 20));
     }
 }
+
+public class CapturingSampleProviderTests
+{
+    private static Config NoNormalization() => new() { NormalizeVolume = false };
+
+    [Fact]
+    public void Capture_OnlyCopiesWhileSubscribed_AndForwardsThroughMusicEngine()
+    {
+        var engine = new MusicEngine { ConfigAccessor = NoNormalization, AutoTick = false };
+        engine.OutputFactory = () => new FakeAudioOutput();
+        engine.StartPlayback(new FakeAudioSource(frames: 44100));
+
+        int captured = 0;
+        bool senderIsEngine = false;
+        EventHandler<float[]> handler = (sender, samples) =>
+        {
+            captured++;
+            senderIsEngine = ReferenceEquals(sender, engine);
+            Assert.NotEmpty(samples);
+        };
+
+        engine.AudioSamplesCaptured += handler;
+        var buffer = new float[64];
+        engine.CapturingProvider!.Read(buffer, 0, buffer.Length);
+        Assert.Equal(1, captured);
+        Assert.True(senderIsEngine);
+
+        engine.AudioSamplesCaptured -= handler;
+        engine.CapturingProvider!.Read(buffer, 0, buffer.Length);
+        Assert.Equal(1, captured);
+    }
+
+    [Fact]
+    public void DirectProviderSubscription_IsIndependentOfEngineEvent()
+    {
+        var engine = new MusicEngine { ConfigAccessor = NoNormalization, AutoTick = false };
+        engine.OutputFactory = () => new FakeAudioOutput();
+        engine.StartPlayback(new FakeAudioSource(frames: 44100));
+
+        int direct = 0;
+        EventHandler<float[]> handler = (_, _) => direct++;
+        engine.CapturingProvider!.SamplesCaptured += handler;
+
+        var buffer = new float[64];
+        engine.CapturingProvider.Read(buffer, 0, buffer.Length);
+        Assert.Equal(1, direct);
+
+        engine.CapturingProvider.SamplesCaptured -= handler;
+        engine.CapturingProvider.Read(buffer, 0, buffer.Length);
+        Assert.Equal(1, direct);
+    }
+}
