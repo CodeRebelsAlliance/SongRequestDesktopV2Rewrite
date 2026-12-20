@@ -51,7 +51,11 @@ public sealed class AppHost : IDisposable
                 if (!_page.SendTo(MainPage.MobileRequestsFile, json))
                     _page.SendTo("index.html", json);
             },
-            RunOnUi = RunOnUi,
+            // Interop handlers read engine state through RunOnUi and use the
+            // result synchronously (e.g. getVolumeCrossfade), so those calls must
+            // block until the UI thread ran them now that messages are handled on
+            // a worker.
+            RunOnUi = RunOnUiBlocking,
             PostToUi = PostToUi,
             QuitRequested = () => Application.Current?.Quit(),
         };
@@ -105,8 +109,9 @@ public sealed class AppHost : IDisposable
         AppBootstrap.Initialize();
         RegisterCarMediaBridge();
 
-        // Native mini player for tabs that do not host the music web page.
-        Host.Music.NowPlayingTick += OnMiniPlayerTick;
+        // Native mini player for tabs that do not host the music web page. Track
+        // changes/play-state events carry everything it displays; the 10 Hz
+        // position tick does not need to wake the MAUI UI thread.
         _page.MiniPlayerTapped += () => _page.Select("player");
         _page.MiniPlayTapped += () => MainThread.BeginInvokeOnMainThread(() => Host.Music.TogglePlayPause());
         _page.MiniNextTapped += () => MainThread.BeginInvokeOnMainThread(() => Host.Music.Next());
@@ -162,9 +167,6 @@ public sealed class AppHost : IDisposable
     private string? _miniSongPath;
     private string? _miniThumbnail;
     private string? _miniThumbnailTriedPath;
-
-    private void OnMiniPlayerTick(object? sender, NowPlayingEventArgs args)
-        => UpdateNativeMini(args.Current ?? Host.Music.CurrentSong, Host.Music.IsPlayingOrPreparing);
 
     private void UpdateNativeMini(Song? song, bool playing)
     {
@@ -473,7 +475,20 @@ public sealed class AppHost : IDisposable
             // the mobile shell, not to the shared interop.
             if (TryHandleShellMessage(file, message)) return;
 
-            Interop.HandleMessage(message, json => RunOnUi(() => _page.SendTo(file, json)));
+            // Heavy read-only interop builders (home feed/library/playlist JSON)
+            // run off the MAUI UI thread; interop marshals UI work and responses
+            // through RunOnUi/PostToUi.
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    Interop.HandleMessage(message, json => RunOnUi(() => _page.SendTo(file, json)));
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Interop failed for {file}: {ex}");
+                }
+            });
         }
         catch (Exception ex)
         {
@@ -575,6 +590,12 @@ public sealed class AppHost : IDisposable
     {
         if (MainThread.IsMainThread) action();
         else MainThread.BeginInvokeOnMainThread(action);
+    }
+
+    private static void RunOnUiBlocking(Action action)
+    {
+        if (MainThread.IsMainThread) action();
+        else MainThread.InvokeOnMainThreadAsync(action).GetAwaiter().GetResult();
     }
 
     private static void PostToUi(Action action) => MainThread.BeginInvokeOnMainThread(action);

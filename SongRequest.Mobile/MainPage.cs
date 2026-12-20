@@ -778,8 +778,15 @@ public sealed class MainPage : ContentPage
 
         var first = ParseColor(primary);
         var second = ParseColor(secondary) ?? first;
-        _themePrimary = first != null ? primary : null;
-        _themeSecondary = second != null ? (secondary ?? primary) : null;
+        var normalizedPrimary = first != null ? primary : null;
+        var normalizedSecondary = second != null ? (secondary ?? primary) : null;
+        if (string.Equals(_themePrimary, normalizedPrimary, StringComparison.Ordinal) &&
+            string.Equals(_themeSecondary, normalizedSecondary, StringComparison.Ordinal))
+        {
+            return;
+        }
+        _themePrimary = normalizedPrimary;
+        _themeSecondary = normalizedSecondary;
 
         Color targetBar, targetPill, targetIcon, targetLabel;
         if (first == null)
@@ -827,7 +834,7 @@ public sealed class MainPage : ContentPage
                 tab.Icon.Color = active ? _iconColor : InactiveIcon;
                 tab.Label.TextColor = active ? _labelColor : InactiveLabel;
             }
-        }, 0, 1).Commit(this, "navcolors", 16, 650, Easing.CubicInOut);
+        }, 0, 1).Commit(this, "navcolors", 33, 450, Easing.CubicInOut);
 
         BroadcastThemeColors(_themePrimary, _themeSecondary);
     }

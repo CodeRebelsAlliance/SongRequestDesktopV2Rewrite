@@ -40,6 +40,9 @@ internal sealed class AndroidSystemMediaSession : ISystemMediaSession
     private MediaPlaybackState _state = MediaPlaybackState.Stopped;
     private TimeSpan _position;
     private bool _disposed;
+    private MediaPlaybackState _lastNotifiedState = (MediaPlaybackState)(-1);
+    private AndroidMetadata? _lastNotifiedMetadata;
+    private bool _hasNotifiedMetadata;
 
     public AndroidSystemMediaSession()
     {
@@ -97,6 +100,9 @@ internal sealed class AndroidSystemMediaSession : ISystemMediaSession
                 _metadata = null;
                 session.SetMetadata(null);
                 PlaybackService.Update(null, _state, _position);
+                _lastNotifiedMetadata = null;
+                _lastNotifiedState = _state;
+                _hasNotifiedMetadata = false;
                 return;
             }
 
@@ -117,6 +123,9 @@ internal sealed class AndroidSystemMediaSession : ISystemMediaSession
             _metadata = builder.Build();
             session.SetMetadata(_metadata);
             PlaybackService.Update(_metadata, _state, _position);
+            _lastNotifiedMetadata = _metadata;
+            _lastNotifiedState = _state;
+            _hasNotifiedMetadata = true;
         }
         catch (Exception ex)
         {
@@ -157,11 +166,25 @@ internal sealed class AndroidSystemMediaSession : ISystemMediaSession
             {
                 PlaybackService.Update(_metadata, state, position);
                 PlaybackService.Stop(Android.App.Application.Context);
+                _lastNotifiedMetadata = _metadata;
+                _lastNotifiedState = state;
+                _hasNotifiedMetadata = true;
             }
             else
             {
                 PlaybackService.Start(Android.App.Application.Context);
-                PlaybackService.Update(_metadata, state, position);
+                // Position-only updates go to MediaSession above; rebuilding the
+                // notification (PendingIntents/actions) every second was needless
+                // churn. Refresh it only when the transport state or metadata changes.
+                bool metadataChanged = !_hasNotifiedMetadata ||
+                                       !ReferenceEquals(_metadata, _lastNotifiedMetadata);
+                if (state != _lastNotifiedState || metadataChanged)
+                {
+                    PlaybackService.Update(_metadata, state, position);
+                    _lastNotifiedMetadata = _metadata;
+                    _lastNotifiedState = state;
+                    _hasNotifiedMetadata = true;
+                }
             }
         }
         catch (Exception ex)
