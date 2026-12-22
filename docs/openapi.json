@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "SongRequest local API",
-    "version": "7.3.2",
+    "version": "7.3.3",
     "description": "HTTP + WebSocket access to every SongRequest feature and status. Authentication is optional: set a token in Settings > API & MCP and send 'Authorization: Bearer <token>', 'X-Api-Token: <token>', or '?token=<token>'. The send-in list and library can be searched with /api/v1/songs and /api/v1/search. Live updates are pushed over /api/v1/ws (WebSocket, JSON messages). There is no TLS in the built-in server; bind to 127.0.0.1 unless LAN access is intended. CORS is enabled for any origin. All timestamps are UTC."
   },
   "externalDocs": {

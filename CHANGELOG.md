@@ -7,6 +7,39 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.3.3 - 2026-12-22
+
+Patch release fixing the Linux file chooser so audio files are visible again
+when adding soundboard sounds or importing music files.
+
+### Added
+
+- Added Linux GTK open-file dialog bindings that register each allowed
+  extension as a separate GTK filter pattern and include an "All files"
+  fallback filter.
+- Added unit coverage for converting picker patterns into individual GTK
+  patterns and rejecting malformed extensions.
+
+### Changed
+
+- Linux soundboard, library-import and cover-art file pickers now use the
+  in-app GTK dialog implementation instead of Photino's broken multi-extension
+  filter path.
+- Product version bumped to **7.3.3**; Android version code updated to **70303**.
+
+### Fixed
+
+- Fixed the Linux open-file dialog showing folders only and no selectable
+  files when browsing for an audio file for the soundboard or importing music
+  files. Photino passed the whole extension list (`*.mp3;*.wav;...`) to GTK as
+  a single pattern, which matched every file away; each extension is now a
+  proper `*.ext` pattern.
+- Fixed the Linux cover-art picker hiding all images for the same reason.
+- Double-clicking a file in the new dialog now accepts it like the Open button,
+  and multi-select imports return every selected file.
+
+**Full comparison:** [v7.3.2...v7.3.3](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.3.2...v7.3.3)
+
 ## 7.3.2 - 2026-12-20
 
 Performance and animation release: reduces playback stalls and UI-thread work on
