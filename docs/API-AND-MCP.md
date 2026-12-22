@@ -53,8 +53,8 @@ With the defaults:
 - Health: `http://127.0.0.1:8730/health`
 - Capabilities: `http://127.0.0.1:8730/api/v1/capabilities`
 
-`/health` is the only route that never requires the token; it returns the app
-version and `status: "ok"`.
+`/health` (and CORS `OPTIONS` preflight requests) never require the token;
+`/health` returns the app version and `status: "ok"`.
 
 ## Authentication
 
@@ -113,14 +113,15 @@ clients. Both sources return a common metadata shape.
 | `DELETE` | `/api/v1/bad-words` | Remove a blocked word (`{ "word": "..." }`). |
 | `GET` | `/api/v1/sendin` | Whether the companion server accepts new requests. |
 | `POST` | `/api/v1/sendin` | Toggle the send-in permission. |
-| `GET` | `/api/v1/library/songs` | Page through library songs (`page`, `pageSize`, `sortBy`, `descending`, `filterMissing`). |
+| `GET` | `/api/v1/library/songs` | Page through library songs (`page`, `pageSize`, `sortBy`, `descending`, `filterMissing`, `filterDuplicates`). |
 | `GET` | `/api/v1/library/stats` | Totals, missing files and duplicates. |
 | `GET` | `/api/v1/library/status` | Scan folders, extensions and last scan. |
 | `POST` | `/api/v1/library/scan` | Start a library scan. |
 | `DELETE` | `/api/v1/library/scan` | Cancel a running scan. |
 | `GET` | `/api/v1/library/home` | Home feed: playlists, recommendations, recently played, new additions. |
+| `POST` | `/api/v1/library/thumbnails` | Resolve artwork data URLs for `{ "songIds": [...] }` (up to 64 ids). |
 | `GET` | `/api/v1/youtube/search?q=` | YouTube search. |
-| `GET` | `/api/v1/lyrics?videoId=` | Lyrics for a video. |
+| `GET` | `/api/v1/lyrics?videoId=` | Lyrics for a video (optional `videoUrl` can supply the id). |
 
 `GET /api/v1/songs` query parameters:
 
@@ -155,11 +156,17 @@ returned with a `warning` field.
   "durationDisplay": "03:33",
   "message": "Please play this!",
   "isApproved": true,
+  "sentInTimestamp": 1760983920,
   "sentInUtc": "2026-10-20T18:12:00Z",
   "thumbnailUrl": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+  "sourceUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
   "metadataCached": true
 }
 ```
+
+`duration` is seconds; `sentInTimestamp` is Unix epoch seconds; dates are
+ISO-8601 UTC strings. The full typed schema for every field is in
+[`openapi.json`](openapi.json) (`SendinSong`, `LibrarySong`, `Song`).
 
 Library songs additionally include `songId`, `youTubeId`, `tags`, `filePath`,
 `thumbnailPath`, `sourceUrl`, `songSource`, `fileStatus`, `isMissing`,
@@ -263,10 +270,12 @@ as it starts and pushes the cached result automatically.
 | `GET` | `/api/v1/playlists` | List manual and dynamic playlists. |
 | `POST` | `/api/v1/playlists` | Create (`{ "name": "...", "icon": "fa-list" }`; `emoji` remains accepted for compatibility). |
 | `GET` | `/api/v1/playlists/{id}` | Read one playlist (includes its `icon` Font Awesome class). |
-| `PATCH` | `/api/v1/playlists/{id}` | Rename or change the icon (`{ "name": "...", "icon": "fa-fire" }`). |
+| `PATCH`/`PUT`/`POST` | `/api/v1/playlists/{id}` | Rename or change the icon (`{ "name": "...", "icon": "fa-fire" }`). |
 | `DELETE` | `/api/v1/playlists/{id}` | Delete a playlist. |
 | `POST` | `/api/v1/playlists/{id}/songs` | Add `{ "songId": "..." }`. |
 | `DELETE` | `/api/v1/playlists/{id}/entries/{entryId}` | Remove an entry. |
+| `POST` | `/api/v1/playlists/{id}/play` | Play the playlist now. |
+| `POST` | `/api/v1/playlists/{id}/queue` | Append the playlist to the play queue. |
 | `GET` | `/api/v1/history` | Local play history. |
 | `DELETE` | `/api/v1/history/{entryId}` | Remove one history entry. |
 | `GET` | `/api/v1/played-songs` | Server played-songs history. |
@@ -277,13 +286,13 @@ as it starts and pushes the cached result automatically.
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/v1/settings` | Full configuration (same shape as `getSettings`). |
-| `PUT`/`PATCH` | `/api/v1/settings` | Update settings. Send either the settings object directly or `{ "settings": { ... } }`. |
+| `PUT`/`PATCH`/`POST` | `/api/v1/settings` | Update settings. Send either the settings object directly or `{ "settings": { ... } }`. |
 | `GET` | `/api/v1/soundboard` | Soundboard state (pages, buttons, volume, MIDI). |
-| `POST` | `/api/v1/soundboard/{action}` | Action, e.g. `play`, `stop-all`, `set-page`, `set-master-volume`, `add-page`. |
+| `POST` | `/api/v1/soundboard/{action}` | Action, e.g. `play`, `stop-all`, `set-page`, `set-master-volume`, `add-page` (`get-state` returns the full state). |
 | `GET` | `/api/v1/announcement` | Announcement state. |
-| `POST` | `/api/v1/announcement/{action}` | `start`, `stop`, `press`, `release`, `set-dim-db`, `set-play-sound`, `set-push-to-talk`. |
+| `POST` | `/api/v1/announcement/{action}` | `start`, `stop`, `press`, `release`, `set-dim-db`, `set-play-sound`, `set-push-to-talk` (`open`/`get-state` return state). |
 | `GET` | `/api/v1/musicshare` | Music Share status. |
-| `POST` | `/api/v1/musicshare/{action}` | `start`, `stop`, `connect`, `disconnect`, `set-volume`. |
+| `POST` | `/api/v1/musicshare/{action}` | `start` (`metadataOnly`), `stop`, `connect` (`sessionId`, `receiveAudio`), `disconnect`, `set-volume` (`value`), `get-status`. |
 
 ### Run any command
 

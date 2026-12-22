@@ -1910,6 +1910,8 @@ public partial class YoutubeFormInterop
 
     private async Task<object> GetLyricsAsync(string? videoId, string? videoUrl)
     {
+        if (string.IsNullOrEmpty(videoId) && !string.IsNullOrEmpty(videoUrl))
+            videoId = YoutubeService.ExtractVideoId(videoUrl);
         if (string.IsNullOrEmpty(videoId)) return new { error = "No videoId" };
 
         var cachedData = _ytForm.GetOrCreateVideoData(videoId);
@@ -3197,6 +3199,8 @@ public partial class YoutubeFormInterop
     private async Task<object> DownloadAndPlayYouTubeAsync(JObject msg)
     {
         var videoId = msg["videoId"]?.ToString();
+        if (string.IsNullOrEmpty(videoId) && msg["videoUrl"] != null)
+            videoId = YoutubeService.ExtractVideoId(msg["videoUrl"]!.ToString());
         var action = msg["action"]?.ToString() ?? "play";
         var title = msg["title"]?.ToString() ?? "";
         var author = msg["author"]?.ToString() ?? "";

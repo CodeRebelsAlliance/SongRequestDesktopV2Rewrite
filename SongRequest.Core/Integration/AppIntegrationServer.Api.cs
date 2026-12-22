@@ -716,8 +716,13 @@ public sealed partial class AppIntegrationServer
         ["source"] = "library",
         ["title"] = song.Title,
         ["artist"] = song.Artist,
+        ["albumArtist"] = song.AlbumArtist,
         ["album"] = song.Album,
         ["genre"] = song.Genre,
+        ["year"] = song.Year,
+        ["track"] = song.Track,
+        ["disc"] = song.Disc,
+        ["bpm"] = song.Bpm,
         ["duration"] = song.Duration.TotalSeconds,
         ["durationDisplay"] = song.DurationDisplay,
         ["tags"] = new JArray(song.Tags),
@@ -916,7 +921,15 @@ public sealed partial class AppIntegrationServer
         if (body["songId"] != null)
             return await CommandResponseAsync("queueLibrarySong", body, request);
         if (body["videoUrl"] != null)
-            return await CommandResponseAsync("downloadAndPlayYouTube", body, request);
+        {
+            var videoUrl = body["videoUrl"]!.ToString();
+            var videoId = YoutubeService.ExtractVideoId(videoUrl);
+            var command = (JObject)body.DeepClone();
+            command.Remove("videoUrl");
+            command["videoId"] = videoId;
+            if (command["action"] == null) command["action"] = "play";
+            return await CommandResponseAsync("downloadAndPlayYouTube", command, request);
+        }
         return HttpResponse.Json(new { error = "Provide ytid, songId or videoUrl" }, 400);
     }
 

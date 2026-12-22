@@ -95,7 +95,7 @@ public static class CommandCatalog
         Add("queueLibrarySong", "Queue", "Append a library song to the queue.", new[] { "songId" });
         Add("queueLibrarySongs", "Queue", "Append several library songs to the queue.", new[] { "songIds" });
         Add("playLibrarySongNext", "Queue", "Insert a library song after the current one.", new[] { "songId" });
-        Add("downloadAndPlayYouTube", "Queue", "Download a YouTube video and play or queue it.", new[] { "videoUrl", "action" });
+        Add("downloadAndPlayYouTube", "Queue", "Download a YouTube video and play or queue it.", new[] { "videoId", "videoUrl", "action", "title", "author" });
         Add("downloadVideo", "Queue", "Download a YouTube video without queueing it.", new[] { "videoUrl" });
         Add("downloadAndProcess", "Queue", "Download a request and run a queue action on it.", new[] { "ytid", "action" });
         Add("isFileDownloaded", "Queue", "Check whether a YouTube video is already downloaded.", new[] { "ytid" });
@@ -218,14 +218,14 @@ public static class CommandCatalog
         Add("soundboardMovePage", "Soundboard", "Move a soundboard page.", new[] { "index", "delta" });
         Add("soundboardSetGridSize", "Soundboard", "Change the current page's grid size.", new[] { "columns", "rows" });
         Add("soundboardBrowseFile", "Soundboard", "Pick a sound file for a button.", new[] { "row", "col" }, true);
-        Add("soundboardUpdateButton", "Soundboard", "Edit a button's label, colour, file or volume.", new[] { "row", "col", "label", "color", "filePath", "volume", "playMode" });
+        Add("soundboardUpdateButton", "Soundboard", "Edit a button's label, icon, colour, file, volume, repeat/fade options, output device or shortcut.", new[] { "row", "col", "name", "icon", "color", "soundFile", "fadeIn", "fadeOut", "repeatMode", "volume", "customOutputDeviceNumber", "shortcutEnabled", "shortcutGesture" });
         Add("soundboardDeleteButton", "Soundboard", "Clear a soundboard button.", new[] { "row", "col" }, true);
         Add("soundboardClearMidi", "Soundboard", "Clear a button's MIDI mapping.", new[] { "row", "col" });
         Add("soundboardSetMidiEnabled", "Soundboard", "Enable or disable soundboard MIDI control.", new[] { "enabled" });
         Add("soundboardSetMidiDevices", "Soundboard", "Choose soundboard MIDI devices.", new[] { "inputDevice", "outputDevice" });
         Add("soundboardSetAssignMode", "Soundboard", "Enable or disable MIDI learn mode.", new[] { "enabled" });
         Add("soundboardStartMidiAssign", "Soundboard", "Start MIDI learn for the selected button.", null);
-        Add("soundboardSetButtonMidi", "Soundboard", "Assign a MIDI mapping to a button.", new[] { "row", "col", "channel", "note", "messageType", "velocityPressed", "velocityUnpressed" });
+        Add("soundboardSetButtonMidi", "Soundboard", "Assign (or clear) a MIDI mapping on a button.", new[] { "row", "col", "mapping" });
         Add("soundboardSetEmptyFeedback", "Soundboard", "Set the feedback velocity used for empty buttons.", new[] { "velocity" });
         Add("soundboardTestMidiFeedback", "Soundboard", "Test soundboard MIDI feedback LEDs.", null);
         Add("soundboardSaveKeyboardShortcuts", "Soundboard", "Save soundboard keyboard shortcuts.", new[] { "shortcuts" });
@@ -244,9 +244,9 @@ public static class CommandCatalog
         Add("announcementSetPushToTalk", "Announcement", "Enable or disable push-to-talk.", new[] { "enabled" });
 
         // ── Music Share ───────────────────────────────────────────────────
-        Add("musicShareStart", "Music Share", "Start hosting a Music Share session.", new[] { "metadataOnly", "port" });
+        Add("musicShareStart", "Music Share", "Start hosting a Music Share session.", new[] { "metadataOnly" });
         Add("musicShareStop", "Music Share", "Stop the Music Share session.", null);
-        Add("musicShareConnect", "Music Share", "Connect to a Music Share session.", new[] { "host", "port" });
+        Add("musicShareConnect", "Music Share", "Connect to a Music Share session by 6-digit session id.", new[] { "sessionId", "receiveAudio" });
         Add("musicShareDisconnect", "Music Share", "Disconnect from a Music Share session.", null);
         Add("musicShareGetStatus", "Music Share", "Read Music Share state, peers and transfer counters.", null);
         Add("musicShareSetVolume", "Music Share", "Set the received Music Share volume (0..1).", new[] { "value" });
