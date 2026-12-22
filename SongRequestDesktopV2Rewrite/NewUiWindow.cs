@@ -258,10 +258,19 @@ public class NewUiWindow : IUiShell
             {
                 try
                 {
-                    // Photino expects bare extensions ("mp3"), not glob patterns
-                    // ("*.mp3"). On Linux the glob form produced an empty filter and
-                    // the dialog only showed "All files" (or nothing for audio).
-                    var filters = new[] { (title, ParseFileExtensions(pattern)) };
+                    // Photino expects bare extensions ("mp3"), not glob patterns ("*.mp3").
+                    var extensions = ParseFileExtensions(pattern);
+                    if (GtkFileDialog.IsSupported)
+                    {
+                        // Photino's Linux dialog passes all extensions as one broken
+                        // glob pattern, so use GTK directly there (see GtkFileDialog).
+                        string[]? linuxResult = null;
+                        w.Invoke(() => linuxResult = GtkFileDialog.ShowOpenFile(
+                            title, "", multiSelect, title, extensions));
+                        return linuxResult != null && linuxResult.Length > 0 ? linuxResult : null;
+                    }
+
+                    var filters = new[] { (title, extensions) };
                     var result = w.ShowOpenFile(title, "", multiSelect, filters);
                     return result != null && result.Length > 0 ? result : null;
                 }
@@ -272,9 +281,21 @@ public class NewUiWindow : IUiShell
             {
                 try
                 {
-                    var result = w.ShowOpenFile(
-                        "Choose cover art", "", false,
-                        new[] { ("Images", new[] { "png", "jpg", "jpeg", "webp", "gif", "bmp" }) });
+                    string[]? result;
+                    if (GtkFileDialog.IsSupported)
+                    {
+                        string[]? linuxResult = null;
+                        w.Invoke(() => linuxResult = GtkFileDialog.ShowOpenFile(
+                            "Choose cover art", "", false, "Images",
+                            new[] { "png", "jpg", "jpeg", "webp", "gif", "bmp" }));
+                        result = linuxResult;
+                    }
+                    else
+                    {
+                        result = w.ShowOpenFile(
+                            "Choose cover art", "", false,
+                            new[] { ("Images", new[] { "png", "jpg", "jpeg", "webp", "gif", "bmp" }) });
+                    }
                     return Task.FromResult(result != null && result.Length > 0 ? result[0] : null);
                 }
                 catch { return Task.FromResult<string?>(null); }
