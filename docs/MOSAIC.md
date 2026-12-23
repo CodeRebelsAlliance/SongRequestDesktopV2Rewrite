@@ -19,7 +19,7 @@ SongRequest is a music player with a queue, song requests, a soundboard and an a
 | Core, Host | New MOSAIC server on its own port. The app can also connect to other peers (phase 5) |
 | Source | Endpoints `music`, `soundboard`, `announcement` |
 | Audio sender | Endpoint `music`, from the existing audio tap. The other two get audio in phase 6 |
-| Analysis provider | The existing offline analysis (`SongAnalysis`, algorithm 4.2), converted |
+| Analysis provider | One analysis for the endpoint `music`, made from the existing offline analysis (`SongAnalysis`, algorithm 4.2) of the songs that follow each other |
 
 `peer.purposes`: `player`, `soundboard`, `analyzer`, and `requests` when `Config.OperatingMode` is `SongRequests`.
 
@@ -46,7 +46,8 @@ SongRequest has no microphone input. During an announcement it only ducks the mu
 | `MosaicPlayRegistry` | Play ids, entry ids, `content` (5.1) |
 | `MosaicTimelineBuilder` | Builds `plays`, `timeline`, `queue`, `nowPlaying` (5) |
 | `MosaicAudioSender` | Resampling, planar packets, pacing (6) |
-| `MosaicAnalysisConverter` | `SongAnalysis` to a MOSAIC document (7) |
+| `MosaicAnalysisConverter` | `SongAnalysis` of one song to a content document (7.1). Internal, not sent |
+| `MosaicAnalysisBuilder` | Content documents and timeline to the analysis of the endpoint `music` (7.3) |
 | `Mfp1Calculator` | Fingerprint (7.2) |
 | `MosaicControls` | Control table (9) |
 
@@ -115,8 +116,8 @@ These settings are read and written with two new commands, `mosaicGetSettings` a
 
 | `id` | `role` | `offers` | Remarks |
 | --- | --- | --- | --- |
-| `music` | `music` | `audio` (phase 4), `timeline`, `live` (phase 4) | Always 2 channels: every source is mixed down to stereo (`MusicEngine.cs:627-643`), so surround is not available. `sampleRate` is always `48000` here, because the sender converts (6) |
-| `soundboard` | `soundboard` | `timeline` | Each clip has its own output device (`SoundboardEngine.cs:317`), there is no common signal to tap |
+| `music` | `music` | `audio` (phase 4), `timeline`, `analysis` (phase 3), `live` (phase 4) | Always 2 channels: every source is mixed down to stereo (`MusicEngine.cs:627-643`), so surround is not available. `sampleRate` is always `48000` here, because the sender converts (6) |
+| `soundboard` | `soundboard` | `timeline` | Each clip has its own output device (`SoundboardEngine.cs:317`), there is no common signal to tap. No `analysis`: nothing is known about clips except their length |
 | `announcement` | `voice` | `timeline` | Contains only the chime. Missing if `EnableAnnouncements` is `false` |
 
 `audible` is `true` for all three. For `music` it is `false` while the own output is switched off. The endpoints do not depend on the playback state. Audio received by Music Share or ListenTogether has its own output and is not offered.
@@ -132,7 +133,7 @@ These settings are read and written with two new commands, `mosaicGetSettings` a
 | `x-songrequest.announcement` | get, subscribe | 2 | State of the announcement. There is no standard topic for it |
 | `songRequests` | get, subscribe, **private** | 2 | Contains messages of guests |
 | `library`, `artwork` | get | 2 | |
-| `analysis` | get, subscribe | 3 | Section 7 |
+| `analysis` | get, subscribe | 3 | Only endpoint `music`. Section 7 |
 | `live` | subscribe | 4 | |
 | `quality` | subscribe, basic | 4 | |
 
@@ -158,7 +159,7 @@ Complete message for a connection of scope `local`, phase 4, desktop. `requests.
     { "name": "plays", "access": ["get", "subscribe"] },
     { "name": "timeline", "access": ["get", "subscribe"], "params": { "type": "object", "required": ["endpoint"], "properties": { "endpoint": { "type": "string", "enum": ["music", "soundboard", "announcement"] } } } },
     { "name": "live", "access": ["subscribe"], "params": { "type": "object", "required": ["endpoint"], "properties": { "endpoint": { "type": "string", "enum": ["music"] } } } },
-    { "name": "analysis", "access": ["get", "subscribe"], "params": { "type": "object", "properties": { "play": { "type": "string" }, "content": { "type": "object" }, "parts": { "type": "array", "items": { "type": "string", "enum": ["grid", "sections", "events", "energy", "onsets", "loudness"] } }, "fromSec": { "type": "number" }, "toSec": { "type": "number" } } } },
+    { "name": "analysis", "access": ["get", "subscribe"], "params": { "type": "object", "required": ["endpoint"], "properties": { "endpoint": { "type": "string", "enum": ["music"] }, "parts": { "type": "array", "items": { "type": "string", "enum": ["grid", "sections", "events", "energy", "onsets"] } }, "fromSec": { "type": "number", "maximum": 0 }, "toSec": { "type": "number", "minimum": 0 } } } },
     { "name": "queue", "access": ["get", "subscribe"] },
     { "name": "soundboard", "access": ["get", "subscribe"] },
     { "name": "songRequests", "access": ["get", "subscribe"], "private": true },
@@ -217,7 +218,7 @@ The app has no id for a playback: a `Song` has only title, artist, duration and 
 
 The library entry is found by path (`AppPaths.ResolvePortablePath`, ignoring case). The registry keeps an index and rebuilds it on library changes. ListenTogether songs have an `http(s)` address as `songPath`: `ids` is empty, `durationSec` is left out and the address is never sent. SongRequest marks no play as `private`.
 
-When an analysis finishes, `ids` gets the `mfp1` and `analysis` appears; the play id stays.
+When the analysis of a song finishes, `ids` gets the `mfp1`; the play id stays. The analysis itself is not part of `plays`, it belongs to the endpoint (7).
 
 ### 5.2 Presentation time
 
@@ -363,7 +364,7 @@ Song A is playing. A crossfade of 4 s to song B is planned, and song C follows. 
 }
 ```
 
-`beatClock` and `events` are not sent: the information is in the analysis, and the position in the bar is unknown.
+`beatClock` is not sent: the beat is in the analysis of the endpoint, and the position in the bar is unknown.
 
 ## 6. Audio
 
@@ -405,7 +406,9 @@ Topic `live`: 30 messages per second. RMS and peak over 1600 frames, bands from 
 
 Source: `SongAnalysisService.GetFresh` (`Audio/SongAnalysisService.cs:62`). Format: [ANALYSIS.md][ana].
 
-### 7.1 Mapping
+The app analyses **songs**, MOSAIC sends **one analysis for the endpoint `music`** ([SPEC 9.7][s9.7]). So there are two steps: each song becomes a content document (7.1, 7.2), and the documents of the current and the next songs become one moving window (7.3).
+
+### 7.1 From `SongAnalysis` to a content document
 
 All times of `SongAnalysis` are seconds from the first decoded sample, as MOSAIC needs them.
 
@@ -423,9 +426,9 @@ All times of `SongAnalysis` are seconds from the first decoded sample, as MOSAIC
 | `Timeline[].RmsDb` | `energy.level`, `measure` `rms` | `hopSec` = last `Time` / (number of points - 1) |
 | `Timeline[].LowEnergy`, `MidEnergy`, `HighEnergy` | `energy.bands` `low`, `mid`, `high` | These are **shares** of the power that add up to 1. Level = `RmsDb + 10 * log10(share)`, at least -96. The limits 250 and 4000 Hz are the standard ones; there is no `sub` |
 | `Beats[].Time` | `onsets.any` | Detected hits in steps of 10 ms, + 512 / sample rate. They are **not** a beat grid and never become `grid.beats` |
-| `AverageRmsDb`, `PeakDb` | `loudness.integratedRmsDb`, `samplePeakDb` | Unchanged |
+| `AverageRmsDb`, `PeakDb` | `loudness.integratedRmsDb`, `samplePeakDb` | Unchanged. Only in the content document, because `loudness` describes a whole song |
 
-**Not sent:** `IntegratedLoudnessLufs` and `LoudnessRangeLu` (no measurement according to BS.1770, `:2552-2559`), `Quality.TruePeakDb` (only the sample peak), `Speed`, `NoteRate`, `BeatStrength`, `Energy` of the song (no matching field), `SongPath`, `Fingerprint` (only file size and date).
+**Not used:** `IntegratedLoudnessLufs` and `LoudnessRangeLu` (no measurement according to BS.1770, `:2552-2559`), `Quality.TruePeakDb` (only the sample peak), `Speed`, `NoteRate`, `BeatStrength`, `Energy` of the song (no matching field), `SongPath`, `Fingerprint` (only file size and date).
 
 **Not available:** first beat of the bar (`beatsPerBar`, `firstBeatInBar` and `inBar` are left out), key, stems, onsets per instrument, character, `patterns`, `spatial`, `themes`. **Phase 6:** `lyrics` from synchronised lyrics (`LyricsService`); word times are calculated, so `estimated: true`.
 
@@ -436,40 +439,64 @@ Calculated in `SongAnalyzer.Analyze`, because the whole file is decoded there wi
 1. During the existing decoding loop (`Audio/SongAnalyzer.cs:112-152`) also store the RMS of blocks of 10 ms → `start`, `end`.
 2. Decode again, run the low-pass filter from the first sample, add up the power of the 129 windows of both signals.
 
-This is exact, needs no memory for the samples and adds only decoding time. Double precision, `Math.Round` in its default mode, like the reference. The result is stored in a new field `SongAnalysis.Mfp1`; the document field `startSec` is the start value in it. Content below 15 s gets none. For a karaoke version the fingerprint of the original is used: the times are the same.
+This is exact, needs no memory for the samples and adds only decoding time. Double precision, `Math.Round` in its default mode, like the reference. The result is stored in a new field `SongAnalysis.Mfp1`; the field `startSec` of the content document is the start value in it. Content below 15 s gets none. For a karaoke version the fingerprint of the original is used: the times are the same.
 
-### 7.3 Behaviour
+### 7.3 The analysis of the endpoint `music`
 
-- Topic data for a play is the analysis of `Song.songPath`. The converter runs on every event `Analyzed` and, for an analysis that is already stored (then there is no event, `Audio/SongAnalysisService.cs:168-172`), when the song is first needed, with the result of `GetFresh`. It keeps an unchangeable document with its own `revision`. It must not read the `SongAnalysis` later, because `RefineWithLyrics` changes this object without a lock (`Audio/SongAnalysisService.cs:228`).
-- Not analysed yet: start `AnalyzeAsync`, answer `"pending": true`. Without the setting `AutoAnalyzeSongs` and without a request nothing is started.
-- Today the songs of the queue are not analysed in advance: an analysis starts when a song begins (`YoutubeFormInterop.cs:328`), when a song is added to the library (`:257-265`), or in the background after a new algorithm version (`:285-290`); the two library passes wait while music is playing. With MOSAIC on, the next two songs of the queue are analysed in advance, one at a time.
-- A request with `content` is answered if an id matches a library song. Records for a database (without `x-` ids) are not exported in version 1.
+`MosaicAnalysisBuilder` follows [ANALYSIS 1.3][a1.3] with the plays, segments and gains of the timeline (5.3 to 5.5). It runs in `mosaic-model`, always after a timeline was sent.
+
+| Aspect | Rule |
+| --- | --- |
+| Songs in the window | The current song and all following ones that are `planned` or `likely` and already analysed, without a gap. `toSec` is the end of the last one of them. A `suggested` song is never included |
+| Song without an analysis | The current one: `parts` stays empty for its time (`coverage`), the next song is included. A later one: the window ends before it |
+| Crossfade | The two songs become one: the lead changes **in the middle**, at the same moment as `nowPlaying` (8). `grid`, `sections`, `drop`, `riser` change there. `energy` is the power sum with both `equal_power` curves, `onsets` contain both songs while their `gain` is at least 0.25 |
+| `grid` at a change of the song | Entry in `tempoChanges` with `firstBeatSec` of the new song. No `firstBeatInBar`, because the bar is unknown |
+| `energy` | Levels of 7.1 + 20 · log10(`gain` × `levelGain` × `outputGain`); with the equaliser on, its gain per band. During ducking at most 4 messages per second |
+| Karaoke version | `energy` is that of the original with `estimated: true`. All other parts are unchanged |
+| Soundboard, announcement | Not included, they are other endpoints |
+| Past | The last 180 s that were really heard, also across song changes and seeks. Kept in memory and lost at a restart |
+| Paused, `buffering`, `stopped` | `toSec` 0, only the past |
+| Unknown duration, ListenTogether | No analysis of this song |
+| Single channels | Not used: both channels carry the same songs |
+
+- **Snapshots.** The converter runs on every event `Analyzed` and, for an analysis that is already stored (then there is no event, `Audio/SongAnalysisService.cs:168-172`), when the song is first needed, with the result of `GetFresh`. It keeps an unchangeable content document per song. It must not read the `SongAnalysis` later, because `RefineWithLyrics` changes this object without a lock (`Audio/SongAnalysisService.cs:228`).
+- **Not analysed yet.** A subscription to `analysis` starts `AnalyzeAsync` for the current song. The answer comes at once with what is known, and a new message follows when the song is ready. Without the setting `AutoAnalyzeSongs` and without a subscription nothing is started.
+- **In advance.** Today the songs of the queue are not analysed in advance: an analysis starts when a song begins (`YoutubeFormInterop.cs:328`), when a song is added to the library (`:257-265`), or in the background after a new algorithm version (`:285-290`); the two library passes wait while music is playing. With MOSAIC on, the next two songs of the queue are analysed in advance, one at a time. Without this the window would always end with the current song.
+- **When to send:** [SPEC 9.7][s9.7]. Pause, seek, skip and a changed queue are sent at once.
+- Content documents are not offered to other peers in version 1, neither by song nor as an export for databases.
+
+Example: the moment of 5.7, for a receiver that wants at most 100 s of the future. Song A has 120 BPM, song B 127.964 BPM with its first beat at 0.1526 s. The lead changes at 9.95 s, in the middle of the crossfade. The chorus of B begins at 60.11 s of the file, so it is heard in 68.06 s.
 
 ```json
 {
-  "format": "mosaic-analysis",
-  "formatVersion": 1,
-  "content": {
-    "kind": "song",
-    "ids": ["mfp1:180420:140:4a951aa952aa952acd52a5552a5372a5aac51aacd1aacd22cd5264d566cd36ad", "youtube:dQw4w9WgXcQ"],
-    "title": "Example Song", "artists": ["Example Artist"], "durationSec": 181.0
-  },
-  "startSec": 0.14,
-  "revision": 2,
-  "producers": [ { "id": "sr", "app": "songrequest", "version": "7.4.0", "model": "song-analyzer 4.3", "createdAt": "2026-12-22T18:40:12Z" } ],
-  "parts": {
-    "grid": { "by": "sr", "confidence": 0.81, "coverage": [[15.0, 165.0]], "bpm": 127.964, "firstBeatSec": 0.1526 },
-    "sections": { "by": "sr", "items": [
-      { "startSec": 0.0, "endSec": 15.1, "type": "intro", "label": "Intro", "confidence": 0.74, "energy": 0.41 },
-      { "startSec": 15.1, "endSec": 52.61, "type": "verse", "label": "Verse 1", "confidence": 0.62, "energy": 0.63 },
-      { "startSec": 52.61, "endSec": 60.11, "type": "build", "label": "Build-up", "confidence": 0.55 },
-      { "startSec": 60.11, "endSec": 90.12, "type": "chorus", "label": "Chorus 1", "confidence": 0.83, "energy": 0.88 }
-    ] },
-    "events": { "by": "sr", "items": [
-      { "type": "riser", "sec": 56.02, "endSec": 59.87, "confidence": 0.48 },
-      { "type": "drop", "sec": 60.11, "confidence": 0.79 }
-    ] },
-    "loudness": { "by": "sr", "integratedRmsDb": -11.4, "samplePeakDb": -0.2 }
+  "type": "data",
+  "topic": "analysis",
+  "params": { "endpoint": "music", "parts": ["grid", "sections", "events"], "fromSec": -60, "toSec": 100 },
+  "revision": 31,
+  "data": {
+    "t": 912450000000,
+    "fromSec": -60.0,
+    "toSec": 100.0,
+    "producers": [ { "id": "sr", "app": "songrequest", "version": "7.4.0", "model": "song-analyzer 4.3", "createdAt": "2026-12-22T18:40:12Z" } ],
+    "parts": {
+      "grid": {
+        "by": "sr", "confidence": 0.81, "coverage": [[-60.0, -6.09], [22.95, 100.0]], "bpm": 120.0, "firstBeatSec": -59.84,
+        "tempoChanges": [ { "sec": 9.95, "bpm": 127.964, "firstBeatSec": 9.9781 } ]
+      },
+      "sections": { "by": "sr", "items": [
+        { "startSec": -67.3, "endSec": -29.69, "type": "verse", "label": "Verse 3", "confidence": 0.6, "energy": 0.62 },
+        { "startSec": -29.69, "endSec": -8.09, "type": "chorus", "label": "Chorus 3", "confidence": 0.8, "energy": 0.9 },
+        { "startSec": -8.09, "endSec": 9.95, "type": "outro", "label": "Outro", "confidence": 0.7, "energy": 0.4 },
+        { "startSec": 9.95, "endSec": 23.05, "type": "intro", "label": "Intro", "confidence": 0.74, "energy": 0.41 },
+        { "startSec": 23.05, "endSec": 60.56, "type": "verse", "label": "Verse 1", "confidence": 0.62, "energy": 0.63 },
+        { "startSec": 60.56, "endSec": 68.06, "type": "build", "label": "Build-up", "confidence": 0.55 },
+        { "startSec": 68.06, "endSec": 98.07, "type": "chorus", "label": "Chorus 1", "confidence": 0.83, "energy": 0.88 }
+      ] },
+      "events": { "by": "sr", "items": [
+        { "type": "riser", "sec": 63.97, "endSec": 67.82, "confidence": 0.48 },
+        { "type": "drop", "sec": 68.06, "confidence": 0.79 }
+      ] }
+    }
   }
 }
 ```
@@ -540,7 +567,7 @@ Each phase can be released alone. Every phase adds unit tests in `tests/SongRequ
 | --- | --- | --- |
 | **1. Session** (desktop, Android) | Server, WebSocket and polling, `/info`, handshake, password, scopes `local` and `lan`, origins, rights, clock, settings page, `nowPlaying`, `controls`, transport and queue controls | The test vector of [SPEC 4.3][s4.3] gives both proofs. A page with a foreign origin gets 403 on all paths. A wrong password is blocked after 5 attempts in `lan`, not in `local`. Both transports pass the same test list. With port 9751 in use the settings show an error and port 8730 still works. `playing` = `true` sent twice does not pause |
 | **2. Timeline** (desktop, Android) | 5.2 clock, `plays`, `timeline` of the three endpoints, `queue`, `soundboard`, `songRequests`, `library`, `artwork`, fixes 3 to 8 | A click track recorded with a microphone or loopback is heard within 20 ms of the predicted time on the desktop, 40 ms on Android, also after pause and seek. A seek appears in a timeline before it is heard. For a crossfade the play id of `queue`, of the plan and of the real playback is the same, and the predicted start is right within 150 ms. All rows of 5.4 are unit tests with a simulated output |
-| **3. Analysis** (desktop, Android) | `mfp1`, fixes 1, 2 and 9, converter, topic `analysis`, analysis in advance | The test vector of [ANALYSIS 3][a3] matches exactly. The same song as MP3 and FLAC gives matching `mfp1`. For a 5 minute click track of 127.96 BPM every grid beat is within 10 ms. The analysis of the next song is there before the crossfade |
+| **3. Analysis** (desktop, Android) | `mfp1`, fixes 1, 2 and 9, converter, builder for the endpoint `music`, topic `analysis`, analysis in advance | The test vector of [ANALYSIS 3][a3] matches exactly. The same song as MP3 and FLAC gives matching `mfp1`. For a 5 minute click track of 127.96 BPM every grid beat is within 10 ms. The analysis of the next song is there before the crossfade. All rows of 7.3 are unit tests: in a crossfade there is one analysis, the announced beats of both songs are within 10 ms of the heard ones, after a seek no message with the old future is sent, and while paused `toSec` is 0 |
 | **4. Audio** (desktop) | Stream, pacing, `endpoint.localOutput`, `live`, `quality` | AudioRouter plays the music for one hour without a dropout and without a growing buffer. Own output off: no double sound, and it returns 2 s after the router was killed. A blocked receiver does not disturb the local playback |
 | **5. Network** (desktop) | Connections to other peers, pushing `music` to `mosaic_in`, DNS-SD, internet port, exact crossfade ramp as a sample provider | SongRequest reconnects after a restart of AudioRouter without any action. Both connected to each other: one connection remains. The internet port refuses unencrypted public addresses and shows no private topic |
 | **6. More audio** | Taps and mixers for `soundboard` and `announcement`, Opus, audio on Android, lyrics | Clips of several pages arrive in one stream with correct times. An Opus stream over a 1 Mbit/s connection runs 10 minutes without an underrun |
@@ -584,9 +611,11 @@ The document already uses the recommended answer.
 [s8.4]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/SPEC.md#84-buffering-and-drift
 [s8.5]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/SPEC.md#85-avoiding-double-sound
 [s9.2]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/SPEC.md#92-timeline
+[s9.7]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/SPEC.md#97-analysis
 [s13]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/SPEC.md#13-reducing-detail-on-slow-connections
 [s16]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/SPEC.md#16-conformance
 [ana]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/ANALYSIS.md
+[a1.3]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/ANALYSIS.md#13-making-the-analysis-of-an-endpoint
 [a3]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/ANALYSIS.md#3-simple-fingerprint-mfp1
 [a4.9]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/ANALYSIS.md#49-lyrics
 [schema]: https://github.com/CodeRebelsAlliance/mosaic_protocol/blob/main/schema/mosaic.schema.json
