@@ -7,6 +7,45 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.3.4 - 2026-12-23
+
+Patch release fixing freezes at the end of songs during continuous playback and
+making communication with the companion server resilient to transient failures.
+
+### Added
+
+- Added regression coverage for blocked mixer reads, slow decoder disposal and
+  backend request retries.
+
+### Changed
+
+- Playback uses a lock-free snapshot mixer and disposes old decoders on worker
+  threads, so a stalled reader cannot block the playback tick or UI thread.
+- Track transitions and recovery work run off the caller thread, and the
+  desktop host dispatches background-to-window messages through a dedicated UI
+  dispatcher instead of blocking producers on synchronous webview callbacks.
+- Backend HTTP requests reuse a pooled connection handler with bounded
+  per-attempt timeouts and exponential-backoff retries. Send-in fetches load
+  the request database and blacklist in parallel, and blacklist metadata
+  enrichment runs in the background with its own timeout.
+- The main window keeps the send-in list usable during transient server errors,
+  shows "Reconnecting…" with automatic backoff retries, and clears the
+  connection state automatically when a request succeeds.
+- Product version bumped to **7.3.4**; Android version code updated to **70304**.
+
+### Fixed
+
+- Fixed the app freezing after a song ends when a decoder read/teardown or mixer
+  update blocked playback hand-off.
+- Fixed FFprobe and thumbnail conversion hangs by draining process output
+  asynchronously under their existing timeouts.
+- Fixed an OpenAL device-list lock-order deadlock and moved artwork/history work
+  off the playback tick thread.
+- Fixed the main window showing the blocking yellow "Server Unreachable" message
+  after a timeout and requiring a manual Retry to regain access to send-ins.
+
+**Full comparison:** [v7.3.3...v7.3.4](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.3.3...v7.3.4)
+
 ## 7.3.3 - 2026-12-22
 
 Patch release fixing the Linux file chooser so audio files are visible again
