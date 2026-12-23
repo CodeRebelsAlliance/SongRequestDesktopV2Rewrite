@@ -51,6 +51,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgr
     private volatile bool _producerDone;
     private volatile bool _disposed;
     private int _queuedChunks;
+    private int _disposeRequested;
 
     // Consumer-side cursor (only touched while holding _readLock).
     private byte[]? _current;
@@ -211,8 +212,17 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgr
         }
     }
 
+    /// <summary>
+    /// How long the consumer waits for a decoder that is alive but produces no
+    /// data (a hung FFmpeg process). Finite files decode much faster than real
+    /// time, so this only trips on a genuine stall and lets the engine advance
+    /// instead of keeping the audio thread (and old mixer lock) blocked forever.
+    /// </summary>
+    public TimeSpan ReadStallTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
     private bool WaitForChunk(out byte[]? chunk)
     {
+        var started = DateTime.UtcNow;
         while (true)
         {
             if (_chunks.TryDequeue(out chunk))
@@ -225,6 +235,20 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgr
                 chunk = null;
                 return false;
             }
+
+            if (!_isLiveStream && ReadStallTimeout > TimeSpan.Zero &&
+                DateTime.UtcNow - started >= ReadStallTimeout)
+            {
+                // A genuinely hung decoder would otherwise hold the audio thread
+                // inside Read() forever. Stop it and signal end-of-stream so the
+                // engine can move to the next track.
+                var process = _process;
+                try { process?.Kill(true); } catch { }
+                _producerDone = true;
+                chunk = null;
+                return false;
+            }
+
             _chunkSignal.Wait(250);
         }
     }
@@ -433,8 +457,17 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgr
 
     public void Dispose()
     {
-        if (_disposed) return;
+        if (System.Threading.Interlocked.Exchange(ref _disposeRequested, 1) != 0) return;
+
+        // Mark disposed and kill the process before taking the read lock: a
+        // consumer blocked in WaitForChunk/Read must wake up before this method
+        // waits for its lock. This keeps teardown bounded even if the decoder
+        // thread is wedged.
         _disposed = true;
+        _producerDone = true;
+        try { _process?.Kill(); } catch { }
+        try { _chunkSignal.Release(); } catch { }
+
         lock (_readLock)
         {
             StopProcess();

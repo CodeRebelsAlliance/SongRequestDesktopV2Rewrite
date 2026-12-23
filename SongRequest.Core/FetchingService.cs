@@ -3,17 +3,24 @@ using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace SongRequestDesktopV2Rewrite;
 
     class FetchingService
     {
         private readonly HttpClient _httpClient;
-        public static string _baseUrl = "http://127.0.0.1:5000/fetch?method=";
+        private readonly string _baseUrl;
         private readonly string _secretKey;
 
+        /// <summary>Maximum time for one attempt; retries stay below the UI request timeout.</summary>
+        private static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(15);
+
+        public const int MaxAttempts = 3;
+
         public FetchingService(string secretKey)
-            : this(secretKey, new HttpClient())
+            : this(secretKey, BackendHttpClient.CreateShared(ConfigService.Instance.Current))
         {
         }
 
@@ -24,60 +31,76 @@ namespace SongRequestDesktopV2Rewrite;
             // Identify the app/version to the requests web server.
             BackendHttpClient.ApplyUserAgent(_httpClient);
             _secretKey = secretKey;
-            _baseUrl = (ConfigService.Instance.Current?.Address ?? "http://127.0.0.1:5000") + "/fetch?method=";
+            var address = (ConfigService.Instance.Current?.Address ?? "http://127.0.0.1:5000").Trim();
+            _baseUrl = address.TrimEnd('/') + "/fetch?method=";
         }
 
-        public async Task<string> SendRequest(string action, string? ytid2 = null, string? SecondArg = null)
+        public Task<string> SendRequest(string action, string? ytid2 = null, string? SecondArg = null)
+            => SendRequest(action, ytid2, SecondArg, CancellationToken.None);
+
+        public async Task<string> SendRequest(
+            string action, string? ytid2, string? SecondArg, CancellationToken cancellationToken)
         {
             try
             {
-
-                var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + action);
-                if (!string.IsNullOrWhiteSpace(_secretKey))
-                {
-                    request.Headers.TryAddWithoutValidation("Authorization", _secretKey);
-                }
-                var content = new MultipartFormDataContent();
-                if (action == "add-bad-word" || action == "delete-bad-word")
-                {
-                    if (ytid2 != null)
-                    {
-                        content.Add(new StringContent(ytid2), "word");
-                    }
-                }
-                else if (action == "set-sendin-allowed")
-                {
-                    if (ytid2 != null)
-                    {
-                        content.Add(new StringContent(ytid2), "sendin-allowed");
-                    }
-                }
-                else if (action == "set-now-playing")
-                {
-                    if (ytid2 != null)
-                    {
-                        string artist = (SecondArg ?? string.Empty).Replace(" - Topic", "");
-                        content.Add(new StringContent(ytid2), "now-playing-title");
-                        content.Add(new StringContent(artist), "now-playing-artist");
-                    }
-                }
-                else
-                {
-                    if (ytid2 != null)
-                    {
-                        content.Add(new StringContent(ytid2), "ytid");
-                    }
-                }
-                request.Content = content;
-                var response = await _httpClient.SendAsync(request);
-                response.EnsureSuccessStatusCode();
-                string responseContent = await response.Content.ReadAsStringAsync();
-                return responseContent;
+                var url = _baseUrl + action;
+                return await BackendHttpClient.SendStringWithRetryAsync(
+                    _httpClient,
+                    () => BuildRequest(url, action, ytid2, SecondArg),
+                    AttemptTimeout,
+                    MaxAttempts,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
-                throw new Exception($"Request failed: {ex.Message}");
+                throw new Exception($"Request failed: {ex.Message}", ex);
             }
+        }
+
+        private HttpRequestMessage BuildRequest(string url, string action, string? ytid2, string? secondArg)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, url);
+            if (!string.IsNullOrWhiteSpace(_secretKey))
+            {
+                request.Headers.TryAddWithoutValidation("Authorization", _secretKey);
+            }
+            var content = new MultipartFormDataContent();
+            if (action == "add-bad-word" || action == "delete-bad-word")
+            {
+                if (ytid2 != null)
+                {
+                    content.Add(new StringContent(ytid2), "word");
+                }
+            }
+            else if (action == "set-sendin-allowed")
+            {
+                if (ytid2 != null)
+                {
+                    content.Add(new StringContent(ytid2), "sendin-allowed");
+                }
+            }
+            else if (action == "set-now-playing")
+            {
+                if (ytid2 != null)
+                {
+                    string artist = (secondArg ?? string.Empty).Replace(" - Topic", "");
+                    content.Add(new StringContent(ytid2), "now-playing-title");
+                    content.Add(new StringContent(artist), "now-playing-artist");
+                }
+            }
+            else
+            {
+                if (ytid2 != null)
+                {
+                    content.Add(new StringContent(ytid2), "ytid");
+                }
+            }
+            request.Content = content;
+            return request;
         }
 
 

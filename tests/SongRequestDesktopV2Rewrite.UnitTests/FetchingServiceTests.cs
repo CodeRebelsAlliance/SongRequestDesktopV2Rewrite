@@ -101,4 +101,37 @@ public class FetchingServiceTests
 
         Assert.Contains("Request failed", ex.Message);
     }
+
+    [Fact]
+    public async Task SendRequest_RetriesTransientFailureThenSucceeds()
+    {
+        var handler = new SequenceHandler(
+            _ => Task.FromException<HttpResponseMessage>(new HttpRequestException("connection refused")),
+            _ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("recovered")
+            }));
+        var svc = new FetchingService("Bearer secret", new HttpClient(handler));
+
+        var result = await svc.SendRequest("get-database");
+
+        Assert.Equal("recovered", result);
+        Assert.Equal(2, handler.Attempts);
+    }
+
+    private sealed class SequenceHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, Task<HttpResponseMessage>>[] _responses;
+        public int Attempts { get; private set; }
+
+        public SequenceHandler(params Func<HttpRequestMessage, Task<HttpResponseMessage>>[] responses)
+            => _responses = responses;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+        {
+            int index = Math.Min(Attempts, _responses.Length - 1);
+            Attempts++;
+            return _responses[index](request);
+        }
+    }
 }

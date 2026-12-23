@@ -39,7 +39,7 @@ public sealed class MusicEngine : IDisposable
 
     // For overlapping crossfade we use MixingSampleProvider.
     public IAudioOutput Output { get; set; } = null!;
-    public MixingSampleProvider Mixer { get; set; } = null!;
+    public ThreadSafeMixingSampleProvider Mixer { get; set; } = null!;
     public IAudioSource CurrentReader { get; set; } = null!;
     public IAudioSource NextReader { get; set; } = null!;
 
@@ -1117,7 +1117,7 @@ public sealed class MusicEngine : IDisposable
                     if (SameSong(plan[p], entry.Song)) { wanted = true; break; }
                 if (wanted) continue;
                 _prefetchedReaders.RemoveAt(index);
-                try { entry.Reader.Dispose(); } catch { }
+                DisposeReaderInBackground(entry.Reader);
             }
             if (_prefetchBusy != 0) return;
             bool allPrefetched = true;
@@ -1176,7 +1176,7 @@ public sealed class MusicEngine : IDisposable
                                     SameSong(existing.Song, entry.Song));
                                 if (!wanted || duplicate || _prefetchedReaders.Count >= PrefetchAhead)
                                 {
-                                    try { entry.Reader.Dispose(); } catch { }
+                                    DisposeReaderInBackground(entry.Reader);
                                     continue;
                                 }
                                 _prefetchedReaders.Add(entry);
@@ -1187,14 +1187,17 @@ public sealed class MusicEngine : IDisposable
                     {
                         lock (_prefetchGate) _prefetchBusy = 0;
                     }
-                    if (opened.Count > 0) PrefetchNextIfNeeded();
+                    // The next playback tick retries prefetching if anything was
+                    // stale/missing. Do not recursively re-enter here: a long
+                    // crossfade with a slow probe used to spin up an endless
+                    // chain of decode/probe tasks.
                 });
             }
             catch
             {
                 foreach (var entry in opened)
                 {
-                    try { entry.Reader.Dispose(); } catch { }
+                    DisposeReaderInBackground(entry.Reader);
                 }
                 lock (_prefetchGate) _prefetchBusy = 0;
             }
@@ -1229,6 +1232,20 @@ public sealed class MusicEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Disposes a decoder/source off the playback transition path. A slow decoder
+    /// teardown (killing an FFmpeg process, draining its pipes) or a source stuck
+    /// in Read() must never block the tick/UI thread that is handing off tracks.
+    /// </summary>
+    private static void DisposeReaderInBackground(IAudioSource? reader)
+    {
+        if (reader == null) return;
+        _ = System.Threading.Tasks.Task.Run(() =>
+        {
+            try { reader.Dispose(); } catch { }
+        });
+    }
+
     private void ClearPrefetched()
     {
         var readers = new List<IAudioSource>();
@@ -1238,9 +1255,7 @@ public sealed class MusicEngine : IDisposable
             _prefetchedReaders.Clear();
         }
         foreach (var reader in readers)
-        {
-            try { reader.Dispose(); } catch { }
-        }
+            DisposeReaderInBackground(reader);
     }
 
     public void StartPlayback(IAudioSource reader)
@@ -1281,7 +1296,7 @@ public sealed class MusicEngine : IDisposable
         StopPlayback();
         IsCrossfading = false;
 
-        Mixer = new MixingSampleProvider(Format) { ReadFully = true };
+        Mixer = new ThreadSafeMixingSampleProvider(Format) { ReadFully = true };
         CurrentReader = reader;
         if (startPosition is { } position && position > TimeSpan.Zero)
         {
@@ -1460,7 +1475,7 @@ public sealed class MusicEngine : IDisposable
             var reader = OpenPlaybackSource(path);
             if (request != System.Threading.Volatile.Read(ref _playRequestVersion))
             {
-                try { reader.Dispose(); } catch { }
+                DisposeReaderInBackground(reader);
                 return;
             }
 
@@ -1468,7 +1483,7 @@ public sealed class MusicEngine : IDisposable
             if (request != System.Threading.Volatile.Read(ref _playRequestVersion))
             {
                 _playStartQueued = false;
-                try { reader.Dispose(); } catch { }
+                DisposeReaderInBackground(reader);
                 return;
             }
             _playStartQueued = false;
@@ -1480,7 +1495,7 @@ public sealed class MusicEngine : IDisposable
             }
             catch
             {
-                try { reader.Dispose(); } catch { }
+                DisposeReaderInBackground(reader);
                 try { StopPlayback(); } catch { }
                 PlayStateChanged?.Invoke(false);
             }
@@ -1538,7 +1553,7 @@ public sealed class MusicEngine : IDisposable
                 }
                 catch
                 {
-                    try { reader.Dispose(); } catch { }
+                    DisposeReaderInBackground(reader);
                     throw;
                 }
                 return true;
@@ -1762,12 +1777,12 @@ public sealed class MusicEngine : IDisposable
         // hold its device lock while Stop()/Dispose() waits for it on the UI thread.
         if (CurrentReader != null)
         {
-            try { CurrentReader.Dispose(); } catch { }
+            DisposeReaderInBackground(CurrentReader);
             CurrentReader = null!;
         }
         if (NextReader != null)
         {
-            try { NextReader.Dispose(); } catch { }
+            DisposeReaderInBackground(NextReader);
             NextReader = null!;
         }
 
@@ -1858,6 +1873,9 @@ public sealed class MusicEngine : IDisposable
         int epoch = System.Threading.Volatile.Read(ref _playbackEpoch);
         try
         {
+            // Never run decoder work synchronously on the caller (tick/UI) thread.
+            await System.Threading.Tasks.Task.Delay(1).ConfigureAwait(false);
+            if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch)) return;
             var song = _currentPlaybackSong ?? (Queue.Count > 0 ? Queue[0] : null);
             if (song == null) return;
             var path = await ResolvePlaybackPathAsync(song, CancellationToken.None).ConfigureAwait(false);
@@ -1866,7 +1884,7 @@ public sealed class MusicEngine : IDisposable
             var reader = OpenPlaybackSource(path);
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
             {
-                reader.Dispose();
+                DisposeReaderInBackground(reader);
                 return;
             }
             StartPlayback(reader, null, autoPlay: true, fromHistory: true, currentSongOverride: song);
@@ -2047,6 +2065,7 @@ public sealed class MusicEngine : IDisposable
         if (System.Threading.Interlocked.CompareExchange(ref _recoveryBusy, 1, 0) != 0) return;
         try
         {
+            await System.Threading.Tasks.Task.Delay(1).ConfigureAwait(false);
             _lastProgressUtc = DateTime.UtcNow;
             var song = _currentPlaybackSong ?? (Queue.Count > 0 ? Queue[0] : null);
             if (song == null)
@@ -2063,7 +2082,7 @@ public sealed class MusicEngine : IDisposable
             var reader = OpenPlaybackSource(path);
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
             {
-                reader.Dispose();
+                DisposeReaderInBackground(reader);
                 return;
             }
 
@@ -2115,6 +2134,9 @@ public sealed class MusicEngine : IDisposable
         var outgoing = Queue.Count > 0 ? Queue[0] : null;
         try
         {
+            // Keep the hand-off off the UI/tick thread; the mixer update itself
+            // is lock-free and never waits for the audio feed thread.
+            await System.Threading.Tasks.Task.Delay(1).ConfigureAwait(false);
             if (!await CrossfadeToSong(nextSong, fadeSeconds).ConfigureAwait(false)) return;
 
             // Queue bookkeeping is engine state, not UI state. Updating it here
@@ -2191,7 +2213,7 @@ public sealed class MusicEngine : IDisposable
             await ResolvePlaybackPathAsync(nextSong, CancellationToken.None).ConfigureAwait(false));
         if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
         {
-            try { NextReader.Dispose(); } catch { }
+            DisposeReaderInBackground(NextReader);
             NextReader = null!;
             return false;
         }
@@ -2200,7 +2222,7 @@ public sealed class MusicEngine : IDisposable
 
         if (Mixer == null)
         {
-            try { NextReader.Dispose(); } catch { }
+            DisposeReaderInBackground(NextReader);
             NextReader = null!;
             NextVolProvider = null!;
             return false;
@@ -2213,7 +2235,7 @@ public sealed class MusicEngine : IDisposable
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"[MusicEngine] could not add the next track to the mixer: {ex.Message}");
-            try { NextReader.Dispose(); } catch { }
+            DisposeReaderInBackground(NextReader);
             NextReader = null!;
             NextVolProvider = null!;
             return false;
@@ -2263,7 +2285,7 @@ public sealed class MusicEngine : IDisposable
         if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
         {
             try { Mixer?.RemoveMixerInput(NextVolProvider); } catch { }
-            try { NextReader.Dispose(); } catch { }
+            DisposeReaderInBackground(NextReader);
             NextReader = null!;
             NextVolProvider = null!;
             return false;
@@ -2305,7 +2327,7 @@ public sealed class MusicEngine : IDisposable
 
         if (oldReader != null)
         {
-            try { oldReader.Dispose(); } catch { }
+            DisposeReaderInBackground(oldReader);
         }
 
         // Next/Previous can run while paused; report the actual output state rather
@@ -2341,6 +2363,12 @@ public sealed class MusicEngine : IDisposable
 
         try
         {
+            // ProcessTick invokes the immediate advance synchronously when a
+            // prefetched source is ready. Yield first so a blocked decoder/open
+            // can never stall the playback tick or the UI thread that called Next.
+            await System.Threading.Tasks.Task.Delay(1).ConfigureAwait(false);
+            if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch)) return;
+
             // Skip unreadable rows instead of wedging the whole queue on one bad
             // file. This runs off the UI thread, so a slow decoder cannot block it.
             while (Queue.Count > 1)
@@ -2381,7 +2409,7 @@ public sealed class MusicEngine : IDisposable
 
                     if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
                     {
-                        try { reader.Dispose(); } catch { }
+                        DisposeReaderInBackground(reader);
                         reader = null;
                         return;
                     }
@@ -2394,7 +2422,7 @@ public sealed class MusicEngine : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    try { reader?.Dispose(); } catch { }
+                    DisposeReaderInBackground(reader);
                     reader = null;
                     System.Diagnostics.Debug.WriteLine($"[MusicEngine] skipping unplayable track '{nextSong.songPath}': {ex.Message}");
 
@@ -2450,7 +2478,7 @@ public sealed class MusicEngine : IDisposable
         }
         catch (Exception ex)
         {
-            try { reader?.Dispose(); } catch { }
+            DisposeReaderInBackground(reader);
             System.Diagnostics.Debug.WriteLine($"[MusicEngine] immediate advance failed: {ex.Message}");
             try { StopPlayback(); } catch { }
         }
@@ -2694,6 +2722,8 @@ public sealed class MusicEngine : IDisposable
 
         try
         {
+            await System.Threading.Tasks.Task.Delay(1).ConfigureAwait(false);
+            if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch)) return;
             if (next == null) return;
 
             reader = TakePrefetched(next);
@@ -2705,7 +2735,7 @@ public sealed class MusicEngine : IDisposable
             }
             if (epoch != System.Threading.Volatile.Read(ref _playbackEpoch))
             {
-                try { reader.Dispose(); } catch { }
+                DisposeReaderInBackground(reader);
                 return;
             }
 
@@ -2736,7 +2766,7 @@ public sealed class MusicEngine : IDisposable
         }
         catch (Exception ex)
         {
-            try { reader?.Dispose(); } catch { }
+            DisposeReaderInBackground(reader);
             System.Diagnostics.Debug.WriteLine($"[MusicEngine] autoplay start failed: {ex.Message}");
             try
             {
@@ -2761,6 +2791,7 @@ public sealed class MusicEngine : IDisposable
         IsCrossfading = true;
         try
         {
+            await System.Threading.Tasks.Task.Delay(1).ConfigureAwait(false);
             if (!await CrossfadeToSong(next, fadeSeconds).ConfigureAwait(false)) return;
 
             try

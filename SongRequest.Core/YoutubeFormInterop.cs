@@ -1677,18 +1677,34 @@ public partial class YoutubeFormInterop
         var cfg = ConfigService.Instance.Current;
         if (cfg == null) return new { error = "No config" };
 
-        var baseUrl = (cfg.Address ?? "http://127.0.0.1:5000") + "/fetch?method=";
+        var baseUrl = (cfg.Address ?? "http://127.0.0.1:5000").Trim().TrimEnd('/') + "/fetch?method=";
         string dbJson, blacklistJson;
 
-        using (var client = BackendHttpClient.Create(cfg, TimeSpan.FromSeconds(45)))
+        using (var client = BackendHttpClient.CreateShared(cfg))
         {
-            var dbResponse = await client.PostAsync(baseUrl + "get-database", new MultipartFormDataContent()).ConfigureAwait(false);
-            dbResponse.EnsureSuccessStatusCode();
-            dbJson = await dbResponse.Content.ReadAsStringAsync().ConfigureAwait(false);
+            Task<string> FetchMethodAsync(string method)
+            {
+                var url = baseUrl + method;
+                return BackendHttpClient.SendStringWithRetryAsync(
+                    client,
+                    () => new HttpRequestMessage(HttpMethod.Post, url)
+                    {
+                        Content = new MultipartFormDataContent()
+                    },
+                    TimeSpan.FromSeconds(15),
+                    3);
+            }
 
-            var blResponse = await client.PostAsync(baseUrl + "get-blacklist", new MultipartFormDataContent()).ConfigureAwait(false);
-            blResponse.EnsureSuccessStatusCode();
-            blacklistJson = await blResponse.Content.ReadAsStringAsync().ConfigureAwait(false);
+            // Fetch both lists in parallel, each with bounded per-attempt
+            // timeouts and transient-error retries. The previous sequential
+            // 45 s requests could exceed the main window's 60 s request timeout
+            // and pop the blocking "Server Unreachable" overlay even when the
+            // backend was healthy.
+            var dbTask = FetchMethodAsync("get-database");
+            var blTask = FetchMethodAsync("get-blacklist");
+            await Task.WhenAll(dbTask, blTask).ConfigureAwait(false);
+            dbJson = await dbTask.ConfigureAwait(false);
+            blacklistJson = await blTask.ConfigureAwait(false);
         }
 
         // Server returns positional arrays: [ytid, message, isApproved, unixTimestamp]
@@ -1757,12 +1773,13 @@ public partial class YoutubeFormInterop
         // Mark that the initial load finished so downloads auto-enqueue under Autopilot.
         _ytForm.InitialLoadComplete = true;
 
-        // Server returns array of strings; enrich with cached metadata. Blacklist
-        // entries have no download/panel that would populate the cache, so fetch
-        // their metadata here once (otherwise the UI only had the artwork and an
-        // id where the title/creator should be).
+        // Server returns array of strings; return immediately with whatever
+        // metadata is already cached. Blacklisted ids have no download/panel
+        // that would populate the cache, so enrich them in the background
+        // (bounded concurrency/timeout) instead of blocking the send-in list
+        // response on YouTube network calls.
         var blacklistArr = JArray.Parse(blacklistJson);
-        await EnrichBlacklistMetadataAsync(blacklistArr).ConfigureAwait(false);
+        StartBlacklistMetadataEnrichment(blacklistArr);
         var blacklistItems = new List<object>();
         foreach (var item in blacklistArr)
         {
@@ -1791,28 +1808,57 @@ public partial class YoutubeFormInterop
         return new { database = databaseList, blacklist = blacklistItems };
     }
 
+    private int _blacklistEnrichmentBusy;
+
+    /// <summary>
+    /// Starts background metadata enrichment for blacklisted ids without a
+    /// cached title. At most one batch runs at a time; the response that needs
+    /// the send-in list never waits for YouTube or a slow metadata lookup.
+    /// </summary>
+    private void StartBlacklistMetadataEnrichment(JArray blacklist)
+    {
+        try
+        {
+            if (Interlocked.CompareExchange(ref _blacklistEnrichmentBusy, 1, 0) != 0) return;
+
+            var missing = new List<string>();
+            foreach (var item in blacklist)
+            {
+                var ytid = item?.ToString();
+                if (string.IsNullOrWhiteSpace(ytid)) continue;
+                var cached = _ytForm.GetOrCreateVideoData(ytid!);
+                if (cached.MetadataFetched || !string.IsNullOrWhiteSpace(cached.Title)) continue;
+                missing.Add(ytid!);
+                if (missing.Count >= 30) break;
+            }
+
+            if (missing.Count == 0)
+            {
+                Interlocked.Exchange(ref _blacklistEnrichmentBusy, 0);
+                return;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                try { await EnrichBlacklistMetadataAsync(missing).ConfigureAwait(false); }
+                catch { }
+                finally { Interlocked.Exchange(ref _blacklistEnrichmentBusy, 0); }
+            });
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _blacklistEnrichmentBusy, 0);
+        }
+    }
+
     /// <summary>
     /// Fetches title/creator/duration for blacklisted ids that do not have cached
-    /// metadata yet. Limited concurrency keeps a large blacklist from flooding
-    /// YouTube or delaying the first list render too much.
+    /// metadata yet. Limited concurrency and a per-lookup timeout keep a stalled
+    /// YouTube request from holding a worker forever.
     /// </summary>
-    private async Task EnrichBlacklistMetadataAsync(JArray blacklist)
+    private async Task EnrichBlacklistMetadataAsync(IReadOnlyList<string> missing)
     {
-        var missing = new List<string>();
-        foreach (var item in blacklist)
-        {
-            var ytid = item.ToString();
-            if (string.IsNullOrWhiteSpace(ytid)) continue;
-
-            var cached = _ytForm.GetOrCreateVideoData(ytid);
-            if (cached.MetadataFetched || !string.IsNullOrWhiteSpace(cached.Title)) continue;
-            missing.Add(ytid);
-        }
-
         if (missing.Count == 0) return;
-
-        // Bound the work per poll; the next refresh continues with the rest.
-        missing = missing.Take(30).ToList();
 
         using var gate = new SemaphoreSlim(4, 4);
         var tasks = missing.Select(async ytid =>
@@ -1824,12 +1870,23 @@ public partial class YoutubeFormInterop
                 if (data.MetadataFetched || !string.IsNullOrWhiteSpace(data.Title)) return;
                 try
                 {
-                    var (title, length, creator) = await _ytService
-                        .GetVideoMetadataAsync($"https://www.youtube.com/watch?v={ytid}")
-                        .ConfigureAwait(false);
-                    data.Title = title ?? string.Empty;
-                    data.Creator = creator ?? string.Empty;
-                    data.DurationTicks = length.Ticks;
+                    var metadataTask = _ytService
+                        .GetVideoMetadataAsync($"https://www.youtube.com/watch?v={ytid}");
+                    var completed = await Task.WhenAny(
+                        metadataTask,
+                        Task.Delay(TimeSpan.FromSeconds(10))).ConfigureAwait(false);
+                    if (completed == metadataTask)
+                    {
+                        var (title, length, creator) = await metadataTask.ConfigureAwait(false);
+                        data.Title = title ?? string.Empty;
+                        data.Creator = creator ?? string.Empty;
+                        data.DurationTicks = length.Ticks;
+                    }
+                    else
+                    {
+                        // Observe a late fault so it cannot become unobserved.
+                        _ = metadataTask.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                    }
                 }
                 catch
                 {
@@ -1847,12 +1904,8 @@ public partial class YoutubeFormInterop
             }
         });
 
-        try
-        {
-            await Task.WhenAll(tasks).ConfigureAwait(false);
-            _ytForm.SaveVideoDataCache();
-        }
-        catch { }
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        _ytForm.SaveVideoDataCache();
     }
 
     private object GetConfig()
@@ -2381,24 +2434,76 @@ public partial class YoutubeFormInterop
                     data["listenTogetherAddedBy"] = current.ListenTogetherAddedByName ?? "";
                 }
 
-                var thumb = GetThumbnailForSongPath(current.songPath);
-                if (thumb != null)
-                    data["thumbnail"] = thumb;
-
-                // Library-enriched audio quality metadata
+                // Library-enriched audio quality metadata (snapshot lookup; do not
+                // enumerate the library collection while another thread mutates it).
                 LibrarySong? currentLibSong = null;
                 if (!string.IsNullOrEmpty(current.songPath))
                 {
-                    currentLibSong = _libraryService.Data.Songs.FirstOrDefault(s => string.Equals(s.FilePath, current.songPath, StringComparison.OrdinalIgnoreCase));
+                    try
+                    {
+                        var libraryData = _libraryService.Data;
+                        lock (libraryData)
+                        {
+                            currentLibSong = libraryData.Songs.FirstOrDefault(s =>
+                                string.Equals(s.FilePath, current.songPath, StringComparison.OrdinalIgnoreCase));
+                        }
+                    }
+                    catch { }
                     if (currentLibSong != null)
                     {
                         var ext = System.IO.Path.GetExtension(current.songPath).TrimStart('.').ToUpperInvariant();
                         data["fileType"] = ext;
                         if (currentLibSong.BitrateKbps > 0) data["bitrateKbps"] = currentLibSong.BitrateKbps;
 
-                        // Record play history
-                        _libraryService.RecordPlay(currentLibSong.Id);
+                        // Recording history writes the library JSON. Never do that
+                        // on the playback tick thread; a large library save would
+                        // stall track transitions.
+                        var libSongId = currentLibSong.Id;
+                        _ = Task.Run(() =>
+                        {
+                            try { _libraryService.RecordPlay(libSongId); } catch { }
+                        });
                     }
+                }
+
+                // Fast cached artwork only on the tick path. Missing artwork is
+                // resolved in the background (TagLib/FFmpeg) and pushed shortly
+                // after, so a slow artwork conversion cannot stall playback.
+                var thumb = GetReadyThumbnailForSongPath(current.songPath, currentLibSong);
+                if (thumb != null)
+                {
+                    data["thumbnail"] = thumb;
+                }
+                else if (!string.IsNullOrEmpty(current.songPath))
+                {
+                    var songPath = current.songPath;
+                    var libSongForThumb = currentLibSong;
+                    _ = Task.Run(() =>
+                    {
+                        try
+                        {
+                            var resolved = GetThumbnailForSongPath(songPath, libSongForThumb, convertInline: true);
+                            if (resolved == null) return;
+                            if (!string.Equals(_currentSongPath, songPath, StringComparison.OrdinalIgnoreCase)) return;
+                            var target = _ytForm.NewUiRef?.MusicPlayerSendMessage;
+                            if (target == null) return;
+                            var update = new Dictionary<string, object>
+                            {
+                                ["thumbnail"] = resolved,
+                                ["currentSongPath"] = songPath
+                            };
+                            var updateJson = JsonConvert.SerializeObject(new
+                            {
+                                type = "event",
+                                eventName = "nowPlayingUpdate",
+                                data = update
+                            });
+                            target(updateJson);
+                            if ((ConfigService.Instance.Current?.PresentationSource ?? "player") == "player")
+                                PresentationSendEvent("presentationUpdate", update);
+                        }
+                        catch { }
+                    });
                 }
 
                 // Log playback to server if enabled
@@ -2436,7 +2541,7 @@ public partial class YoutubeFormInterop
 
             if (current != null && current.songPath == _currentSongPath && data.ContainsKey("title"))
             {
-                _ = FetchAndSendLyricsForSongAsync(current);
+                _ = Task.Run(() => FetchAndSendLyricsForSongAsync(current));
             }
         }
         catch { }

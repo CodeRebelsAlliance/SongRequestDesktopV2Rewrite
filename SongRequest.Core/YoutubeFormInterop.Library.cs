@@ -1176,7 +1176,9 @@ public partial class YoutubeFormInterop
             }
         }
 
-        Thumbnails.BeginRequest();
+        // Never run image conversions inline on the UI request thread; the page
+        // polls again shortly while background workers downscale the artwork.
+        Thumbnails.BeginRequest(0);
         var data = _libraryService.Data;
         var result = new Dictionary<string, string>();
         int slowBudget = 6;

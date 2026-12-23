@@ -497,6 +497,7 @@ public partial class YoutubeFormInterop
             var mp = _ytForm.Music;
             if (mp == null) return;
 
+            Thumbnails.BeginRequest(0);
             var queue = mp.Queue;
 
             // The music-player queue resolves artwork against the library entry
@@ -599,8 +600,15 @@ public partial class YoutubeFormInterop
     /// used to call the single-argument overload per item, scanning the whole library
     /// again for every queue entry.
     /// </summary>
-    private string? GetThumbnailForSongPath(string? songPath, LibrarySong? libSong)
+    private string? GetThumbnailForSongPath(string? songPath, LibrarySong? libSong, bool convertInline = false)
     {
+        string? GetUrl(string path) => convertInline
+            ? Thumbnails.GetDataUrlImmediate(path)
+            : Thumbnails.GetDataUrl(path);
+        string? GetBytesUrl(byte[] bytes, string key) => convertInline
+            ? Thumbnails.GetDataUrlImmediate(bytes, key)
+            : Thumbnails.GetDataUrl(bytes, key);
+
         try
         {
             // 1. Try library thumbnail (saved during download/import)
@@ -608,7 +616,7 @@ public partial class YoutubeFormInterop
             {
                 // Downscaled + cached: the raw artwork is often ~1 MB and inlining it
                 // made every queue/home update push tens of megabytes to the webview.
-                return Thumbnails.GetDataUrl(libSong.ThumbnailPath);
+                return GetUrl(libSong.ThumbnailPath);
             }
 
             // 2. Try embedded album art (local files and YouTube downloads with embedded art)
@@ -618,7 +626,7 @@ public partial class YoutubeFormInterop
                 var pic = tfile.Tag.Pictures?.FirstOrDefault();
                 if (pic != null && pic.Data != null && pic.Data.Data != null && pic.Data.Data.Length > 0)
                 {
-                    return Thumbnails.GetDataUrl(pic.Data.Data, songPath ?? "");
+                    return GetBytesUrl(pic.Data.Data, songPath ?? "");
                 }
             }
             catch { /* no embedded art, fall through */ }
@@ -635,8 +643,37 @@ public partial class YoutubeFormInterop
                 foreach (var extension in new[] { ".jpg", ".png" })
                 {
                     var cachePath = System.IO.Path.Combine(cacheDir, videoId + extension);
-                    if (File.Exists(cachePath)) return Thumbnails.GetDataUrl(cachePath);
+                    if (File.Exists(cachePath)) return GetUrl(cachePath);
                 }
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>
+    /// Artwork lookup that only touches already-ready caches: no FFmpeg, no
+    /// TagLib, no background enqueue. Used on the playback tick path.
+    /// </summary>
+    private string? GetReadyThumbnailForSongPath(string? songPath, LibrarySong? libSong)
+    {
+        try
+        {
+            if (libSong != null && !string.IsNullOrEmpty(libSong.ThumbnailPath) &&
+                File.Exists(libSong.ThumbnailPath))
+            {
+                return Thumbnails.TryGetReadyDataUrl(libSong.ThumbnailPath);
+            }
+
+            if (string.IsNullOrEmpty(songPath)) return null;
+            var videoId = System.IO.Path.GetFileNameWithoutExtension(songPath);
+            if (string.IsNullOrEmpty(videoId)) return null;
+
+            var cacheDir = AppPaths.ThumbnailCachePath;
+            foreach (var extension in new[] { ".jpg", ".png" })
+            {
+                var cachePath = System.IO.Path.Combine(cacheDir, videoId + extension);
+                if (File.Exists(cachePath)) return Thumbnails.TryGetReadyDataUrl(cachePath);
             }
         }
         catch { }
@@ -655,7 +692,7 @@ public partial class YoutubeFormInterop
             if (libSong != null && !string.IsNullOrEmpty(libSong.ThumbnailPath) &&
                 File.Exists(libSong.ThumbnailPath))
             {
-                return Thumbnails.GetDataUrl(libSong.ThumbnailPath);
+                return Thumbnails.TryGetReadyDataUrl(libSong.ThumbnailPath);
             }
 
             if (string.IsNullOrEmpty(songPath)) return null;
@@ -666,7 +703,7 @@ public partial class YoutubeFormInterop
             foreach (var extension in new[] { ".jpg", ".png" })
             {
                 var cachePath = System.IO.Path.Combine(cacheDir, videoId + extension);
-                if (File.Exists(cachePath)) return Thumbnails.GetDataUrl(cachePath);
+                if (File.Exists(cachePath)) return Thumbnails.TryGetReadyDataUrl(cachePath);
             }
         }
         catch { }

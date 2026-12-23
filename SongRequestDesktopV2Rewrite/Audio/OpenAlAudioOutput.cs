@@ -144,6 +144,12 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
 
     private void InitCore(ISampleProvider provider)
     {
+        // Resolve the device list before taking AlGate: OpenAlDevices.Names()
+        // locks Sync and then AlGate, while this path holds AlGate. Doing the
+        // probe outside the gate avoids a lock-order deadlock with the UI's
+        // device menu.
+        if (_deviceNumber >= 0) OpenAlDevices.Names();
+
         lock (AlGate)
         lock (_sync)
         {

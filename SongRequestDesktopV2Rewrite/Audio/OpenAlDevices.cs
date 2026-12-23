@@ -27,7 +27,7 @@ internal static unsafe class OpenAlDevices
 
     private static readonly object Sync = new();
     private static bool _probed;
-    private static IReadOnlyList<string> _names = Array.Empty<string>();
+    private static volatile IReadOnlyList<string> _names = Array.Empty<string>();
 
     public static IReadOnlyList<string> Names()
     {
@@ -46,7 +46,11 @@ internal static unsafe class OpenAlDevices
 
     public static string? NameAt(int index)
     {
-        var names = Names();
+        // Read the already-known device list without taking Sync. OpenDevice
+        // calls this while holding AlGate, and Probe takes AlGate while holding
+        // Sync; taking Sync here would invert the lock order and deadlock a
+        // device switch against the settings/device menu enumerating devices.
+        var names = _names;
         return index >= 0 && index < names.Count ? names[index] : null;
     }
 

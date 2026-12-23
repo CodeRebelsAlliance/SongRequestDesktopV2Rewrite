@@ -1,5 +1,6 @@
 using Photino.NET;
 using System;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -153,6 +154,18 @@ public class NewUiWindow : IUiShell
     private volatile bool _presentationClosing;
     private Action<string>? _metadataEditorSend;
 
+    // PhotinoWindow.Invoke is synchronous: a background thread (playback tick,
+    // queue coalescing timer, async request continuation) blocks until the GTK
+    // thread runs the callback. If the GTK thread is itself waiting for that
+    // background thread/lock, the whole app freezes. Marshal all background ->
+    // UI work through one dedicated dispatcher so producers never block on the
+    // UI loop.
+    private readonly ConcurrentQueue<Action> _uiWork = new();
+    private readonly AutoResetEvent _uiWorkSignal = new(false);
+    private Thread? _uiDispatchThread;
+    private int _uiThreadId;
+    private readonly object _uiDispatchSync = new();
+
     public bool IsOpen => _window != null;
 
     public Action<string>? MusicPlayerSendMessage { get; set; }
@@ -166,9 +179,56 @@ public class NewUiWindow : IUiShell
 
     public void SendEvent(string eventName, object? data) => _interop.SendEvent(eventName, data);
 
+    private void EnsureUiDispatcher()
+    {
+        lock (_uiDispatchSync)
+        {
+            if (_uiDispatchThread != null) return;
+            _uiThreadId = Environment.CurrentManagedThreadId;
+            _uiDispatchThread = new Thread(() =>
+            {
+                while (true)
+                {
+                    try { _uiWorkSignal.WaitOne(); } catch { }
+                    while (_uiWork.TryDequeue(out var work))
+                    {
+                        try { work(); } catch { }
+                    }
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "ui-invoke-dispatcher",
+            };
+            _uiDispatchThread.Start();
+        }
+    }
+
+    /// <summary>
+    /// Queues work for a Photino window without blocking the caller. On the UI
+    /// thread the action is still executed inline (preserves synchronous message
+    /// responses from web-message handlers); background callers only enqueue.
+    /// </summary>
+    private void DispatchToWindow(PhotinoWindow? window, Action action)
+    {
+        if (window == null || action == null) return;
+        if (_uiThreadId != 0 && Environment.CurrentManagedThreadId == _uiThreadId)
+        {
+            try { action(); } catch { }
+            return;
+        }
+
+        _uiWork.Enqueue(() =>
+        {
+            try { window.Invoke(action); } catch { }
+        });
+        try { _uiWorkSignal.Set(); } catch { }
+    }
+
     /// <summary>Dispatches work onto the Photino UI thread (queue/artwork refreshes).</summary>
     public void PostToUi(Action action)
     {
+        if (action == null) return;
         var window = _window;
         if (window == null)
         {
@@ -176,8 +236,7 @@ public class NewUiWindow : IUiShell
             return;
         }
 
-        try { window.Invoke(action); }
-        catch { }
+        DispatchToWindow(window, action);
     }
 
     public NewUiWindow(YoutubeFormInterop interop, ISongRequestHost ytForm)
@@ -193,6 +252,7 @@ public class NewUiWindow : IUiShell
 
         _thread = new Thread(() =>
         {
+            EnsureUiDispatcher();
             var htmlPath = Path.Combine(
                 AppDomain.CurrentDomain.BaseDirectory,
                 "newui",
@@ -302,13 +362,7 @@ public class NewUiWindow : IUiShell
             };
 
             _interop.SendMessage = json =>
-            {
-                try
-                {
-                    w.Invoke(() => w.SendWebMessage(json));
-                }
-                catch { }
-            };
+                DispatchToWindow(w, () => w.SendWebMessage(json));
 
             // The UI's Quit buttons run the same shutdown as the tray/close paths.
             _interop.QuitRequested = () =>
@@ -318,13 +372,7 @@ public class NewUiWindow : IUiShell
             };
 
             _onDataRefreshedHandler = () =>
-            {
-                try
-                {
-                    w.Invoke(() => _interop.SendEvent("refresh", null));
-                }
-                catch { }
-            };
+                DispatchToWindow(w, () => _interop.SendEvent("refresh", null));
 
             _ytForm.OnDataRefreshed += _onDataRefreshedHandler;
 
@@ -541,8 +589,7 @@ public class NewUiWindow : IUiShell
         }
 
         // Tray callbacks arrive on the tray thread; marshal onto the UI thread.
-        try { w.Invoke(Act); }
-        catch { try { Act(); } catch { } }
+        DispatchToWindow(w, Act);
     }
 
     private static void HideWindow(PhotinoWindow w)
@@ -582,7 +629,7 @@ public class NewUiWindow : IUiShell
 
         // Dispatch to the Photino STA thread — same thread as the main window.
         // PhotinoWindow MUST be created on an STA thread.
-        mainWindow.Invoke(() =>
+        DispatchToWindow(mainWindow, () =>
         {
             if (_musicPlayerWindow != null)
             {
@@ -609,24 +656,12 @@ public class NewUiWindow : IUiShell
             mp.RegisterWebMessageReceivedHandler((sender, message) =>
             {
                 _interop.HandleMessage(message, json =>
-                {
-                    try
-                    {
-                        mp.Invoke(() => mp.SendWebMessage(json));
-                    }
-                    catch { }
-                });
+                    DispatchToWindow(mp, () => mp.SendWebMessage(json)));
             });
 
             // Set up send channel targeting this music player window
             MusicPlayerSendMessage = json =>
-            {
-                try
-                {
-                    mp.Invoke(() => mp.SendWebMessage(json));
-                }
-                catch { }
-            };
+                DispatchToWindow(mp, () => mp.SendWebMessage(json));
 
             _musicPlayerSend = MusicPlayerSendMessage;
 
@@ -655,7 +690,7 @@ public class NewUiWindow : IUiShell
         if (mainWindow == null)
             return;
 
-        mainWindow.Invoke(() =>
+        DispatchToWindow(mainWindow, () =>
         {
             if (_metadataEditorWindow != null)
             {
@@ -681,17 +716,11 @@ public class NewUiWindow : IUiShell
             mw.RegisterWebMessageReceivedHandler((sender, message) =>
             {
                 _interop.HandleMessage(message, json =>
-                {
-                    try { mw.Invoke(() => mw.SendWebMessage(json)); }
-                    catch { }
-                });
+                    DispatchToWindow(mw, () => mw.SendWebMessage(json)));
             });
 
             MetadataEditorSendMessage = json =>
-            {
-                try { mw.Invoke(() => mw.SendWebMessage(json)); }
-                catch { }
-            };
+                DispatchToWindow(mw, () => mw.SendWebMessage(json));
             _metadataEditorSend = MetadataEditorSendMessage;
 
             RegisterHideOnClose(mw, "Edit Metadata - ", () => MetadataEditorSendMessage = null);
@@ -712,7 +741,7 @@ public class NewUiWindow : IUiShell
         if (mainWindow == null)
             return;
 
-        mainWindow.Invoke(() =>
+        DispatchToWindow(mainWindow, () =>
         {
             if (_presentationWindow != null)
             {
@@ -762,22 +791,14 @@ public class NewUiWindow : IUiShell
                 _interop.HandleMessage(message, json =>
                 {
                     if (_presentationClosing) return;
-                    try
-                    {
-                        pw.Invoke(() => pw.SendWebMessage(json));
-                    }
-                    catch { }
+                    DispatchToWindow(pw, () => pw.SendWebMessage(json));
                 });
             });
 
             PresentationSendMessage = json =>
             {
                 if (_presentationClosing) return;
-                try
-                {
-                    pw.Invoke(() => pw.SendWebMessage(json));
-                }
-                catch { }
+                DispatchToWindow(pw, () => pw.SendWebMessage(json));
             };
 
             _presentationSend = PresentationSendMessage;
@@ -819,7 +840,7 @@ public class NewUiWindow : IUiShell
         if (mainWindow == null)
             return;
 
-        mainWindow.Invoke(() =>
+        DispatchToWindow(mainWindow, () =>
         {
             if (_soundboardWindow != null)
             {
@@ -846,23 +867,11 @@ public class NewUiWindow : IUiShell
             sb.RegisterWebMessageReceivedHandler((sender, message) =>
             {
                 _interop.HandleMessage(message, json =>
-                {
-                    try
-                    {
-                        sb.Invoke(() => sb.SendWebMessage(json));
-                    }
-                    catch { }
-                });
+                    DispatchToWindow(sb, () => sb.SendWebMessage(json)));
             });
 
             SoundboardSendMessage = json =>
-            {
-                try
-                {
-                    sb.Invoke(() => sb.SendWebMessage(json));
-                }
-                catch { }
-            };
+                DispatchToWindow(sb, () => sb.SendWebMessage(json));
 
             _soundboardSend = SoundboardSendMessage;
 
@@ -891,7 +900,7 @@ public class NewUiWindow : IUiShell
         if (mainWindow == null)
             return;
 
-        mainWindow.Invoke(() =>
+        DispatchToWindow(mainWindow, () =>
         {
             if (_visualizationWindow != null)
             {
@@ -936,13 +945,7 @@ public class NewUiWindow : IUiShell
             vw.RegisterWebMessageReceivedHandler((sender, message) =>
             {
                 _interop.HandleMessage(message, json =>
-                {
-                    try
-                    {
-                        vw.Invoke(() => vw.SendWebMessage(json));
-                    }
-                    catch { }
-                });
+                    DispatchToWindow(vw, () => vw.SendWebMessage(json)));
             });
 
             VisualizationSendMessage = json =>
@@ -962,7 +965,7 @@ public class NewUiWindow : IUiShell
 
                 try
                 {
-                    vw.Invoke(() =>
+                    DispatchToWindow(vw, () =>
                     {
                         try { vw.SendWebMessage(json); }
                         catch { }
@@ -1060,7 +1063,7 @@ public class NewUiWindow : IUiShell
         if (mainWindow == null)
             return;
 
-        mainWindow.Invoke(() =>
+        DispatchToWindow(mainWindow, () =>
         {
             if (_announcementWindow != null)
             {
@@ -1087,23 +1090,11 @@ public class NewUiWindow : IUiShell
             aw.RegisterWebMessageReceivedHandler((sender, message) =>
             {
                 _interop.HandleMessage(message, json =>
-                {
-                    try
-                    {
-                        aw.Invoke(() => aw.SendWebMessage(json));
-                    }
-                    catch { }
-                });
+                    DispatchToWindow(aw, () => aw.SendWebMessage(json)));
             });
 
             AnnouncementSendMessage = json =>
-            {
-                try
-                {
-                    aw.Invoke(() => aw.SendWebMessage(json));
-                }
-                catch { }
-            };
+                DispatchToWindow(aw, () => aw.SendWebMessage(json));
 
             _announcementSend = AnnouncementSendMessage;
 

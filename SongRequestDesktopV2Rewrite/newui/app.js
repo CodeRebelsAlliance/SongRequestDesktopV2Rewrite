@@ -12,8 +12,12 @@
   let _refreshTimer = null;
   const thumbCache = {};
   let _authOverlayVisible = false;
+  let _authOverlayType = null;
   let _authBrowsers = [];
   let _signInSupported = false;
+  let _serverRetryTimer = null;
+  let _serverRetryDelay = 2000;
+  let _serverFailures = 0;
   // Lets the new launch animation wait for the first data pass (or a short
   // ceiling) instead of holding the app on a fixed timer.
   let initialDataLoad = null;
@@ -33,7 +37,9 @@
       const timeoutMs = (options && options.timeout) || 60000;
       pending[id] = { resolve, reject, timeout: setTimeout(() => {
         delete pending[id];
-        if (!_authOverlayVisible) showAuthOverlay('server');
+        // A single slow/timed-out request is not proof that the server is
+        // unreachable. Keep the request list usable and let loadData's retry
+        // loop recover automatically instead of locking the UI behind an overlay.
         reject(new Error('Request timeout: ' + method));
       }, timeoutMs) };
       const msg = JSON.stringify({ type: 'request', id, method, ...params });
@@ -43,31 +49,34 @@
 
   function classifyError(err) {
     if (typeof err !== 'string') return null;
-    if (err.includes('401') || err.includes('Unauthorized')) return 'auth';
-    if (err.includes('404') || err.includes('timeout') || err.includes('timed out') ||
-        err.includes('connect') || err.includes('refused') || err.includes('ECONNREFUSED') ||
-        err.includes('No such host') || err.includes('DNS') || err.includes('ENOTFOUND') ||
-        err.includes('network')) return 'server';
+    const text = err.toLowerCase();
+    if (text.includes('401') || text.includes('unauthorized')) return 'auth';
+    if (text.includes('404') || text.includes('timeout') || text.includes('timed out') ||
+        text.includes('connect') || text.includes('refused') || text.includes('econnrefused') ||
+        text.includes('no such host') || text.includes('dns') || text.includes('enotfound') ||
+        text.includes('network') || text.includes('response status code does not indicate success') ||
+        /\b(408|425|429|5\d\d)\b/.test(text)) return 'server';
     return null;
   }
 
   function showAuthOverlay(type) {
+    if (type !== 'auth') {
+      // Server connectivity is transient by nature. Do not hide the send-in
+      // list behind a blocking panel; recover in the background and only use
+      // the blocking overlay for credentials that really need user action.
+      markServerUnavailable();
+      return;
+    }
     if (_authOverlayVisible) return;
     _authOverlayVisible = true;
+    _authOverlayType = 'auth';
     const icon = document.getElementById('auth-required-icon');
     const title = document.getElementById('auth-required-title');
     const desc = document.getElementById('auth-required-desc');
-    if (type === 'auth') {
-      icon.className = 'fas fa-lock';
-      icon.style.color = '#f44';
-      title.textContent = 'Authentication Required';
-      desc.textContent = 'Your credentials are invalid or expired. Update your bearer token in Settings to continue.';
-    } else {
-      icon.className = 'fas fa-exclamation-triangle';
-      icon.style.color = '#fa0';
-      title.textContent = 'Server Unreachable';
-      desc.textContent = 'Server configuration invalid or can\'t connect to server. Check your server address in Settings.';
-    }
+    icon.className = 'fas fa-lock';
+    icon.style.color = '#f44';
+    title.textContent = 'Authentication Required';
+    desc.textContent = 'Your credentials are invalid or expired. Update your bearer token in Settings to continue.';
     document.getElementById('tabbar').style.display = 'none';
     document.getElementById('main').style.display = 'none';
     document.getElementById('auth-required').style.display = 'flex';
@@ -75,9 +84,37 @@
 
   function hideAuthOverlay() {
     _authOverlayVisible = false;
+    _authOverlayType = null;
     document.getElementById('tabbar').style.display = '';
     document.getElementById('main').style.display = '';
     document.getElementById('auth-required').style.display = 'none';
+  }
+
+  function markServerConnected() {
+    _serverFailures = 0;
+    _serverRetryDelay = 2000;
+    if (_serverRetryTimer) {
+      clearTimeout(_serverRetryTimer);
+      _serverRetryTimer = null;
+    }
+    if (_authOverlayVisible) hideAuthOverlay();
+    setConnectionStatus('connected', 'Connected');
+  }
+
+  function markServerUnavailable() {
+    _serverFailures++;
+    setConnectionStatus('disconnected', 'Reconnecting...');
+    scheduleServerRetry();
+  }
+
+  function scheduleServerRetry() {
+    if (_serverRetryTimer) return;
+    const delay = _serverRetryDelay;
+    _serverRetryDelay = Math.min(30000, Math.round(_serverRetryDelay * 1.7));
+    _serverRetryTimer = setTimeout(() => {
+      _serverRetryTimer = null;
+      loadData({ silent: true });
+    }, delay);
   }
 
   function handleIncoming(json) {
@@ -89,10 +126,9 @@
           clearTimeout(p.timeout);
           delete pending[msg.id];
           if (msg.result && msg.result.error) {
-            if (!_authOverlayVisible) {
-              const type = classifyError(msg.result.error);
-              if (type) showAuthOverlay(type);
-            }
+            const type = classifyError(msg.result.error);
+            if (type === 'auth') showAuthOverlay('auth');
+            else if (type === 'server') markServerUnavailable();
             p.reject(new Error(msg.result.error));
           } else {
             p.resolve(msg.result);
@@ -1912,8 +1948,16 @@
     }
   }
 
-  // Auto-refresh (fallback)
-  setInterval(() => { loadData(); loadWordFilter(); }, 30000);
+  // Auto-refresh (fallback). Failures schedule an automatic backoff retry.
+  setInterval(() => { loadData({ silent: true }); loadWordFilter(true); }, 30000);
+
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('online', () => {
+      _serverRetryDelay = 2000;
+      if (_serverRetryTimer) { clearTimeout(_serverRetryTimer); _serverRetryTimer = null; }
+      loadData({ silent: true });
+    });
+  }
 
   // Top actions
   document.getElementById('btn-music-player').addEventListener('click', () => send('showMusicPlayer'));
@@ -1977,12 +2021,13 @@
       });
       setStatus('Ready - ' + database.length + ' videos loaded');
       if (!silent) log('Loaded ' + database.length + ' videos, ' + blacklist.length + ' blacklisted', 'success');
-      setConnectionStatus('connected', 'Connected');
+      markServerConnected();
     } catch (e) {
       setStatus('Error: ' + e.message);
       log('Failed to fetch data: ' + e.message, 'error');
       if (!silent) toast('Failed to fetch data: ' + e.message, 'error');
-      setConnectionStatus('disconnected', 'Disconnected');
+      if (classifyError(e.message) === 'auth') showAuthOverlay('auth');
+      else markServerUnavailable();
     } finally {
       _fetchingLock = false;
       if (_reloadPending) {
@@ -2253,13 +2298,13 @@
     });
   }
 
-  async function loadWordFilter() {
+  async function loadWordFilter(silent) {
     try {
       const result = await send('getBadWords');
       badWords = result.words || [];
       renderWordFilter();
     } catch (e) {
-      toast('Failed to load bad words: ' + e.message, 'error');
+      if (!silent) toast('Failed to load bad words: ' + e.message, 'error');
     }
   }
 

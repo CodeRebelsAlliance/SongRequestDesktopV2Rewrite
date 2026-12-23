@@ -77,10 +77,48 @@ public sealed class ThumbnailStore
     public int PendingCount => _queued.Count;
 
     /// <summary>
+    /// Returns a data URL only when it is already available (memory cache or a
+    /// finished downscaled file). Never starts FFmpeg work and never queues; safe
+    /// for the playback tick/UI threads.
+    /// </summary>
+    public string? TryGetReadyDataUrl(string? sourcePath)
+    {
+        if (string.IsNullOrEmpty(sourcePath)) return null;
+        try
+        {
+            var info = new FileInfo(sourcePath);
+            if (!info.Exists || info.Length == 0) return null;
+
+            var key = sourcePath + "|" + info.LastWriteTimeUtc.Ticks + "|" + info.Length;
+            if (_dataUrls.TryGetValue(key, out var cached)) return cached;
+
+            var target = Path.Combine(CacheDirectory, Hash(key) + ".jpg");
+            if (File.Exists(target))
+                return CacheAndReturn(key, File.ReadAllBytes(target));
+
+            if (!ConverterAvailable() && info.Length <= NoConverterInlineBytes)
+                return CacheAndReturn(key, File.ReadAllBytes(sourcePath));
+        }
+        catch { }
+        return null;
+    }
+
+    /// <summary>
     /// Data URL for an artwork file, or <c>null</c> when it is not ready yet (the caller
     /// should show a placeholder and ask again shortly).
     /// </summary>
     public string? GetDataUrl(string? sourcePath)
+        => GetDataUrlCore(sourcePath, respectBudget: true);
+
+    /// <summary>
+    /// Converts artwork immediately even when the UI request budget is 0. Only
+    /// call from a worker thread (e.g. resolving the now-playing artwork for a
+    /// new track), never from the playback tick or UI thread.
+    /// </summary>
+    public string? GetDataUrlImmediate(string? sourcePath)
+        => GetDataUrlCore(sourcePath, respectBudget: false);
+
+    private string? GetDataUrlCore(string? sourcePath, bool respectBudget)
     {
         if (string.IsNullOrEmpty(sourcePath)) return null;
 
@@ -105,7 +143,7 @@ public sealed class ThumbnailStore
                 }
 
                 // Stay responsive: convert a few now, queue the rest for the workers.
-                if (Interlocked.Increment(ref _generationsThisCall) <= Volatile.Read(ref _generationBudget))
+                if (!respectBudget || Interlocked.Increment(ref _generationsThisCall) <= Volatile.Read(ref _generationBudget))
                 {
                     if (!ConvertFile(sourcePath, target)) return null;
                 }
@@ -129,6 +167,13 @@ public sealed class ThumbnailStore
     /// written to the cache directory once so FFmpeg can downscale them.
     /// </summary>
     public string? GetDataUrl(byte[]? bytes, string cacheKey)
+        => GetDataUrlCore(bytes, cacheKey, respectBudget: true);
+
+    /// <summary>Immediate variant of <see cref="GetDataUrl(byte[], string)"/> for worker threads.</summary>
+    public string? GetDataUrlImmediate(byte[]? bytes, string cacheKey)
+        => GetDataUrlCore(bytes, cacheKey, respectBudget: false);
+
+    private string? GetDataUrlCore(byte[]? bytes, string cacheKey, bool respectBudget)
     {
         if (bytes == null || bytes.Length == 0) return null;
 
@@ -158,7 +203,7 @@ public sealed class ThumbnailStore
                 Directory.CreateDirectory(CacheDirectory);
                 if (!File.Exists(source)) File.WriteAllBytes(source, bytes);
 
-                if (Interlocked.Increment(ref _generationsThisCall) <= Volatile.Read(ref _generationBudget))
+                if (!respectBudget || Interlocked.Increment(ref _generationsThisCall) <= Volatile.Read(ref _generationBudget))
                 {
                     if (!ConvertFile(source, target)) return null;
                 }
@@ -324,12 +369,16 @@ public sealed class ThumbnailStore
             });
             if (process == null) return false;
 
-            process.StandardError.ReadToEnd();
+            // Drain stderr asynchronously; a synchronous ReadToEnd() before the
+            // timeout wait blocked forever when FFmpeg hung on a malformed image.
+            var stderrTask = process.StandardError.ReadToEndAsync();
             if (!process.WaitForExit(ConverterTimeoutMs))
             {
                 try { process.Kill(entireProcessTree: true); } catch { }
+                try { stderrTask.Wait(250); } catch { }
                 return false;
             }
+            try { stderrTask.Wait(250); } catch { }
 
             return process.ExitCode == 0 && File.Exists(target) && new FileInfo(target).Length > 0;
         }
