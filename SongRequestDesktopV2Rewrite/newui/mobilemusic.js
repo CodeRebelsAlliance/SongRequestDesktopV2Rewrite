@@ -202,6 +202,7 @@
   var viewAnimTimer = null;
   var nativeMiniVisible = null;
   var nativePlayerExpanded = false;
+  var stateResyncTimer = null;
 
   // First-load veil on the music page. It continues the cinematic launch into
   // the actual Home/Library content instead of showing an empty list.
@@ -284,6 +285,17 @@
     if (nativeMiniVisible === show) return;
     nativeMiniVisible = show;
     send('mobileMiniVisible', { visible: show });
+  }
+
+  function scheduleStateResync() {
+    if (stateResyncTimer) return;
+    stateResyncTimer = setTimeout(function () {
+      stateResyncTimer = null;
+      send('musicPlayerReady');
+      if (currentTab === 'home') loadHomeFeed(false);
+      if (currentTab === 'library') loadLibrary(false);
+      if (currentTab === 'playlist') reloadPlaylist();
+    }, 200);
   }
 
   function focusHomeSearch() {
@@ -2540,10 +2552,8 @@
 
       case 'refresh':
         // Page became visible again after Android paused its JavaScript.
-        send('musicPlayerReady');
-        if (currentTab === 'home') loadHomeFeed(false);
-        if (currentTab === 'library') loadLibrary(false);
-        if (currentTab === 'playlist') reloadPlaylist();
+        // Coalesce with visibilitychange so a tab switch triggers one resync.
+        scheduleStateResync();
         break;
 
       case 'nowPlayingUpdate':
@@ -2948,7 +2958,7 @@
     showBoot();
     // Android pauses the hidden page's JavaScript, so events (including the end
     // of a track) can have been missed. Re-sync the full player/queue state.
-    send('musicPlayerReady');
+    scheduleStateResync();
   });
 
   document.addEventListener('karaokechange', function (event) {

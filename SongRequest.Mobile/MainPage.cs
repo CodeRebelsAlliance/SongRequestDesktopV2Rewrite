@@ -93,6 +93,7 @@ public sealed class MainPage : ContentPage
     private Color _labelColor = ActiveLabel;
     private Color _separatorColor = Color.FromArgb("#3A3642");
     private bool _navHasMini;
+    private bool _navSeparatorShown;
     private bool _nativeMiniVisible;
     private bool _webMiniVisible;
     private bool _webPlayerExpanded;
@@ -888,21 +889,27 @@ public sealed class MainPage : ContentPage
 
     private void UpdatePanelFusion(bool hasMini, bool showNativeSeparator)
     {
+        var separatorVisible = showNativeSeparator && hasMini;
+        if (_navHasMini == hasMini && _navSeparatorShown == separatorVisible)
+            return;
+
         var fromHasMini = _navHasMini;
         _navHasMini = hasMini;
+        _navSeparatorShown = separatorVisible;
 
         var fromTop = fromHasMini ? 0 : PanelCornerRadius;
         var toTop = hasMini ? 0 : PanelCornerRadius;
-        var fromBottom = PanelCornerRadius;
         var toBottom = PanelCornerRadius;
-        var fromTopMargin = fromHasMini ? 0 : PanelMargin;
         var toTopMargin = hasMini ? 0 : PanelMargin;
 
-        var separatorVisible = showNativeSeparator && hasMini;
+        // Margin changes are layout changes: apply once, never per animation
+        // frame, so the WebView is not remeasured while a tab/player transition
+        // is running. Only the corner shape/separator are animated.
+        _navBar.Margin = new Thickness(PanelMargin, toTopMargin, PanelMargin, PanelMargin);
+
         if (!CanAnimate)
         {
             _navShape.CornerRadius = new CornerRadius(toTop, toTop, toBottom, toBottom);
-            _navBar.Margin = new Thickness(PanelMargin, toTopMargin, PanelMargin, PanelMargin);
             _navSeparator.IsVisible = separatorVisible;
             _navSeparator.Opacity = separatorVisible ? 1 : 0;
             return;
@@ -912,17 +919,13 @@ public sealed class MainPage : ContentPage
         if (Math.Abs(fromTop - toTop) < 0.01)
         {
             _navShape.CornerRadius = new CornerRadius(toTop, toTop, toBottom, toBottom);
-            _navBar.Margin = new Thickness(PanelMargin, toTopMargin, PanelMargin, PanelMargin);
         }
         else
         {
             new Animation(t =>
             {
                 var top = fromTop + (toTop - fromTop) * t;
-                var bottom = fromBottom + (toBottom - fromBottom) * t;
-                var topMargin = fromTopMargin + (toTopMargin - fromTopMargin) * t;
-                _navShape.CornerRadius = new CornerRadius(top, top, bottom, bottom);
-                _navBar.Margin = new Thickness(PanelMargin, topMargin, PanelMargin, PanelMargin);
+                _navShape.CornerRadius = new CornerRadius(top, top, toBottom, toBottom);
             }, 0, 1).Commit(this, "navshape", 16, 260, Easing.CubicInOut);
         }
 

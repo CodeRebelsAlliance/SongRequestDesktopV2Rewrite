@@ -39,8 +39,12 @@ public sealed class AppHost : IDisposable
         Host = new HeadlessHost { NewUiRef = Shell };
         Host.Music.InvokeOnUi = RunOnUi;
         Host.Music.OutputDeviceNumber = ConfigService.Instance.Current?.AudioOutputDeviceNumber ?? -1;
-        Host.Music.NowPlayingChanged += song => UpdateNativeMini(song, Host.Music.IsPlayingOrPreparing);
-        Host.Music.PlayStateChanged += _ => UpdateNativeMini(Host.Music.CurrentSong, Host.Music.IsPlayingOrPreparing);
+        Host.Music.NowPlayingChanged += song =>
+        {
+            _miniCurrentSong = song;
+            UpdateNativeMini(song, Host.Music.IsPlayingOrPreparing);
+        };
+        Host.Music.PlayStateChanged += _ => UpdateNativeMini(_miniCurrentSong ?? Host.Music.CurrentSong, Host.Music.IsPlayingOrPreparing);
         PlayerSession = new PlayerSessionService(Host.Music);
 
         Interop = new YoutubeFormInterop(Host, Host.YoutubeService)
@@ -167,11 +171,16 @@ public sealed class AppHost : IDisposable
     private string? _miniSongPath;
     private string? _miniThumbnail;
     private string? _miniThumbnailTriedPath;
+    private Song? _miniCurrentSong;
 
     private void UpdateNativeMini(Song? song, bool playing)
     {
         if (song == null)
         {
+            _miniCurrentSong = null;
+            _miniSongPath = null;
+            _miniThumbnail = null;
+            _miniThumbnailTriedPath = null;
             _page.UpdateMiniPlayer(null, null, false, null);
             return;
         }

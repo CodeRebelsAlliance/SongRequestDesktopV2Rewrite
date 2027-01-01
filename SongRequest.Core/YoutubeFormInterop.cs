@@ -2585,20 +2585,55 @@ public partial class YoutubeFormInterop
             }
             catch { }
 
-            var thumb = GetThumbnailForSongPath(current.songPath);
-            if (thumb != null)
-                data["thumbnail"] = thumb;
-
-            // Library-enriched audio quality metadata
+            LibrarySong? libSong = null;
             if (!string.IsNullOrEmpty(current.songPath))
             {
-                var libSong = _libraryService.Data.Songs.FirstOrDefault(s => string.Equals(s.FilePath, current.songPath, StringComparison.OrdinalIgnoreCase));
-                if (libSong != null)
+                libSong = _libraryService.Data.Songs.FirstOrDefault(s => string.Equals(s.FilePath, current.songPath, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var thumb = GetReadyThumbnailForSongPath(current.songPath, libSong);
+            if (thumb != null)
+            {
+                data["thumbnail"] = thumb;
+            }
+            else if (!string.IsNullOrEmpty(current.songPath))
+            {
+                // Never block the UI thread on TagLib/artwork conversion while
+                // resuming a tab; resolve the cover in the background and push it
+                // as soon as it is ready (same pattern as the playback tick).
+                var songPath = current.songPath;
+                var libForThumb = libSong;
+                _ = Task.Run(() =>
                 {
-                    var ext = System.IO.Path.GetExtension(current.songPath).TrimStart('.').ToUpperInvariant();
-                    data["fileType"] = ext;
-                    if (libSong.BitrateKbps > 0) data["bitrateKbps"] = libSong.BitrateKbps;
-                }
+                    try
+                    {
+                        var resolved = GetThumbnailForSongPath(songPath, libForThumb, convertInline: true);
+                        if (resolved == null) return;
+                        if (!string.Equals(_currentSongPath, songPath, StringComparison.OrdinalIgnoreCase)) return;
+                        var target = _ytForm.NewUiRef?.MusicPlayerSendMessage;
+                        if (target == null) return;
+                        var update = new Dictionary<string, object>
+                        {
+                            ["thumbnail"] = resolved,
+                            ["currentSongPath"] = songPath
+                        };
+                        target(JsonConvert.SerializeObject(new
+                        {
+                            type = "event",
+                            eventName = "nowPlayingUpdate",
+                            data = update
+                        }));
+                    }
+                    catch { }
+                });
+            }
+
+            // Library-enriched audio quality metadata
+            if (!string.IsNullOrEmpty(current.songPath) && libSong != null)
+            {
+                var ext = System.IO.Path.GetExtension(current.songPath).TrimStart('.').ToUpperInvariant();
+                data["fileType"] = ext;
+                if (libSong.BitrateKbps > 0) data["bitrateKbps"] = libSong.BitrateKbps;
             }
 
             var json = JsonConvert.SerializeObject(new

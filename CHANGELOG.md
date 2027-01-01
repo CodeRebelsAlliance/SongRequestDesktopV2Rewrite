@@ -7,6 +7,41 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.4.3 - 2027-01-01
+
+Mobile stability release fixing the native mini player lagging one track behind
+and removing multi-second stalls when resuming the music page or opening the
+expanded player from another tab.
+
+### Added
+
+- Added regression coverage for the native mini player's current-song tracking,
+  coalesced tab-resume state sync and non-blocking thumbnail resolution.
+- Added a fast cached-artwork path to the music page resume event, with missing
+  artwork resolved asynchronously.
+
+### Changed
+
+- The native mini player now keeps the last song delivered by
+  `NowPlayingChanged`, so play-state updates during a crossfade cannot overwrite
+  it with the outgoing track.
+- Music page refresh and visibility events are coalesced into a single state
+  resync instead of firing duplicate `musicPlayerReady` requests.
+- Resuming the music page no longer runs TagLib artwork extraction on the UI
+  thread.
+- Navigation-bar shape transitions no longer animate layout margins frame by
+  frame; margins are applied once and only the corner shape/separator animate.
+- Product version bumped to **7.4.3**; Android version code updated to **70403**.
+
+### Fixed
+
+- Fixed the Stage, Requests and Board mini player showing the previous song's
+  title, artist, artwork and play state while colours were already current.
+- Fixed switching into the maximized player from Stage or switching between
+  tabs stalling the app for several seconds before becoming responsive.
+
+**Full comparison:** [v7.4.2...v7.4.3](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.4.2...v7.4.3)
+
 ## 7.4.2 - 2027-01-01
 
 Mobile polish release unifying the web and native mini players, fixing their

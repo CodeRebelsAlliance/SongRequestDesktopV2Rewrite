@@ -69,7 +69,7 @@ test('mobile mini player and native navbar fuse with matching corners and theme'
   assert.match(page, /CornerRadius = new CornerRadius\(PanelCornerRadius, PanelCornerRadius, 0, 0\)/);
   assert.match(page, /UpdatePanelFusion/);
   assert.match(page, /_navHasMini/);
-  assert.match(page, /new CornerRadius\(top, top, bottom, bottom\)/);
+  assert.match(page, /new CornerRadius\(top, top, toBottom, toBottom\)/);
   assert.match(page, /_webMiniVisible/);
   assert.match(page, /_navSeparator/);
   // Both panels share the animated song-derived colour animation.
@@ -93,9 +93,20 @@ test('mobile mini player and native navbar fuse with matching corners and theme'
   // Horizontal scrollers keep their inset when snapping.
   assert.match(css, /scroll-padding-left: 16px;/);
   // Native and web mini players stay in sync for preparing playback and panel colours.
-  assert.match(appHost, /PlayStateChanged \+= _ => UpdateNativeMini\(Host\.Music\.CurrentSong, Host\.Music\.IsPlayingOrPreparing\)/);
+  assert.match(appHost, /_miniCurrentSong = song;/);
+  assert.match(appHost, /PlayStateChanged \+= _ => UpdateNativeMini\(_miniCurrentSong \?\? Host\.Music\.CurrentSong, Host\.Music\.IsPlayingOrPreparing\)/);
   assert.match(page, /eventName = "mobileThemeColors",\s*data = new \{ primary, secondary, panel, separator \}/);
   assert.match(js, /applyPanelColors\(data && data\.primary, data && data\.secondary,\s*data && data\.panel, data && data\.separator\);/);
+  // Tab resume coalesces refresh + visibilitychange into one lightweight resync,
+  // and the current-track thumbnail is resolved off the UI thread.
+  assert.match(js, /function scheduleStateResync\(\)/);
+  assert.match(js, /case 'refresh':[\s\S]*?scheduleStateResync\(\);/);
+  assert.match(js, /document\.addEventListener\('visibilitychange', function \(\) \{[\s\S]*?scheduleStateResync\(\);/);
+  const interop = fs.readFileSync(path.join(root, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  assert.match(interop, /GetReadyThumbnailForSongPath\(current\.songPath, libSong\)/);
+  assert.match(interop, /var resolved = GetThumbnailForSongPath\(songPath, libForThumb, convertInline: true\);/);
+  // Margin changes must not be animated per frame (causes WebView relayout lag).
+  assert.doesNotMatch(page, /var topMargin =/);
   assert.match(css, /#mm-mini \{[\s\S]*?border-radius: 20px 20px 0 0;/);
   assert.match(css, /#mm-mini \{[\s\S]*?margin: 8px 8px 0;/);
   assert.match(css, /var\(--mm-panel-bg/);
