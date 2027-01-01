@@ -166,7 +166,11 @@ internal sealed class AndroidAudioSource : IAudioSource, ISampleProvider, IPrelo
     }
 
     public int Read(float[] buffer, int offset, int count)
+        => Read(buffer.AsSpan(offset, count));
+
+    public int Read(Span<float> buffer)
     {
+        int count = buffer.Length;
         if (_disposed || count <= 0) return 0;
         int usable = count - (count % _exposedChannels);
         if (usable <= 0) return 0;
@@ -202,7 +206,7 @@ internal sealed class AndroidAudioSource : IAudioSource, ISampleProvider, IPrelo
 
                 int take = Math.Min(usable - written, _currentCount - _currentOffset);
                 if (take <= 0) break;
-                Array.Copy(_current, _currentOffset, buffer, offset + written, take);
+                _current.AsSpan(_currentOffset, take).CopyTo(buffer.Slice(written, take));
                 _currentOffset += take;
                 written += take;
 
@@ -217,7 +221,7 @@ internal sealed class AndroidAudioSource : IAudioSource, ISampleProvider, IPrelo
 
             if (_volume != 1f)
             {
-                for (int i = 0; i < written; i++) buffer[offset + i] *= _volume;
+                for (int i = 0; i < written; i++) buffer[i] *= _volume;
             }
         }
 
@@ -590,7 +594,11 @@ internal sealed class AndroidAudioSource : IAudioSource, ISampleProvider, IPrelo
         }
 
         public int Read(float[] buffer, int offset, int count)
+            => Read(buffer.AsSpan(offset, count));
+
+        public int Read(Span<float> buffer)
         {
+            int count = buffer.Length;
             if (count <= 0) return 0;
             int channels = Math.Max(1, _channels);
             int usable = count - (count % channels);
@@ -606,7 +614,7 @@ internal sealed class AndroidAudioSource : IAudioSource, ISampleProvider, IPrelo
 
                 int take = Math.Min(usable - written, _currentCount - _currentOffset);
                 if (take <= 0) break;
-                Array.Copy(_current, _currentOffset, buffer, offset + written, take);
+                _current.AsSpan(_currentOffset, take).CopyTo(buffer.Slice(written, take));
                 _currentOffset += take;
                 written += take;
             }
