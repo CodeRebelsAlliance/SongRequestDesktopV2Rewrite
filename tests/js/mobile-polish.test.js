@@ -106,7 +106,7 @@ test('mobile mini player and native navbar fuse with matching corners and theme'
   assert.match(interop, /GetReadyThumbnailForSongPath\(current\.songPath, libSong\)/);
   assert.match(interop, /var resolved = GetThumbnailForSongPath\(songPath, libForThumb, convertInline: true\);/);
   // Margin changes must not be animated per frame (causes WebView relayout lag).
-  assert.doesNotMatch(page, /var topMargin =/);
+  assert.doesNotMatch(page, /fromTopMargin/);
   assert.match(css, /#mm-mini \{[\s\S]*?border-radius: 20px 20px 0 0;/);
   assert.match(css, /#mm-mini \{[\s\S]*?margin: 8px 8px 0;/);
   assert.match(css, /var\(--mm-panel-bg/);
@@ -194,8 +194,8 @@ test('mobile visualization has close button, compact mode switcher and synced st
   assert.match(css, /:root\[data-shell="mobile"\] #viz-fullscreen \{ display: none !important; \}/);
   assert.match(css, /:root\[data-shell="mobile"\] #viz-close \{[\s\S]*?height: 32px;/);
   assert.match(css, /:root\[data-shell="mobile"\] #viz-modes \{[\s\S]*?flex-wrap: nowrap;/);
-  assert.match(css, /:root\[data-shell="mobile"\] \.viz-mode \{[\s\S]*?width: 34px;/);
-  assert.match(css, /:root\[data-shell="mobile"\] \.viz-mode\.active \{[\s\S]*?width: 112px;/);
+  assert.match(css, /:root\[data-shell="mobile"\] \.viz-mode \{[\s\S]*?width: 38px;/);
+  assert.match(css, /:root\[data-shell="mobile"\] \.viz-mode\.active \{[\s\S]*?flex: 1 1 38px;/);
   assert.match(css, /:root\[data-shell="mobile"\] \.viz-mode\.active span \{[\s\S]*?opacity: 1;/);
 
   assert.match(page, /private void UpdateStageTabPresentation\(\)/);

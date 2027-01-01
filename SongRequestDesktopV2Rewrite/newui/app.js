@@ -147,10 +147,19 @@
   // it replaces Photino's shim, after which no host message is ever delivered).
   SongRequestHost.registerHostMessageHandler(handleIncoming);
 
+  function applyRequestPanelColors(data) {
+    var root = document.documentElement;
+    if (data && data.panel) root.style.setProperty('--mr-panel-bg', data.panel);
+    else root.style.removeProperty('--mr-panel-bg');
+    if (data && data.separator) root.style.setProperty('--mr-panel-separator', data.separator);
+    else root.style.removeProperty('--mr-panel-separator');
+  }
+
   function handleEvent(eventName, data) {
     if (eventName === 'refresh') requestRefresh();
     else if (eventName === 'mobileThemeColors') {
       if (window.SongRequestTheme) window.SongRequestTheme.apply(data, 'mr', '#1d1b20', '#26232c');
+      applyRequestPanelColors(data);
     }
     else if (eventName === 'libraryScanProgress') onLibraryScanProgress(data);
     else if (eventName === 'libraryScanCompleted') onLibraryScanCompleted(data);
@@ -291,7 +300,8 @@
   }
 
   function setStatus(msg) {
-    document.getElementById('status-text').textContent = msg;
+    var el = document.getElementById('status-text');
+    if (el) el.textContent = msg;
   }
 
   function log(msg, cls) {

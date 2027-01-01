@@ -559,6 +559,11 @@ public sealed class AppHost : IDisposable
                 result = new { success = true };
                 break;
 
+            case "mobileBottomBarVisible":
+                _page.SetWebBottomBarVisible(request["visible"]?.ToObject<bool>() == true);
+                result = new { success = true };
+                break;
+
             case "stageStatus":
             {
 #if ANDROID

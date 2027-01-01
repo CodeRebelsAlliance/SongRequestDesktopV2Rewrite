@@ -7,6 +7,62 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.6.0 - 2027-01-01
+
+Mobile refinement release adding a shared help-modal system, redesigning the
+Requests experience and its settings sheet, and polishing the visualization
+and bottom dock layouts.
+
+### Added
+
+- Added a shared `SongRequestHelp` mobile help system: registered topics render
+  small question-mark buttons that open a full-screen modal with a top-right
+  close button. Used for Stage panels, player settings and requests settings.
+- Added question-mark help buttons to Stage panels (TV/HDMI link, Zoom,
+  Operating mode, Source) and moved their explanations into modals.
+- Added a **Sort** button to the Requests title bar and a themed sort bottom
+  sheet for the All Songs, Pending and Blacklist lists.
+- Added live exclusion of the native mini player's top rounding when the
+  Requests bottom bar sits above it, so the Requests bar, mini player and
+  navbar fuse into one continuous dock.
+- Added regression tests for the visualization modes/VU/waveform fixes, help
+  system, player settings help, requests settings sheet, sort sheet and dock
+  fusion.
+
+### Changed
+
+- Visualization style switchers now fill the full row width; the active style
+  grows to fill the remaining space while inactive styles stay icon-only.
+- Visualization waveform now renders with horizontal/vertical insets and
+  clamped samples on narrow screens; VU meter labels, percentages and peak dots
+  are aligned to the meter centers.
+- Requests settings are now a themed tabbed bottom sheet matching the app's
+  other sheets, with a scrollable tab row, drag handle and top-right close
+  button. Inline settings explanations were migrated into help modals.
+- Player settings explanations were migrated into help modals, and the Tools
+  card (equalizer, sleep timer, analysis, presentation, visualization, Music
+  Share, announcements) moved up directly below Playback.
+- Requests top area now follows the app's transparent header structure,
+  Refresh and Settings icons match the Home tab order, and list selectors are
+  icon-only until active in one animated row.
+- Requests bottom bar now integrates with the dock: rounded top corners, same
+  outer margin, themed panel surface, separator line, hidden status label and
+  automatically centered badges.
+- Song-derived sheet colours now apply consistently to Requests action, sort
+  and settings sheets and the music page bottom sheet/queue panel.
+- Product version bumped to **7.6.0**; Android version code updated to **70600**.
+
+### Fixed
+
+- Fixed the Requests status bar looking detached from the mini player/navbar
+  and showing a left-aligned status label instead of centered badges.
+- Fixed requests settings and player settings showing explanatory text inline
+  instead of accessible help modals.
+- Fixed visualization waveform clipping and VU meter text/peak-dot misalignment
+  on thin mobile screens.
+
+**Full comparison:** [v7.5.0...v7.6.0](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.5.0...v7.6.0)
+
 ## 7.5.0 - 2027-01-01
 
 Mobile navigation and discovery release: better search ordering, Autopilot-aware

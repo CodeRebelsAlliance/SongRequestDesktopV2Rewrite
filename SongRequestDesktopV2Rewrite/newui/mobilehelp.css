@@ -1,0 +1,157 @@
+/* Shared full-screen help modal used by the mobile stage, requests and player
+   settings pages. Theme variables fall back through the per-page tokens so the
+   modal follows the current song-derived palette. */
+
+.sr-help-btn {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--mm-muted, var(--mr-muted, var(--ms-muted, var(--vz-muted, #a9a4b3))));
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+.sr-help-btn:active {
+  transform: scale(0.92);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--mm-text, var(--mr-text, var(--ms-text, var(--vz-text, #ece7f0))));
+}
+.sr-help-btn i { pointer-events: none; }
+
+.sr-help-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  background: var(--mm-bg, var(--mr-bg, var(--ms-bg, var(--vz-bg, #121212))));
+  color: var(--mm-text, var(--mr-text, var(--ms-text, var(--vz-text, #ece7f0))));
+  font-family: 'Segoe UI', system-ui, -apple-system, 'Roboto', sans-serif;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+.sr-help-overlay[hidden] { display: none !important; }
+.sr-help-overlay.is-open { opacity: 1; }
+
+.sr-help-panel {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sr-help-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 8px;
+}
+
+.sr-help-title-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sr-help-title-icon {
+  color: var(--mm-primary, var(--mr-primary, var(--ms-primary, var(--vz-primary, #d0bcff))));
+  font-size: 18px;
+  flex-shrink: 0;
+}
+#sr-help-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sr-help-close {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 15px;
+  padding: 0;
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+.sr-help-close:active { transform: scale(0.94); background: rgba(255, 255, 255, 0.14); }
+
+.sr-help-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 6px 16px calc(24px + env(safe-area-inset-bottom));
+  overscroll-behavior: contain;
+}
+
+.sr-help-summary {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--mm-muted, var(--mr-muted, var(--ms-muted, var(--vz-muted, #a9a4b3))));
+}
+
+.sr-help-card {
+  margin-bottom: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--mm-surface, var(--mr-surface, var(--ms-surface, var(--vz-surface, #1d1b20))));
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.sr-help-card h3 {
+  margin: 0 0 7px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--mm-text, var(--mr-text, var(--ms-text, var(--vz-text, #ece7f0))));
+}
+.sr-help-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--mm-muted, var(--mr-muted, var(--ms-muted, var(--vz-muted, #a9a4b3))));
+}
+.sr-help-card p + ul { margin-top: 8px; }
+.sr-help-card ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sr-help-card li {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--mm-muted, var(--mr-muted, var(--ms-muted, var(--vz-muted, #a9a4b3))));
+}
+.sr-help-card li::marker {
+  color: var(--mm-primary, var(--mr-primary, var(--ms-primary, var(--vz-primary, #d0bcff))));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sr-help-overlay,
+  .sr-help-btn,
+  .sr-help-close { transition: none; }
+}

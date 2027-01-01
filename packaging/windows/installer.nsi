@@ -25,16 +25,16 @@ SetCompressorDictSize 64
 !include "FileFunc.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "7.5.0"
+  !define APP_VERSION "7.6.0"
 !endif
 !ifndef APP_VERSION_QUAD
-  !define APP_VERSION_QUAD "7.5.0.0"
+  !define APP_VERSION_QUAD "7.6.0.0"
 !endif
 !ifndef VERSION_MAJOR
   !define VERSION_MAJOR 7
 !endif
 !ifndef VERSION_MINOR
-  !define VERSION_MINOR 5
+  !define VERSION_MINOR 6
 !endif
 !ifndef INSTALL_DATE
   !define INSTALL_DATE "20270101"

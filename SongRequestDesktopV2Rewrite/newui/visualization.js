@@ -335,46 +335,59 @@
 
   function renderWaveform(w, h) {
     const mono = _mono;
+    // Leave a small inset so the 2 px stroke is never clipped by narrow phone
+    // screens, and keep headroom above/below the waveform.
+    const padX = Math.max(8, Math.min(18, w * 0.05));
+    const plotW = Math.max(1, w - padX * 2);
     const centerY = h / 2;
-    const amp = h * 0.45;
+    const amp = Math.max(1, Math.min(h * 0.42, h / 2 - 12));
+    const clamp = (v) => Math.max(-1, Math.min(1, v));
+
     ctx.strokeStyle = 'rgba(120,120,120,0.3)';
     ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, centerY); ctx.lineTo(w, centerY); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(padX, centerY); ctx.lineTo(w - padX, centerY); ctx.stroke();
 
     if (mono.length === 0) return;
 
     ctx.strokeStyle = '#5b8def';
     ctx.lineWidth = 2;
     ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     ctx.beginPath();
 
-    if (mono.length >= w) {
+    if (mono.length >= plotW) {
       // More samples than columns: draw the min/max envelope of each column so the
       // shape stays readable instead of aliasing into noise.
-      const per = mono.length / w;
-      for (let x = 0; x < w; x++) {
-        const from = Math.floor(x * per);
-        const to = Math.min(mono.length, Math.max(from + 1, Math.floor((x + 1) * per)));
+      const columns = Math.max(1, Math.round(plotW));
+      const per = mono.length / columns;
+      for (let col = 0; col < columns; col++) {
+        const x = padX + (columns <= 1 ? 0 : (col / (columns - 1)) * plotW);
+        const from = Math.floor(col * per);
+        const to = Math.min(mono.length, Math.max(from + 1, Math.floor((col + 1) * per)));
         let lo = 1, hi = -1;
         for (let i = from; i < to; i++) {
-          const v = mono[i];
+          const v = clamp(mono[i]);
           if (v < lo) lo = v;
           if (v > hi) hi = v;
         }
+        if (lo > hi) { lo = 0; hi = 0; }
         ctx.moveTo(x, centerY - hi * amp);
         ctx.lineTo(x, centerY - lo * amp);
       }
     } else {
       // Fewer samples than columns: stretch the buffer across the whole width
       // (the old code stopped at the buffer length and drew only half of it).
-      for (let x = 0; x < w; x++) {
-        const v = viz.sampleAt(mono, viz.sampleIndexForColumn(x, w, mono.length));
+      const columns = Math.max(2, Math.round(plotW));
+      for (let col = 0; col < columns; col++) {
+        const x = padX + (col / (columns - 1)) * plotW;
+        const v = clamp(viz.sampleAt(mono, viz.sampleIndexForColumn(col, columns, mono.length)));
         const y = centerY - v * amp;
-        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        if (col === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
     }
 
     ctx.stroke();
+    ctx.lineCap = 'butt';
   }
 
   function renderCircular(w, h) {
@@ -410,12 +423,24 @@
     const lLevel = Math.max(0, (ldb + 60) / 60);
     const rLevel = Math.max(0, (rdb + 60) / 60);
 
-    const meterW = w * 0.7, meterH = 60, spacing = 40;
-    const startX = (w - meterW) / 2;
-    drawMeter(startX, h / 2 - meterH - spacing / 2, meterW, meterH, lLevel, 'L');
-    drawMeter(startX, h / 2 + spacing / 2, meterW, meterH, rLevel, 'R');
-    drawPeak(startX + meterW + 20, h / 2 - meterH - spacing / 2 + 15, left);
-    drawPeak(startX + meterW + 20, h / 2 + spacing / 2 + 15, right);
+    const sidePad = Math.max(10, Math.min(24, w * 0.04));
+    const labelW = 24;
+    const meterH = Math.max(32, Math.min(62, h * 0.14));
+    const spacing = Math.max(18, Math.round(meterH * 0.55));
+    const blockH = meterH * 2 + spacing;
+    const top = Math.max(sidePad, (h - blockH) / 2);
+    const dotR = Math.max(7, Math.min(12, meterH * 0.2));
+    const dotGap = 14;
+    const meterX = sidePad + labelW;
+    const rightReserve = dotR * 2 + dotGap + sidePad;
+    const meterW = Math.max(24, Math.min(w - meterX - rightReserve, 480));
+    const meterY1 = top;
+    const meterY2 = top + meterH + spacing;
+
+    drawMeter(meterX, meterY1, meterW, meterH, lLevel, 'L');
+    drawMeter(meterX, meterY2, meterW, meterH, rLevel, 'R');
+    drawPeak(meterX + meterW + dotGap + dotR, meterY1 + meterH / 2, left, dotR);
+    drawPeak(meterX + meterW + dotGap + dotR, meterY2 + meterH / 2, right, dotR);
   }
 
   function drawMeter(x, y, w, h, level, label) {
@@ -431,19 +456,22 @@
       roundRect(x, y, bw, h, 8); ctx.fill();
     }
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 20px Segoe UI, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold ' + Math.max(12, Math.min(18, Math.round(h * 0.36))) + 'px Segoe UI, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(label, x - 12, y + h / 2 + 7);
+    ctx.fillText(label, x - 9, y + h / 2);
     ctx.textAlign = 'center';
-    ctx.font = 'bold 14px Segoe UI, sans-serif';
-    ctx.fillText(Math.round(level * 100) + '%', x + w / 2, y + h / 2 + 5);
+    ctx.font = 'bold ' + Math.max(11, Math.min(14, Math.round(h * 0.28))) + 'px Segoe UI, sans-serif';
+    ctx.fillText(Math.round(level * 100) + '%', x + w / 2, y + h / 2);
     ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
   }
 
-  function drawPeak(x, y, level) {
+  function drawPeak(x, y, level, radius) {
+    const r = radius || 12;
     ctx.fillStyle = level > 0.9 ? '#e74c3c' : level > 0.7 ? '#ffc107' : '#4caf50';
     ctx.globalAlpha = Math.min(1, level * 2);
-    ctx.beginPath(); ctx.arc(x + 15, y, 15, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
   }
 

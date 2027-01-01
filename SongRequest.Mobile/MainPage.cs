@@ -63,6 +63,7 @@ public sealed class MainPage : ContentPage
     private readonly Border _navBar;
     private readonly BoxView _navSeparator;
     private readonly RoundRectangle _navShape;
+    private readonly RoundRectangle _miniShape;
     private readonly Border _miniPlayer;
     private readonly Image _miniArt;
     private readonly Label _miniTitle;
@@ -96,6 +97,8 @@ public sealed class MainPage : ContentPage
     private bool _navSeparatorShown;
     private bool _nativeMiniVisible;
     private bool _webMiniVisible;
+    private bool _webBottomBarVisible;
+    private bool _miniFusedAbove;
     private bool _webPlayerExpanded;
     private int _miniVisibilityGeneration;
     private string? _themePrimary;
@@ -228,6 +231,10 @@ public sealed class MainPage : ContentPage
         miniGrid.Add(_miniPlay, 2, 0);
         miniGrid.Add(_miniNext, 3, 0);
 
+        _miniShape = new RoundRectangle
+        {
+            CornerRadius = new CornerRadius(PanelCornerRadius, PanelCornerRadius, 0, 0)
+        };
         _miniPlayer = new Border
         {
             IsVisible = false,
@@ -237,11 +244,9 @@ public sealed class MainPage : ContentPage
             StrokeThickness = 0,
             Stroke = Colors.Transparent,
             // Rounded top corners, sharp bottom corners: the mini player fuses
-            // into the navigation bar below it (which has the matching top edge).
-            StrokeShape = new RoundRectangle
-            {
-                CornerRadius = new CornerRadius(PanelCornerRadius, PanelCornerRadius, 0, 0)
-            },
+            // into the navigation bar below it. When a web page supplies its own
+            // bottom bar above it, the top corners become sharp to join that bar.
+            StrokeShape = _miniShape,
             BackgroundColor = SurfaceContainer,
             Content = miniGrid,
         };
@@ -812,14 +817,29 @@ public sealed class MainPage : ContentPage
     {
         var showChrome = _navigationVisible && !_immersive && !IsPlayerExpanded;
         var onMusicPage = string.Equals(_currentFile, MobileMusicFile, StringComparison.Ordinal);
+        var onRequestsPage = string.Equals(_currentFile, MobileRequestsFile, StringComparison.Ordinal);
+        var showWebBottomBar = showChrome && onRequestsPage && _webBottomBarVisible;
         var showNativeMini = showChrome && _miniHasSong && !onMusicPage;
+        UpdateNativeMiniFusion(showNativeMini, showWebBottomBar);
         SetNativeMiniVisible(showNativeMini);
 
         // The web music page draws its own mini player at the bottom of the
-        // web view, directly above the native navigation bar. Both variants
-        // fuse with that bar and are laid out from one shared state.
+        // web view, directly above the native navigation bar. The requests page
+        // draws a fused bottom bar there too. Both variants join the native dock
+        // and share one continuous outer shape.
         var showWebMini = showChrome && onMusicPage && _webMiniVisible;
-        UpdatePanelFusion(showNativeMini || showWebMini, showNativeMini);
+        UpdatePanelFusion(showNativeMini || showWebMini || showWebBottomBar, showNativeMini);
+    }
+
+    private void UpdateNativeMiniFusion(bool visible, bool fusedAbove)
+    {
+        if (!visible && !_nativeMiniVisible) return;
+        if (_miniFusedAbove == fusedAbove) return;
+        _miniFusedAbove = fusedAbove;
+        var topRadius = fusedAbove ? 0 : PanelCornerRadius;
+        var topMargin = fusedAbove ? 0 : PanelMargin;
+        _miniShape.CornerRadius = new CornerRadius(topRadius, topRadius, 0, 0);
+        _miniPlayer.Margin = new Thickness(PanelMargin, topMargin, PanelMargin, 0);
     }
 
     private void SetNativeMiniVisible(bool visible)
@@ -1074,6 +1094,23 @@ public sealed class MainPage : ContentPage
 
         if (_webMiniVisible == visible) return;
         _webMiniVisible = visible;
+        UpdateMiniPlayerVisibility();
+    }
+
+    /// <summary>
+    /// Tells the shell that the current web page draws a fused bottom bar (the
+    /// requests status bar), so the native mini player/navbar joins onto it.
+    /// </summary>
+    public void SetWebBottomBarVisible(bool visible)
+    {
+        if (!MainThread.IsMainThread)
+        {
+            MainThread.BeginInvokeOnMainThread(() => SetWebBottomBarVisible(visible));
+            return;
+        }
+
+        if (_webBottomBarVisible == visible) return;
+        _webBottomBarVisible = visible;
         UpdateMiniPlayerVisibility();
     }
 
@@ -1430,18 +1467,7 @@ public sealed class MainPage : ContentPage
 
         // A page created after the last song started still needs the current palette.
         if (_themePrimary != null)
-        {
-            try
-            {
-                view.SendRawMessage(Newtonsoft.Json.JsonConvert.SerializeObject(new
-                {
-                    type = "event",
-                    eventName = "mobileThemeColors",
-                    data = new { primary = _themePrimary, secondary = _themeSecondary }
-                }));
-            }
-            catch { }
-        }
+            BroadcastThemeColors(_themePrimary, _themeSecondary);
     }
 
     private HybridWebView EnsureView(string file)

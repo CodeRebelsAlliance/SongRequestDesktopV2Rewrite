@@ -42,6 +42,27 @@
 
     function $(id) { return container.querySelector('#' + id); }
     function val(id) { var e = $(id); return e ? e.value : ''; }
+
+    var mobileHelpEnabled = !!(global.SongRequestHelp &&
+      document.documentElement.getAttribute('data-shell') === 'mobile');
+
+    function helpButton(key, title, description) {
+      if (!mobileHelpEnabled || !global.SongRequestHelp) return '';
+      global.SongRequestHelp.register('player.' + key, {
+        title: title,
+        icon: 'fa-sliders',
+        summary: description
+      });
+      return global.SongRequestHelp.button('player.' + key, 'About ' + title);
+    }
+
+    function labelBody(label, sub, key) {
+      if (mobileHelpEnabled) {
+        return '<span class="ps-label-head"><span>' + esc(label) + '</span>' +
+          helpButton(key, label, sub) + '</span>';
+      }
+      return esc(label) + '<span class="ps-sub">' + esc(sub) + '</span>';
+    }
     function checked(id) { var e = $(id); return !!(e && e.checked); }
     function set(id, value) { var e = $(id); if (e) e.value = value == null ? '' : value; }
     function check(id, value) { var e = $(id); if (e) e.checked = !!value; }
@@ -188,9 +209,21 @@
         '</section>' +
 
         '<section class="ps-card">' +
+          '<h3><i class="fas fa-toolbox"></i> Tools' + helpButton('tools', 'Tools', 'Quick access to equalizer, sleep timer, track analysis and the player presentation tools.') + '</h3>' +
+          '<div class="ps-btn-row">' +
+            '<button class="ps-btn" data-ps-action="equalizer"><i class="fas fa-sliders"></i> Equalizer</button>' +
+            '<button class="ps-btn" data-ps-action="sleep"><i class="fas fa-moon"></i> Sleep timer</button>' +
+            '<button class="ps-btn" data-ps-action="analysis"><i class="fas fa-chart-line"></i> Analyse current track</button>' +
+            '<button class="ps-btn" data-ps-action="presentation"><i class="fas fa-tv"></i> Presentation</button>' +
+            '<button class="ps-btn" data-ps-action="visualization"><i class="fas fa-wave-square"></i> Visualization</button>' +
+            '<button class="ps-btn" data-ps-action="share"><i class="fas fa-tower-broadcast"></i> Music Share</button>' +
+            '<button class="ps-btn" data-ps-action="announcements"><i class="fas fa-microphone"></i> Announcements</button>' +
+          '</div>' +
+        '</section>' +
+
+        '<section class="ps-card">' +
           '<h3><i class="fas fa-align-left"></i> Lyrics</h3>' +
-          '<div class="ps-row"><div class="ps-label">Text size' +
-            '<span class="ps-sub">Applied to the player, presentation and mobile lyrics</span></div>' +
+          '<div class="ps-row"><div class="ps-label">' + labelBody('Text size', 'Applied to the player, presentation and mobile lyrics', 'lyrics-size') + '</div>' +
             '<button class="ps-btn" id="ps-lyrics-down" aria-label="Smaller lyrics"><i class="fas fa-minus"></i></button>' +
             '<span class="ps-value" id="ps-lyrics-value">' + Math.round((cfg.lyricsFontScale || 1) * 100) + '%</span>' +
             '<button class="ps-btn" id="ps-lyrics-up" aria-label="Larger lyrics"><i class="fas fa-plus"></i></button>' +
@@ -201,21 +234,15 @@
 
         '<section class="ps-card">' +
           '<h3><i class="fas fa-headphones"></i> Audio output</h3>' +
-          '<div class="ps-row"><div class="ps-label">Output device' +
-            '<span class="ps-sub">Used for the current and next tracks</span></div>' +
+          '<div class="ps-row"><div class="ps-label">' + labelBody('Output device', 'Used for the current and next tracks', 'output-device') + '</div>' +
             '<select id="ps-device">' + (deviceOptions || '<option value="-1">System default</option>') + '</select></div>' +
-          '<div class="ps-btn-row">' +
-            '<button class="ps-btn" data-ps-action="equalizer"><i class="fas fa-sliders"></i> Equalizer</button>' +
-            '<button class="ps-btn" data-ps-action="sleep"><i class="fas fa-moon"></i> Sleep timer</button>' +
-            '<button class="ps-btn" data-ps-action="analysis"><i class="fas fa-chart-line"></i> Analyse current track</button>' +
-          '</div>' +
         '</section>' +
 
         '<section class="ps-card ps-ai-card' + (cfg.enhancedVocalRemoval ? ' is-active' : '') + '" id="ps-ai-card">' +
           '<h3><i class="fas fa-wand-magic-sparkles"></i> Enhanced vocal removal <span class="ps-value">AI</span></h3>' +
           rowCheck('ps-ai-toggle', 'Use a local AI model for karaoke separation', 'Runs on this device; no audio is uploaded', cfg.enhancedVocalRemoval === true) +
           '<div class="ps-note" id="ps-ai-engine">Checking models…</div>' +
-          '<div class="ps-row"><div class="ps-label">Model<span class="ps-sub">Fast models are best on older devices</span></div>' +
+          '<div class="ps-row"><div class="ps-label">' + labelBody('Model', 'Fast models are best on older devices', 'ai-model') + '</div>' +
             '<select id="ps-ai-model"></select></div>' +
           '<div class="ps-note" id="ps-ai-info"></div>' +
           '<div class="ps-btn-row">' +
@@ -248,8 +275,8 @@
         '</section>' +
 
         '<section class="ps-card">' +
-          '<h3><i class="fas fa-globe"></i> Online metadata sources</h3>' +
-          '<div class="ps-note">Used by Edit Metadata → Identify and artwork lookup. No audio is uploaded.</div>' +
+          '<h3><i class="fas fa-globe"></i> Online metadata sources' +
+            helpButton('metadata', 'Online metadata sources', 'Used by Edit Metadata → Identify and artwork lookup. No audio is uploaded.') + '</h3>' +
           rowCheck('ps-prov-mb', 'MusicBrainz', 'Open music encyclopedia', cfg.metadataProviderMusicBrainz !== false) +
           rowCheck('ps-prov-itunes', 'iTunes', 'Apple catalogue and artwork', cfg.metadataProviderITunes !== false) +
           rowCheck('ps-prov-deezer', 'Deezer', 'Deezer catalogue and artwork', cfg.metadataProviderDeezer !== false) +
@@ -260,18 +287,10 @@
             esc(cfg.acoustIdApiKey || '') + '"><button class="ps-btn" id="ps-acoustid-save">Save key</button></div>' +
           '<div class="ps-key-row"><input id="ps-discogs-token" type="password" placeholder="Discogs personal token (optional)" value="' +
             esc(cfg.discogsToken || '') + '"><button class="ps-btn" id="ps-discogs-save">Save token</button></div>' +
-          '<div class="ps-priority-title">Lookup priority <span class="ps-sub">First provider wins when a confident match is found</span></div>' +
+          '<div class="ps-priority-title">Lookup priority' +
+            (mobileHelpEnabled ? helpButton('metadata-priority', 'Lookup priority', 'First provider wins when a confident match is found.') :
+              ' <span class="ps-sub">First provider wins when a confident match is found</span>') + '</div>' +
           '<div id="ps-provider-priority" class="ps-priority"></div>' +
-        '</section>' +
-
-        '<section class="ps-card">' +
-          '<h3><i class="fas fa-toolbox"></i> Tools</h3>' +
-          '<div class="ps-btn-row">' +
-            '<button class="ps-btn" data-ps-action="presentation"><i class="fas fa-tv"></i> Presentation</button>' +
-            '<button class="ps-btn" data-ps-action="visualization"><i class="fas fa-wave-square"></i> Visualization</button>' +
-            '<button class="ps-btn" data-ps-action="share"><i class="fas fa-tower-broadcast"></i> Music Share</button>' +
-            '<button class="ps-btn" data-ps-action="announcements"><i class="fas fa-microphone"></i> Announcements</button>' +
-          '</div>' +
         '</section>';
 
       wire();
@@ -287,15 +306,13 @@
     }
 
     function rowRange(id, label, sub, value, min, max, step, display) {
-      return '<div class="ps-row"><div class="ps-label">' + esc(label) +
-        '<span class="ps-sub">' + esc(sub) + '</span></div>' +
+      return '<div class="ps-row"><div class="ps-label">' + labelBody(label, sub, id) + '</div>' +
         '<input type="range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + value + '">' +
         '<span class="ps-value" id="' + id + '-value">' + esc(display) + '</span></div>';
     }
 
     function rowSelect(id, label, sub, value, options) {
-      var html = '<div class="ps-row"><div class="ps-label">' + esc(label) +
-        '<span class="ps-sub">' + esc(sub) + '</span></div>' +
+      var html = '<div class="ps-row"><div class="ps-label">' + labelBody(label, sub, id) + '</div>' +
         '<select id="' + id + '" class="ps-select">';
       for (var i = 0; i < options.length; i++) {
         var option = options[i];
@@ -306,8 +323,10 @@
     }
 
     function rowCheck(id, label, sub, value) {
-      return '<label class="ps-check"><input type="checkbox" id="' + id + '"' + (value ? ' checked' : '') + '>' +
-        '<span>' + esc(label) + '<span class="ps-sub">' + esc(sub) + '</span></span></label>';
+      var help = helpButton(id, label, sub);
+      return '<div class="ps-check-row"><label class="ps-check"><input type="checkbox" id="' + id + '"' + (value ? ' checked' : '') + '>' +
+        '<span>' + esc(label) + (mobileHelpEnabled ? '' : '<span class="ps-sub">' + esc(sub) + '</span>') + '</span></label>' +
+        help + '</div>';
     }
 
     function updateLyricsValue() {

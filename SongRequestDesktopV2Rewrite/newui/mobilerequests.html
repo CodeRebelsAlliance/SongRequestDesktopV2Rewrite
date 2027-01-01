@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
 <link rel="stylesheet" href="mobilerequests.css">
+<link rel="stylesheet" href="mobilehelp.css">
 </head>
 <body>
 <div id="app">
@@ -28,8 +29,9 @@
       <button id="btn-submit" class="top-btn"><i class="fas fa-plus-circle"></i> Submit Song</button>
       <button id="btn-music-player" class="top-btn"><i class="fas fa-music"></i> Music Player</button>
       <button id="btn-soundboard" class="top-btn"><i class="fas fa-volume-up"></i> Soundboard</button>
-      <button id="btn-settings" class="top-btn"><i class="fas fa-cog"></i> Settings</button>
+      <button id="btn-sort" class="top-btn" aria-label="Sort current list" title="Sort"><i class="fas fa-arrow-down-wide-short"></i> Sort</button>
       <button id="btn-refresh" class="top-btn"><i class="fas fa-sync-alt"></i> Refresh</button>
+      <button id="btn-settings" class="top-btn"><i class="fas fa-cog"></i> Settings</button>
       <button id="btn-quit" class="top-btn top-btn-quit" title="Quit SongRequest"><i class="fas fa-power-off"></i> Quit</button>
     </div>
   </div>
@@ -126,6 +128,13 @@
     </div>
   </div>
 </div>
+<div id="mr-sort-scrim" class="mr-sort-scrim" hidden></div>
+<div id="mr-sort-sheet" class="mr-sort-sheet" hidden aria-label="Sort options">
+  <div class="mr-sheet-handle" aria-hidden="true"></div>
+  <div class="mr-sheet-title" id="mr-sort-title">Sort</div>
+  <div id="mr-sort-options" class="mr-sort-options"></div>
+</div>
+
 <div id="modal-overlay" class="modal-overlay" style="display:none">
   <div class="modal">
     <div class="modal-header">
@@ -275,6 +284,7 @@
 </div>
 <div id="settings-modal" class="modal-overlay" style="display:none">
   <div class="modal" style="width:900px;max-width:95vw;max-height:90vh;display:flex;flex-direction:column">
+    <div class="mr-sheet-handle mr-settings-handle" aria-hidden="true"></div>
     <div class="modal-header">
       <span><i class="fas fa-cog"></i> Settings</span>
       <button class="modal-close" id="btn-settings-close"><i class="fas fa-times"></i></button>
@@ -710,6 +720,7 @@
 <script src="hostbridge.js"></script>
 <script src="markdown.js"></script>
 <script src="mobiletheme.js"></script>
+<script src="mobilehelp.js"></script>
 <script src="app.js"></script>
 <script src="mobilerequests.js"></script>
 </body>

@@ -184,3 +184,18 @@ html[data-shell="mobile"] .ps-row input[type="range"] { width: 100%; }
 html[data-shell="mobile"] .ps-row select,
 html[data-shell="mobile"] .ps-row input[type="number"],
 html[data-shell="mobile"] .ps-row input[type="text"] { max-width: none; flex: 1; }
+
+/* Help buttons replace inline setting descriptions on mobile. */
+.ps-label-head { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ps-label-head .sr-help-btn { width: 26px; height: 26px; flex-basis: 26px; font-size: 11px; }
+.ps-check-row { display: flex; align-items: center; gap: 8px; }
+.ps-check-row .ps-check { flex: 1; min-width: 0; padding: 7px 0; }
+.ps-check-row .sr-help-btn { width: 26px; height: 26px; flex-basis: 26px; font-size: 11px; }
+.ps-card h3 .sr-help-btn,
+.ps-priority-title .sr-help-btn { width: 26px; height: 26px; flex-basis: 26px; font-size: 11px; margin-left: auto; }
+.ps-priority-title { display: flex; align-items: center; gap: 6px; }
+
+html[data-shell="mobile"] .ps-card {
+  background: var(--mm-panel-bg, var(--mm-surface-2, #26232c));
+  border-color: var(--mm-outline, #35323b);
+}

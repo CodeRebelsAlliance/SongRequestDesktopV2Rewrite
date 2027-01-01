@@ -3,6 +3,44 @@
 
   function $(id) { return document.getElementById(id); }
 
+  if (window.SongRequestHelp) {
+    window.SongRequestHelp.register('stage.link', {
+      title: 'TV / HDMI link',
+      icon: 'fa-tv',
+      summary: 'Send the presentation to a TV browser, a projector or an HDMI display.',
+      sections: [
+        { title: 'Start and stop', text: 'Start stage publishes a local link on this network and shows a QR code. Stop stage shuts the server down for connected TV browsers.' },
+        { title: 'Connect a screen', text: 'Open the copied link in a browser on a TV, smart display or another computer, or connect a monitor over HDMI/USB-C. The phone preview follows the same presentation.' },
+        { title: 'Copy link', text: 'Copy puts the stage URL on the clipboard so you can open it on another device without scanning the QR code.' }
+      ]
+    });
+    window.SongRequestHelp.register('stage.zoom', {
+      title: 'Zoom',
+      icon: 'fa-magnifying-glass-plus',
+      summary: 'Scales the presentation on the TV and the HDMI mirror while the phone preview follows the same zoom.',
+      sections: [
+        { title: 'Adjusting', text: 'Use the minus and plus buttons to change the zoom between 50% and 200%. The value is shared with every connected stage screen.' }
+      ]
+    });
+    window.SongRequestHelp.register('stage.mode', {
+      title: 'Operating mode',
+      icon: 'fa-arrows-rotate',
+      summary: 'Switches the whole app to a different workflow for this session.',
+      sections: [
+        { title: 'Instant switch', text: 'Choose Requests, Music, Share or Board. The navigation, pages and startup workflow switch immediately without restarting the app.' }
+      ]
+    });
+    window.SongRequestHelp.register('stage.source', {
+      title: 'Source',
+      icon: 'fa-tower-broadcast',
+      summary: 'Selects what the stage and TV screen show.',
+      sections: [
+        { title: 'Player', text: 'Shows the music player presentation: current track, artwork, lyrics, queue and requests.' },
+        { title: 'Music Share', text: 'Shows the Music Share session view so guests can follow or listen along.' }
+      ]
+    });
+  }
+
   function toast(message, type) {
     var host = $('ms-toasts');
     if (!host) {

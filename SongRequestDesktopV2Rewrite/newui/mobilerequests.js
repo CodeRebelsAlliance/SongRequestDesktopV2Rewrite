@@ -21,6 +21,9 @@
     setupTabs();
     setupModalPages();
     setupActionSheet();
+    setupSortSheet();
+    setupSettingsHelp();
+    notifyBottomBar();
     enhanceCards();
 
     // app.js replaces list children on every refresh: enhance the new cards.
@@ -57,6 +60,7 @@
   // ── Modal overlays → full-screen pages ───────────────────
   function setupModalPages() {
     document.querySelectorAll('.modal-overlay').forEach(function (overlay) {
+      if (overlay.id === 'settings-modal') return;
       var modal = overlay.querySelector('.modal');
       var header = overlay.querySelector('.modal-header');
       if (!modal || !header) return;
@@ -75,6 +79,158 @@
       back.innerHTML = '<i class="fas fa-arrow-left"></i>';
       back.addEventListener('click', function () { close.click(); });
       header.insertBefore(back, header.firstChild);
+    });
+  }
+
+  // ── Shell integration ────────────────────────────────────
+  function sendShell(method, params) {
+    try {
+      var message = Object.assign({ type: 'request', id: 0, method: method }, params || {});
+      SongRequestHost.sendToHost(JSON.stringify(message));
+    } catch (_) { }
+  }
+
+  function notifyBottomBar() {
+    // The native shell fuses its mini player / navbar with this page's bottom
+    // bar (rounded top on the bar, sharp top on the element below it).
+    sendShell('mobileBottomBarVisible', { visible: true });
+  }
+
+  // ── Sort sheet ───────────────────────────────────────────
+  var sortScrim, sortSheet, sortOptions, sortTitle;
+  var SORT_ICONS = {
+    date: 'fas fa-clock',
+    title: 'fas fa-font',
+    creator: 'fas fa-user'
+  };
+
+  function activeListName() {
+    var tab = document.querySelector('#tabbar .tab-btn.active');
+    return tab ? tab.dataset.tab : 'all-songs';
+  }
+
+  function sortButtonVisible() {
+    var button = document.getElementById('btn-sort');
+    if (!button) return;
+    var list = activeListName();
+    button.hidden = list !== 'all-songs' && list !== 'pending' && list !== 'blacklist';
+  }
+
+  function setupSortSheet() {
+    sortScrim = document.getElementById('mr-sort-scrim');
+    sortSheet = document.getElementById('mr-sort-sheet');
+    sortOptions = document.getElementById('mr-sort-options');
+    sortTitle = document.getElementById('mr-sort-title');
+    var sortButton = document.getElementById('btn-sort');
+    if (!sortScrim || !sortSheet || !sortOptions || !sortButton) return;
+
+    sortButton.addEventListener('click', openSortSheet);
+    sortScrim.addEventListener('click', closeSortSheet);
+    document.querySelectorAll('#tabbar .tab-btn').forEach(function (button) {
+      button.addEventListener('click', function () {
+        setTimeout(sortButtonVisible, 0);
+      });
+    });
+    sortButtonVisible();
+  }
+
+  function openSortSheet() {
+    var list = activeListName();
+    var select = document.querySelector('.sort-select[data-list="' + list + '"]');
+    if (!select) return;
+    var tab = document.querySelector('#tabbar .tab-btn[data-tab="' + list + '"]');
+    var tabLabel = tab ? (tab.querySelector('span') ? tab.querySelector('span').textContent : list) : list;
+    sortTitle.textContent = 'Sort · ' + tabLabel;
+    sortOptions.innerHTML = '';
+    Array.from(select.options).forEach(function (option) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'mr-sort-option' + (option.value === select.value ? ' is-active' : '');
+      button.dataset.value = option.value;
+      var iconKey = option.value.split('-')[0];
+      var icon = SORT_ICONS[iconKey] || 'fas fa-sort';
+      button.innerHTML = '<i class="' + icon + '"></i><span>' + esc(option.textContent) + '</span>' +
+        '<i class="fas fa-check mr-sort-check"></i>';
+      button.addEventListener('click', function () {
+        if (select.value !== option.value) {
+          select.value = option.value;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        closeSortSheet();
+      });
+      sortOptions.appendChild(button);
+    });
+    sortScrim.hidden = false;
+    sortSheet.hidden = false;
+    requestAnimationFrame(function () {
+      sortScrim.classList.add('is-open');
+      sortSheet.classList.add('is-open');
+    });
+  }
+
+  function closeSortSheet() {
+    if (!sortSheet || sortSheet.hidden) return;
+    sortScrim.classList.remove('is-open');
+    sortSheet.classList.remove('is-open');
+    setTimeout(function () {
+      if (!sortSheet.classList.contains('is-open')) {
+        sortScrim.hidden = true;
+        sortSheet.hidden = true;
+      }
+    }, 280);
+  }
+
+  // ── Settings sheet explanations ──────────────────────────
+  function setupSettingsHelp() {
+    var modal = document.getElementById('settings-modal');
+    if (!modal || !window.SongRequestHelp) return;
+    modal.querySelectorAll('#settings-tabs .settings-tab').forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        setTimeout(function () {
+          try { tab.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }); } catch (_) { }
+        }, 0);
+      });
+    });
+    var cards = modal.querySelectorAll('.settings-card');
+    var index = 0;
+    cards.forEach(function (card) {
+      var titleEl = card.querySelector('.settings-card-title');
+      if (!titleEl) return;
+      var title = (titleEl.textContent || '').replace(/\s+/g, ' ').trim() || 'Setting';
+      var hints = Array.from(card.querySelectorAll('.settings-hint')).filter(function (hint) {
+        if (hint.id) return false;
+        if (hint.closest('.settings-card') !== card) return false;
+        return (hint.textContent || '').trim().length > 0;
+      });
+      if (!hints.length) return;
+
+      var sections = [];
+      var summary = '';
+      hints.forEach(function (hint) {
+        var text = (hint.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text) return;
+        var field = hint.closest('.settings-field');
+        var heading = '';
+        if (field) {
+          var label = Array.prototype.find.call(field.children, function (child) {
+            return child.tagName === 'LABEL';
+          });
+          if (label) heading = (label.textContent || '').replace(/\s+/g, ' ').trim();
+        }
+        if (!heading && !summary) summary = text;
+        else sections.push({ title: heading, text: text });
+        hint.remove();
+      });
+
+      var key = 'requests.settings.' + index++;
+      window.SongRequestHelp.register(key, {
+        title: title,
+        icon: 'fa-cog',
+        summary: summary,
+        sections: sections
+      });
+      titleEl.classList.add('has-help');
+      titleEl.insertAdjacentHTML('beforeend', window.SongRequestHelp.button(key, 'About ' + title));
     });
   }
 

@@ -89,17 +89,18 @@ html, body { height: 100%; overflow: hidden; font-family: 'Segoe UI', Tahoma, Ge
 
 :root[data-shell="mobile"] #viz-modes {
   grid-column: 1 / -1;
+  width: 100%;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   padding-bottom: 2px;
   overflow: hidden;
 }
 
 :root[data-shell="mobile"] .viz-mode {
-  flex: 0 0 auto;
-  width: 34px;
+  flex: 0 0 38px;
+  width: 38px;
   min-height: 40px;
   padding: 0;
   border-radius: 12px;
@@ -115,7 +116,7 @@ html, body { height: 100%; overflow: hidden; font-family: 'Segoe UI', Tahoma, Ge
   gap: 0;
   white-space: nowrap;
   overflow: hidden;
-  transition: width 240ms cubic-bezier(0.65, 0, 0.35, 1),
+  transition: flex-grow 240ms cubic-bezier(0.65, 0, 0.35, 1),
               background 180ms ease, border-color 180ms ease, color 180ms ease;
 }
 :root[data-shell="mobile"] .viz-mode i { font-size: 13px; flex-shrink: 0; }
@@ -129,15 +130,16 @@ html, body { height: 100%; overflow: hidden; font-family: 'Segoe UI', Tahoma, Ge
               opacity 160ms ease;
 }
 :root[data-shell="mobile"] .viz-mode.active {
-  width: 112px;
-  padding: 0 10px;
+  flex: 1 1 38px;
+  width: auto;
+  padding: 0 12px;
   background: var(--vz-accent-soft, #40384f);
   border-color: transparent;
   color: #f5f0ff;
 }
 :root[data-shell="mobile"] .viz-mode.active i { color: var(--vz-primary); }
 :root[data-shell="mobile"] .viz-mode.active span {
-  max-width: 78px;
+  max-width: 90px;
   margin-left: 6px;
   opacity: 1;
 }
