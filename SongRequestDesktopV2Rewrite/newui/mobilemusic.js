@@ -1800,17 +1800,46 @@
     if (body && body.dataset.sheet === 'lyrics') closeSheet();
   }
 
+  function registerLyricsHelpTopics() {
+    if (!window.SongRequestHelp) return;
+    window.SongRequestHelp.register('lyrics.sync', {
+      title: 'Lyrics synchronization',
+      icon: 'fa-align-left',
+      summary: 'Match the lyrics to the song when lines appear early or late.',
+      sections: [
+        { title: 'Earlier / Later', text: 'Minus shows lyrics earlier and plus shows them later in small steps.' },
+        { title: 'Reset', text: 'Resets the offset for the current song to 0.00 seconds. The offset is cleared when the next song starts.' }
+      ]
+    });
+    window.SongRequestHelp.register('lyrics.size', {
+      title: 'Lyrics text size',
+      icon: 'fa-font',
+      summary: 'Scales the lyrics text in the player for easier reading.',
+      sections: [
+        { title: 'A- / A+', text: 'Decreases or increases the lyrics text size between 50% and 200%.' },
+        { title: 'Reset', text: 'Restores the default 100% text size. The chosen size is saved for later.' }
+      ]
+    });
+  }
+
+  function lyricsHelpButton(topic, label) {
+    return window.SongRequestHelp ? window.SongRequestHelp.button(topic, 'About ' + label) : '';
+  }
+
   function lyricsSettingsSheetHtml() {
+    registerLyricsHelpTopics();
     return '<h3>Lyrics</h3>' +
       '<div class="mm-sheet-row">' +
-        '<div class="mm-sheet-label">Sync<div class="mm-sheet-sub">Match lyrics to the song</div></div>' +
+        '<div class="mm-sheet-label"><span class="mm-sheet-label-line">Sync' +
+          lyricsHelpButton('lyrics.sync', 'lyrics synchronization') + '</span></div>' +
         '<button id="mm-sync-back" class="mm-settings-btn" aria-label="Show lyrics earlier" title="Earlier"><i class="fas fa-minus"></i></button>' +
         '<span id="mm-sync-value" class="mm-settings-value">0.00s</span>' +
         '<button id="mm-sync-forward" class="mm-settings-btn" aria-label="Show lyrics later" title="Later"><i class="fas fa-plus"></i></button>' +
         '<button id="mm-sync-reset" class="mm-settings-btn" aria-label="Reset lyrics synchronization" title="Reset sync"><i class="fas fa-undo"></i></button>' +
       '</div>' +
       '<div class="mm-sheet-row">' +
-        '<div class="mm-sheet-label">Size<div class="mm-sheet-sub">Lyrics text size</div></div>' +
+        '<div class="mm-sheet-label"><span class="mm-sheet-label-line">Size' +
+          lyricsHelpButton('lyrics.size', 'lyrics text size') + '</span></div>' +
         '<button id="mm-font-decrease" class="mm-settings-btn mm-font-btn" aria-label="Decrease lyrics size" title="Smaller">A<span>-</span></button>' +
         '<span id="mm-font-value" class="mm-settings-value">100%</span>' +
         '<button id="mm-font-increase" class="mm-settings-btn mm-font-btn" aria-label="Increase lyrics size" title="Larger">A<span>+</span></button>' +
@@ -3084,6 +3113,77 @@
 
     playerView.addEventListener('touchend', end);
     playerView.addEventListener('touchcancel', end);
+  })();
+
+  // Swipe down the player settings sheet to dismiss it, like a bottom sheet.
+  (function wireSettingsSheetSwipe() {
+    var view = views.settings;
+    if (!view) return;
+    var startX = 0, startY = 0, deltaY = 0, dragging = false, startedAt = 0;
+
+    function canStart(target) {
+      if (target.closest('input, select, textarea, button, a')) return false;
+      var scroll = target.closest('.mm-scroll');
+      if (scroll && scroll.scrollTop > 0) return false;
+      return true;
+    }
+
+    function reset(animate) {
+      view.classList.remove('is-dragging');
+      view.style.transition = animate ? 'transform 220ms cubic-bezier(0.2,0.8,0.2,1), opacity 220ms ease' : 'none';
+      view.style.transform = '';
+      view.style.opacity = '';
+      if (animate) {
+        setTimeout(function () { if (!dragging) view.style.transition = ''; }, 240);
+      }
+    }
+
+    view.addEventListener('touchstart', function (event) {
+      if (event.touches.length !== 1 || !canStart(event.target)) return;
+      startX = event.touches[0].clientX;
+      startY = event.touches[0].clientY;
+      deltaY = 0;
+      startedAt = Date.now();
+      dragging = true;
+    }, { passive: true });
+
+    view.addEventListener('touchmove', function (event) {
+      if (!dragging || event.touches.length !== 1) return;
+      var dx = event.touches[0].clientX - startX;
+      var dy = event.touches[0].clientY - startY;
+      if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) return;
+      deltaY = dy;
+      if (dy > 6) {
+        view.classList.add('is-dragging');
+        view.style.transition = 'none';
+        view.style.transform = 'translate3d(0,' + Math.min(dy, window.innerHeight * 0.6) + 'px,0)';
+        view.style.opacity = String(Math.max(0.55, 1 - dy / (window.innerHeight * 1.4)));
+        event.preventDefault();
+      }
+    }, { passive: false });
+
+    function end() {
+      if (!dragging) return;
+      dragging = false;
+      var elapsed = Math.max(1, Date.now() - startedAt);
+      var velocity = deltaY / elapsed;
+      if (deltaY > 90 || (deltaY > 36 && velocity > 0.55)) {
+        view.style.transition = 'transform 200ms ease, opacity 200ms ease';
+        view.style.transform = 'translate3d(0,' + Math.max(window.innerHeight, deltaY + 80) + 'px,0)';
+        view.style.opacity = '0';
+        setTimeout(function () {
+          setTab(settingsReturnTab || 'home');
+          reset(false);
+        }, 190);
+        deltaY = 0;
+        return;
+      }
+      reset(true);
+      deltaY = 0;
+    }
+
+    view.addEventListener('touchend', end);
+    view.addEventListener('touchcancel', end);
   })();
 
   // Queue sidebar

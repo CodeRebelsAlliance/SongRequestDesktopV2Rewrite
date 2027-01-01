@@ -18,6 +18,9 @@ public sealed class HeadlessHost : ISongRequestHost
 {
     public SongRequestEngine Engine { get; } = new();
     public MusicEngine Music { get; } = new();
+
+    private readonly object _fetchedSync = new();
+    private static string FetchedYtidsPath => Path.Combine(AppPaths.AppDataDir, "fetched-ytids.json");
     public YoutubeService YoutubeService { get; }
     public IUiShell? NewUiRef { get; set; }
     public Action? OnDataRefreshed { get; set; }
@@ -33,7 +36,38 @@ public sealed class HeadlessHost : ISongRequestHost
     public HashSet<string> fetchedYtids
     {
         get => Engine.FetchedYtids;
-        set => Engine.FetchedYtids = value;
+        set
+        {
+            Engine.FetchedYtids = value ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            PersistFetchedYtids();
+        }
+    }
+
+    private void LoadFetchedYtids()
+    {
+        try
+        {
+            if (!File.Exists(FetchedYtidsPath)) return;
+            var ids = Newtonsoft.Json.JsonConvert.DeserializeObject<List<string>>(File.ReadAllText(FetchedYtidsPath));
+            if (ids == null) return;
+            Engine.FetchedYtids = new HashSet<string>(ids.Where(id => !string.IsNullOrWhiteSpace(id)), StringComparer.OrdinalIgnoreCase);
+        }
+        catch { }
+    }
+
+    private void PersistFetchedYtids()
+    {
+        try
+        {
+            string[] snapshot;
+            lock (_fetchedSync)
+            {
+                snapshot = Engine.FetchedYtids.ToArray();
+            }
+            Directory.CreateDirectory(AppPaths.AppDataDir);
+            File.WriteAllText(FetchedYtidsPath, Newtonsoft.Json.JsonConvert.SerializeObject(snapshot));
+        }
+        catch { }
     }
 
     public ConcurrentDictionary<string, byte> ProcessingVideos => Engine.ProcessingVideos;
@@ -56,6 +90,7 @@ public sealed class HeadlessHost : ISongRequestHost
     {
         var effective = (cookies != null && cookies.Count > 0) ? cookies : YoutubeCookieService.LoadSaved();
         YoutubeService = new YoutubeService(effective);
+        LoadFetchedYtids();
         Engine.Cache.Changed += () => OnDataRefreshed?.Invoke();
 
         // 0 = Auto. The shared default is 48 kHz; the setting exists for devices
@@ -109,6 +144,7 @@ public sealed class HeadlessHost : ISongRequestHost
         if (song != null)
         {
             Music.AddSongExternal(song);
+            MarkRequestQueued(videoId);
             ShowMusicPlayer();
         }
         return Task.CompletedTask;
@@ -120,9 +156,49 @@ public sealed class HeadlessHost : ISongRequestHost
         if (song != null)
         {
             Music.AddNextSongExternal(song);
+            MarkRequestQueued(videoId);
             ShowMusicPlayer();
         }
         return Task.CompletedTask;
+    }
+
+    private void MarkRequestQueued(string videoId)
+    {
+        if (Engine.Cache.TryMarkRequestQueued(videoId))
+            SaveVideoDataCache();
+    }
+
+    private bool IsSongAlreadyQueued(string? songPath)
+    {
+        if (string.IsNullOrWhiteSpace(songPath)) return false;
+        bool Same(Song? s) => s != null && string.Equals(s.songPath, songPath, StringComparison.OrdinalIgnoreCase);
+        try
+        {
+            return Same(Music.CurrentSong) ||
+                   Music.Queue.Any(Same) ||
+                   Music.PlaylistQueue.Any(Same);
+        }
+        catch { return false; }
+    }
+
+    private bool TryAutoQueueDownloadedSong(string videoId, bool addNext)
+    {
+        var song = CreateSong(videoId);
+        if (song == null) return false;
+
+        // Never add an old sent-in entry again: either it is already somewhere in
+        // the queue or its persistent one-time flag was consumed by an earlier run.
+        if (IsSongAlreadyQueued(song.songPath))
+        {
+            MarkRequestQueued(videoId);
+            return false;
+        }
+        if (!Engine.Cache.TryMarkRequestQueued(videoId)) return false;
+        SaveVideoDataCache();
+
+        if (addNext) Music.AddNextSongExternal(song);
+        else Music.AddSongExternal(song);
+        return true;
     }
 
     /// <summary>
@@ -149,10 +225,12 @@ public sealed class HeadlessHost : ISongRequestHost
             if (!ReadyForDownloads)
             {
                 fetchedYtids.Remove(videoId);
+                PersistFetchedYtids();
                 return;
             }
 
             fetchedYtids.Add(videoId);
+            PersistFetchedYtids();
             var data = GetOrCreateVideoData(videoId);
             data.IsApproved = isApproved ?? false;
 
@@ -179,6 +257,7 @@ public sealed class HeadlessHost : ISongRequestHost
                 if (attempt > MaxDownloadAttempts)
                 {
                     fetchedYtids.Add(videoId);
+                    PersistFetchedYtids();
                     return;
                 }
 
@@ -233,10 +312,7 @@ public sealed class HeadlessHost : ISongRequestHost
                 SongDownloaded?.Invoke(videoId, mp3);
 
             if (InitialLoadComplete && ConfigService.Instance.Current?.AutoEnqueue == true && File.Exists(mp3))
-            {
-                var song = CreateSong(videoId);
-                if (song != null) Music.AddSongExternal(song);
-            }
+                TryAutoQueueDownloadedSong(videoId, addNext: false);
 
             Progress("complete", 100, data.Title);
         }
@@ -248,6 +324,7 @@ public sealed class HeadlessHost : ISongRequestHost
                 var attempt = _downloadAttempts.TryGetValue(videoId, out var count) ? count : 0;
                 if (attempt >= MaxDownloadAttempts) fetchedYtids.Add(videoId);
                 else fetchedYtids.Remove(videoId);
+                PersistFetchedYtids();
             }
 
             EventSink?.Invoke("downloadProgress", new

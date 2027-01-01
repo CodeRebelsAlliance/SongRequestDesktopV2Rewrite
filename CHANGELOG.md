@@ -7,6 +7,55 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.7.0 - 2027-01-01
+
+Mobile refinement release polishing the music player settings sheet, Requests
+search and settings tabs, adding lyrics help topics, and fixing Autopilot
+queueing old send-in requests again on every restart.
+
+### Added
+
+- Added a single contextual search bar to the Requests page, positioned above
+  the tab selectors and styled like the Home search field. It searches the
+  active All Songs, Pending or Blacklist list while preserving the per-list
+  search state used by the shared requests logic.
+- Added previous/next scroll arrows and edge fade states to the Requests
+  settings tab row so it is clear when more tabs are available horizontally.
+- Added question-mark help buttons and help-modal topics for the lyrics
+  synchronization and lyrics text size controls.
+- Added persistent tracking of fetched request ids and a one-time
+  `RequestQueued` marker per video so Autopilot remembers which send-ins were
+  already handled across app restarts. The marker resets when a request leaves
+  the send-in list so a later resubmission can be queued again.
+- Added regression tests for the player settings sheet, title typography,
+  contextual search, settings tab scroller, lyrics help topics and Autopilot
+  queue deduplication.
+
+### Changed
+
+- Player settings now opens as a rounded-top bottom sheet with a grabber handle
+  and swipe-down dismissal, matching the other mobile sheets. Removed the
+  secondary header subtitle.
+- Matched the Home title font size, weight and colour to the Requests title.
+- Requests search moved from the per-list toolbars into the shared contextual
+  bar; the hidden per-list inputs stay in the DOM to preserve shared state.
+- Requests queue and play-next actions are now explicit user actions that apply
+  even when Autopilot is off, and they mark the request as handled.
+- Lyrics sync and size explanations moved from inline sheet subtitles into the
+  shared `SongRequestHelp` modal system.
+- Product version bumped to **7.7.0**; Android version code updated to **70700**.
+
+### Fixed
+
+- Fixed Autopilot queueing songs that were not new anymore: persisted fetched
+  request ids and the queued marker prevent old send-in entries from being
+  auto-added again on later fetches or app restarts, and songs already present
+  in the restored queue are skipped instead of duplicated.
+- Fixed duplicate queue growth when the same downloaded request was processed
+  more than once, including requests already restored from the saved session.
+
+**Full comparison:** [v7.6.0...v7.7.0](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.6.0...v7.7.0)
+
 ## 7.6.0 - 2027-01-01
 
 Mobile refinement release adding a shared help-modal system, redesigning the

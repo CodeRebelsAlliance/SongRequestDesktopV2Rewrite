@@ -1750,6 +1750,11 @@ public partial class YoutubeFormInterop
             }
         }
 
+        // Forget queue markers for requests that left the send-in list, so the
+        // same video can be auto-queued again when it is submitted in the future.
+        if (_ytForm.Engine.Cache.ResetRequestQueuedExcept(knownYtids))
+            _ytForm.SaveVideoDataCache();
+
         // Process new entries on the WPF dispatcher (downloads, panels, etc.)
         foreach (var (ytid, timestampUtc, message, isApproved) in newEntries)
         {
@@ -2267,7 +2272,9 @@ public partial class YoutubeFormInterop
                 }
             }
 
-            // Stage 6: Auto-enqueue / auto-play-next / play now
+            // Stage 6: explicit queue / play-next / play now actions. These are user
+            // initiated, so they apply even when Autopilot is off; mark the send-in
+            // entry as queued so a later Autopilot fetch never adds it again.
             if (File.Exists(mp3Path))
             {
                 var song = new Song(title ?? videoId, creator ?? "", null, length, mp3Path);
@@ -2281,8 +2288,10 @@ public partial class YoutubeFormInterop
                         mp.Queue.Add(song);
                         mp.PlaySong(song);
                     });
+                    if (_ytForm.Engine.Cache.TryMarkRequestQueued(videoId))
+                        _ytForm.SaveVideoDataCache();
                 }
-                else if (_ytForm.InitialLoadComplete && ConfigService.Instance.Current?.AutoEnqueue == true)
+                else
                 {
                     PostToUi(() =>
                     {
@@ -2291,6 +2300,8 @@ public partial class YoutubeFormInterop
                         else
                             _ytForm.Music.AddSongExternal(song);
                     });
+                    if (_ytForm.Engine.Cache.TryMarkRequestQueued(videoId))
+                        _ytForm.SaveVideoDataCache();
                 }
             }
 

@@ -49,6 +49,13 @@ public class VideoData
     /// "nothing found" result is not retried on every panel open.
     /// </summary>
     public bool LyricsFetched { get; set; }
+
+    /// <summary>
+    /// Set once a sent-in request for this video was queued (by Autopilot or by a
+    /// queue/play action). Prevents Autopilot from adding the same old send-in
+    /// entry to the queue again on later fetches or app restarts.
+    /// </summary>
+    public bool RequestQueued { get; set; }
 }
 
 /// <summary>
@@ -156,6 +163,48 @@ public sealed class VideoCache
     public bool Contains(string videoId)
     {
         lock (_sync) { return _data.ContainsKey(videoId); }
+    }
+
+    /// <summary>
+    /// Atomically claims the one-time request queue slot for a video. Returns false
+    /// when the video was already queued once, even across app restarts.
+    /// </summary>
+    public bool TryMarkRequestQueued(string videoId)
+    {
+        if (string.IsNullOrWhiteSpace(videoId)) return false;
+        lock (_sync)
+        {
+            if (!_data.TryGetValue(videoId, out var data))
+            {
+                data = new VideoData { YtId = videoId };
+                _data[videoId] = data;
+            }
+            if (data.RequestQueued) return false;
+            data.RequestQueued = true;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Clears the queued marker for videos that are no longer in the active
+    /// send-in list, so a future new request for the same video can be queued
+    /// again while existing requests stay protected from duplicate Autopilot
+    /// queueing. Returns true when anything changed.
+    /// </summary>
+    public bool ResetRequestQueuedExcept(IReadOnlySet<string> activeIds)
+    {
+        lock (_sync)
+        {
+            var changed = false;
+            foreach (var pair in _data)
+            {
+                if (!pair.Value.RequestQueued) continue;
+                if (activeIds != null && activeIds.Contains(pair.Key)) continue;
+                pair.Value.RequestQueued = false;
+                changed = true;
+            }
+            return changed;
+        }
     }
 
     public void SetApproved(string videoId, bool approved)

@@ -21,7 +21,9 @@
     setupTabs();
     setupModalPages();
     setupActionSheet();
+    setupContextSearch();
     setupSortSheet();
+    setupSettingsTabsScroller();
     setupSettingsHelp();
     notifyBottomBar();
     enhanceCards();
@@ -94,6 +96,107 @@
     // The native shell fuses its mini player / navbar with this page's bottom
     // bar (rounded top on the bar, sharp top on the element below it).
     sendShell('mobileBottomBarVisible', { visible: true });
+  }
+
+  // ── Contextual search bar ────────────────────────────────
+  var SEARCH_LISTS = ['all-songs', 'pending', 'blacklist'];
+
+  function setupContextSearch() {
+    var wrap = document.getElementById('mr-context-search');
+    var input = document.getElementById('mr-search-input');
+    var clear = document.getElementById('mr-search-clear');
+    if (!wrap || !input || !clear) return;
+
+    function hiddenInputFor(tab) {
+      return document.querySelector('.search-input[data-list="' + tab + '"]');
+    }
+
+    function syncContextSearch() {
+      var tab = activeListName();
+      var isList = SEARCH_LISTS.indexOf(tab) >= 0;
+      wrap.hidden = !isList;
+      if (!isList) return;
+      var hidden = hiddenInputFor(tab);
+      if (!hidden) return;
+      if (input.value !== hidden.value) input.value = hidden.value;
+      var placeholder = hidden.getAttribute('placeholder') || 'Search...';
+      input.placeholder = placeholder;
+      clear.hidden = !input.value;
+    }
+
+    function applyContextSearch() {
+      var tab = activeListName();
+      if (SEARCH_LISTS.indexOf(tab) < 0) return;
+      var hidden = hiddenInputFor(tab);
+      if (!hidden) return;
+      if (hidden.value !== input.value) {
+        hidden.value = input.value;
+        hidden.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      clear.hidden = !input.value;
+    }
+
+    input.addEventListener('input', applyContextSearch);
+    clear.addEventListener('click', function () {
+      input.value = '';
+      applyContextSearch();
+      input.focus();
+    });
+    document.querySelectorAll('#tabbar .tab-btn').forEach(function (button) {
+      button.addEventListener('click', function () {
+        setTimeout(syncContextSearch, 0);
+      });
+    });
+    syncContextSearch();
+  }
+
+  // ── Settings tab scroller affordance ─────────────────────
+  function setupSettingsTabsScroller() {
+    var tabs = document.getElementById('settings-tabs');
+    var modal = document.getElementById('settings-modal');
+    if (!tabs || !modal) return;
+
+    var wrap = document.createElement('div');
+    wrap.className = 'mr-settings-tabs-wrap';
+    tabs.parentNode.insertBefore(wrap, tabs);
+    var prev = document.createElement('button');
+    prev.type = 'button';
+    prev.className = 'mr-tabs-arrow prev';
+    prev.setAttribute('aria-label', 'Previous settings tabs');
+    prev.innerHTML = '<i class="fas fa-chevron-left"></i>';
+    var next = document.createElement('button');
+    next.type = 'button';
+    next.className = 'mr-tabs-arrow next';
+    next.setAttribute('aria-label', 'More settings tabs');
+    next.innerHTML = '<i class="fas fa-chevron-right"></i>';
+    wrap.appendChild(prev);
+    wrap.appendChild(tabs);
+    wrap.appendChild(next);
+
+    function update() {
+      var max = Math.max(0, tabs.scrollWidth - tabs.clientWidth);
+      var left = tabs.scrollLeft;
+      wrap.classList.toggle('has-prev', left > 4);
+      wrap.classList.toggle('has-next', max - left > 4);
+    }
+    prev.addEventListener('click', function () {
+      tabs.scrollBy({ left: -Math.max(120, tabs.clientWidth * 0.65), behavior: 'smooth' });
+    });
+    next.addEventListener('click', function () {
+      tabs.scrollBy({ left: Math.max(120, tabs.clientWidth * 0.65), behavior: 'smooth' });
+    });
+    tabs.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    document.querySelectorAll('#settings-tabs .settings-tab').forEach(function (tab) {
+      tab.addEventListener('click', function () { setTimeout(update, 420); });
+    });
+    if (window.MutationObserver) {
+      new MutationObserver(function () {
+        if (modal.style.display !== 'none') requestAnimationFrame(update);
+      }).observe(modal, { attributes: true, attributeFilter: ['style'] });
+    }
+    update();
+    setTimeout(update, 80);
   }
 
   // ── Sort sheet ───────────────────────────────────────────

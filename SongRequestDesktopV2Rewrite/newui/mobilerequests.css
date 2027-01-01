@@ -1022,3 +1022,91 @@ select option { background-color: var(--mr-surface-2); color: var(--mr-text); }
   #top-actions .top-btn { min-width: 40px; min-height: 40px; }
   #top-actions .top-btn i { font-size: 16px; }
 }
+
+/* ── Contextual search bar (same visual language as Home) ── */
+.mr-context-search {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  margin: 6px 16px 8px;
+  padding: 0 6px 0 14px;
+  border-radius: 22px;
+  background: var(--mr-surface-2);
+  border: 1px solid var(--mr-outline);
+  transition: background-color 450ms cubic-bezier(0.65, 0, 0.35, 1),
+              border-color 450ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+.mr-context-search[hidden] { display: none !important; }
+.mr-context-search > i { color: var(--mr-muted); font-size: 14px; flex-shrink: 0; }
+.mr-context-search input {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  color: var(--mr-text);
+  background: none;
+  border: 0;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.mr-context-search input::placeholder { color: var(--mr-muted); }
+.mr-context-search .mr-search-clear {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: var(--mr-text);
+  font-size: 15px;
+  padding: 0;
+}
+.mr-context-search .mr-search-clear[hidden] { display: none !important; }
+.mr-context-search .mr-search-clear:active { background: rgba(255, 255, 255, 0.08); }
+
+/* The per-list toolbars are now hidden; the contextual bar owns search and the
+   sort sheet owns ordering, while the hidden controls keep app.js state. */
+#main .list-toolbar { display: none !important; }
+
+/* ── Settings tab scroller affordance ────────────────────── */
+.mr-settings-tabs-wrap {
+  position: sticky;
+  top: -8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0 10px;
+  background: var(--mr-panel-bg, var(--mr-surface-2));
+}
+.mr-settings-tabs-wrap #settings-tabs {
+  position: static;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+}
+.mr-tabs-arrow {
+  width: 30px;
+  height: 36px;
+  flex: 0 0 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--mr-outline);
+  background: var(--mr-surface);
+  color: var(--mr-text);
+  font-size: 11px;
+  padding: 0;
+  transition: opacity 0.18s ease, background 0.18s ease;
+}
+.mr-tabs-arrow:active { background: var(--mr-surface-2); }
+.mr-settings-tabs-wrap:not(.has-prev) .mr-tabs-arrow.prev { opacity: 0.22; }
+.mr-settings-tabs-wrap:not(.has-next) .mr-tabs-arrow.next { opacity: 0.22; }

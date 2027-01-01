@@ -149,3 +149,134 @@ test('mobile requests top area, selectors, top actions and bottom dock refinemen
   assert.match(page, /new CornerRadius\(topRadius, topRadius, 0, 0\)/);
   assert.match(appHost, /case "mobileBottomBarVisible":/);
 });
+
+test('mobile player settings is a swipeable sheet without a second title/subtitle', () => {
+  const html = read('mobilemusic.html');
+  const css = read('mobilemusic.css');
+  const js = read('mobilemusic.js');
+
+  const start = html.indexOf('id="mm-view-settings"');
+  const end = html.indexOf('<!-- ─────────────── SHARE', start);
+  const settings = html.slice(start, end);
+  assert.match(settings, /mm-sheet-handle mm-settings-handle/);
+  assert.match(settings, /<h1>Player settings<\/h1>/);
+  assert.doesNotMatch(settings, /mm-sub/);
+  assert.doesNotMatch(settings, /Playback, lyrics, audio/);
+
+  assert.match(css, /#mm-view-settings \{[\s\S]*?top: max\(18px, env\(safe-area-inset-top\)\);[\s\S]*?border-radius: 22px 22px 0 0;/);
+  assert.match(css, /@keyframes mmSettingsSheetIn/);
+  assert.match(css, /#mm-view-settings\.is-entering/);
+
+  assert.match(js, /function wireSettingsSheetSwipe\(\)/);
+  const swipeStart = js.indexOf('function wireSettingsSheetSwipe()');
+  const swipe = js.slice(swipeStart, js.indexOf('// Queue sidebar', swipeStart));
+  assert.match(swipe, /touchstart/);
+  assert.match(swipe, /touchmove/);
+  assert.match(swipe, /touchend/);
+  assert.match(swipe, /scroll\.scrollTop > 0/);
+  assert.match(swipe, /setTab\(settingsReturnTab \|\| 'home'\)/);
+});
+
+test('mobile home title matches the requests title typography', () => {
+  const homeCss = read('mobilemusic.css');
+  const requestsCss = read('mobilerequests.css');
+
+  assert.match(homeCss, /\.mm-brand \{[\s\S]*?font-size: 22px;[\s\S]*?font-weight: 700;/);
+  assert.match(homeCss, /\.mm-brand span \{[\s\S]*?color: var\(--mm-text\);[\s\S]*?font-weight: 700;/);
+  assert.match(homeCss, /\.mm-brand img \{ height: 26px;/);
+
+  const requestsMobile = requestsCss.slice(requestsCss.indexOf('Refined mobile requests structure'));
+  assert.match(requestsMobile, /\.mr-brand-title \{[\s\S]*?font-size: 22px;[\s\S]*?font-weight: 700;/);
+  assert.match(requestsMobile, /#top-left #logo \{ width: 26px; height: 26px; \}/);
+});
+
+test('requests has one contextual search bar above the list selectors', () => {
+  const html = read('mobilerequests.html');
+  const css = read('mobilerequests.css');
+  const js = read('mobilerequests.js');
+
+  const topbar = html.indexOf('id="topbar"');
+  const search = html.indexOf('id="mr-context-search"');
+  const tabbar = html.indexOf('id="tabbar"');
+  const main = html.indexOf('id="main"');
+  assert.ok(topbar >= 0 && search > topbar && tabbar > search && main > tabbar,
+    'contextual search must sit between the top bar and the tab selectors');
+  assert.match(html, /id="mr-search-input"/);
+  assert.match(html, /id="mr-search-clear"/);
+  for (const list of ['all-songs', 'pending', 'blacklist']) {
+    assert.match(html, new RegExp(`class="search-input" data-list="${list}"`), `${list} keeps its hidden search input for app.js`);
+  }
+
+  assert.match(css, /\.mr-context-search \{[\s\S]*?height: 44px;[\s\S]*?margin: 6px 16px 8px;[\s\S]*?padding: 0 6px 0 14px;[\s\S]*?border-radius: 22px;[\s\S]*?background: var\(--mr-surface-2\);/);
+  assert.match(css, /#main \.list-toolbar \{ display: none !important; \}/);
+
+  assert.match(js, /function setupContextSearch\(\)/);
+  assert.match(js, /var SEARCH_LISTS = \['all-songs', 'pending', 'blacklist'\];/);
+  assert.match(js, /\.search-input\[data-list="' \+ tab \+ '"\]/);
+  assert.match(js, /hidden\.dispatchEvent\(new Event\('input', \{ bubbles: true \}\)\)/);
+  assert.match(js, /setTimeout\(syncContextSearch, 0\)/);
+  assert.match(js, /clear\.hidden = !input\.value/);
+});
+
+test('requests settings sheet indicates more horizontally scrollable tabs', () => {
+  const css = read('mobilerequests.css');
+  const js = read('mobilerequests.js');
+
+  assert.match(css, /\.mr-settings-tabs-wrap \{[\s\S]*?position: sticky;[\s\S]*?display: flex;/);
+  assert.match(css, /\.mr-settings-tabs-wrap #settings-tabs \{[\s\S]*?overflow-x: auto;/);
+  assert.match(css, /\.mr-tabs-arrow \{/);
+  assert.match(css, /\.mr-settings-tabs-wrap:not\(\.has-prev\) \.mr-tabs-arrow\.prev \{ opacity: 0\.22; \}/);
+  assert.match(css, /\.mr-settings-tabs-wrap:not\(\.has-next\) \.mr-tabs-arrow\.next \{ opacity: 0\.22; \}/);
+
+  assert.match(js, /function setupSettingsTabsScroller\(\)/);
+  assert.match(js, /wrap\.className = 'mr-settings-tabs-wrap'/);
+  assert.match(js, /className = 'mr-tabs-arrow prev'/);
+  assert.match(js, /className = 'mr-tabs-arrow next'/);
+  assert.match(js, /tabs\.scrollBy\(\{ left:/);
+  assert.match(js, /classList\.toggle\('has-prev'/);
+  assert.match(js, /classList\.toggle\('has-next'/);
+});
+
+test('lyrics settings move sync and size explanations into help topics', () => {
+  const js = read('mobilemusic.js');
+  const css = read('mobilemusic.css');
+
+  const start = js.indexOf('function registerLyricsHelpTopics()');
+  const end = js.indexOf('function wireLyricsSettingsSheet()', start);
+  const block = js.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(block, /SongRequestHelp\.register\('lyrics\.sync'/);
+  assert.match(block, /SongRequestHelp\.register\('lyrics\.size'/);
+  assert.match(block, /function lyricsHelpButton/);
+  assert.match(block, /lyricsHelpButton\('lyrics\.sync'/);
+  assert.match(block, /lyricsHelpButton\('lyrics\.size'/);
+  assert.doesNotMatch(block, /mm-sheet-sub/);
+  assert.doesNotMatch(block, /class="mm-sheet-sub"/);
+
+  assert.match(css, /\.mm-sheet-label-line \{/);
+  assert.match(css, /\.mm-sheet-label \.sr-help-btn \{/);
+});
+
+test('autopilot request queueing is persisted and deduplicated across restarts', () => {
+  const rootDir = path.join(root);
+  const host = fs.readFileSync(path.join(rootDir, 'SongRequest.Core', 'HeadlessHost.cs'), 'utf8');
+  const interop = fs.readFileSync(path.join(rootDir, 'SongRequest.Core', 'YoutubeFormInterop.cs'), 'utf8');
+  const cache = fs.readFileSync(path.join(rootDir, 'SongRequest.Core', 'VideoCache.cs'), 'utf8');
+
+  assert.match(host, /fetched-ytids\.json/);
+  assert.match(host, /LoadFetchedYtids\(\)/);
+  assert.match(host, /PersistFetchedYtids\(\)/);
+  assert.match(host, /TryAutoQueueDownloadedSong\(videoId, addNext: false\)/);
+  assert.match(host, /IsSongAlreadyQueued\(song\.songPath\)/);
+  assert.match(host, /TryMarkRequestQueued\(videoId\)/);
+
+  assert.match(cache, /public bool RequestQueued/);
+  assert.match(cache, /public bool TryMarkRequestQueued/);
+  assert.match(cache, /public bool ResetRequestQueuedExcept/);
+
+  const downloadStart = interop.indexOf('DownloadAndProcessSongAsync');
+  const download = interop.slice(downloadStart, interop.indexOf('SearchYoutubeAsync', downloadStart));
+  assert.match(download, /TryMarkRequestQueued\(videoId\)/);
+  assert.doesNotMatch(download, /else if \(_ytForm\.InitialLoadComplete && ConfigService\.Instance\.Current\?\.AutoEnqueue == true\)/);
+  assert.match(interop, /Cache\.ResetRequestQueuedExcept\(knownYtids\)/);
+});
