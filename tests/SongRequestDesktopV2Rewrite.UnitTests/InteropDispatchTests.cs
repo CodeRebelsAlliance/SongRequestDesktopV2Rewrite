@@ -269,6 +269,38 @@ public class InteropDispatchTests
     }
 
     [Fact]
+    public async Task GetPlaylists_OverviewCanPutUserPlaylistsFirstNewestFirst()
+    {
+        var (_, interop, responses) = Create();
+        SeedLibrary(interop);
+        var older = interop.LibraryService.CreatePlaylist("Older");
+        var newer = interop.LibraryService.CreatePlaylist("Newer");
+        older.CreatedUtc = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc);
+        newer.CreatedUtc = new DateTime(2026, 3, 1, 8, 0, 0, DateTimeKind.Utc);
+
+        var response = await Request(interop, responses, "getPlaylists", "overview", msg =>
+        {
+            msg["manualFirst"] = true;
+            msg["sort"] = "newest";
+            msg["limit"] = 5;
+        });
+        var playlists = response["result"]!["playlists"] as JArray;
+        Assert.NotNull(playlists);
+        Assert.Equal(5, playlists!.Count);
+        Assert.Equal("Newer", playlists[0]["name"]?.ToString());
+        Assert.Equal("Older", playlists[1]["name"]?.ToString());
+        Assert.False(playlists[0]["isDynamic"]!.ToObject<bool>());
+        Assert.False(playlists[1]["isDynamic"]!.ToObject<bool>());
+        Assert.True(playlists[2]["isDynamic"]!.ToObject<bool>());
+
+        // Default order remains the lightweight dynamic-first summary for other callers.
+        var defaults = await Request(interop, responses, "getPlaylists", "default-order");
+        var defaultList = defaults["result"]!["playlists"] as JArray;
+        Assert.NotNull(defaultList);
+        Assert.True(defaultList![0]["isDynamic"]!.ToObject<bool>());
+    }
+
+    [Fact]
     public async Task GetPlaylist_DynamicMix_IsReadOnly()
     {
         var (_, interop, responses) = Create();

@@ -301,3 +301,57 @@ test('player settings opened from the expanded player keeps the native navbar hi
   // Back button and swipe-down both return to the stored player/settings origin.
   assert.match(js, /\$\('mm-settings-back'\)\.addEventListener\('click', function \(\) \{ setTab\(settingsReturnTab \|\| 'home'\); \}\);/);
 });
+
+
+test('mobile music settings sheet uses the shared sheet layout and help topics', () => {
+  const js = read('mobilemusic.js');
+  const css = read('mobilemusic.css');
+
+  assert.match(js, /function registerMobileSettingsHelp\(\)/);
+  assert.match(js, /function mobileSettingsHelpButton\(/);
+  assert.match(js, /function mobileSettingsSection\(/);
+  for (const topic of ['settings.overview', 'settings.mode', 'settings.player', 'settings.launch',
+    'settings.server', 'settings.youtube', 'settings.library', 'settings.api']) {
+    assert.match(js, new RegExp("register\\('" + topic.replace('.', '\\.') + "'"), `help topic ${topic} registered`);
+  }
+  assert.match(js, /mobileSettingsHelpButton\('settings\.overview'/);
+
+  const start = js.indexOf('function openSettingsSheet()');
+  const end = js.indexOf('function updateLibraryAnalysisUi', start);
+  const openSettings = js.slice(start, end);
+  assert.ok(start >= 0 && end > start);
+  assert.match(openSettings, /openSheet\([\s\S]*?,\s*'settings'\s*\)/);
+  for (const cls of ['mm-settings-head', 'mm-settings-scroll', 'mm-settings-footer', 'mm-settings-close']) {
+    assert.match(openSettings, new RegExp(cls));
+  }
+  assert.doesNotMatch(openSettings, /mm-sheet-note/, 'explanations moved into help modals');
+  assert.match(openSettings, /id="mm-settings-save"/);
+  assert.match(openSettings, /id="mm-set-new-launch"/);
+
+  assert.match(js, /sheet\.dataset\.kind = kind \|\| ''/);
+  assert.match(js, /sheet\.dataset\.kind = ''/);
+  assert.match(css, /#mm-sheet \{[\s\S]*?overflow: hidden;/);
+  assert.match(css, /#mm-sheet\[data-kind="settings"\] \{[\s\S]*?max-height: 88%;[\s\S]*?height: 88%;/);
+  assert.match(css, /#mm-sheet\[data-kind="settings"\] \.mm-sheet-body \{[\s\S]*?display: flex;\n  flex-direction: column;/);
+  assert.match(css, /\.mm-settings-scroll \{[\s\S]*?overflow-y: auto;/);
+  assert.match(css, /\.mm-settings-footer \{[\s\S]*?env\(safe-area-inset-bottom\)/);
+});
+
+test('library overview lists user-created playlists first and newest first when dated', () => {
+  const js = read('mobilemusic.js');
+  assert.match(js, /manualFirst: true,[\s\S]*?sort: 'newest'/);
+  assert.match(js, /function orderOverviewPlaylists\(lists\)/);
+
+  const start = js.indexOf('function playlistNewestTimestamp(list)');
+  const end = js.indexOf('function renderLibraryOverview()', start);
+  assert.ok(start >= 0 && end > start);
+  const source = js.slice(start, end);
+  const { orderOverviewPlaylists } = new Function(source + '; return { orderOverviewPlaylists };')();
+  const ordered = orderOverviewPlaylists([
+    { id: 'old', name: 'Old', createdUtc: '2026-01-01T00:00:00Z' },
+    { id: 'auto', name: 'Auto', isDynamic: true, createdUtc: '2099-01-01T00:00:00Z' },
+    { id: 'new', name: 'New', createdUtc: '2026-05-01T00:00:00Z' },
+    { id: 'undated', name: 'Undated' }
+  ]);
+  assert.deepEqual(ordered.map(p => p.id), ['new', 'old', 'undated', 'auto']);
+});

@@ -89,7 +89,7 @@ test('small playlist rows and search results use the icon only', () => {
   assert.doesNotMatch(searchBlock, /list\.thumbnail/);
 
   // Home feed and the Library overview big cards use the reusable mosaic renderer.
-  assert.match(js, /request\('getPlaylists', \{ includeThumbnails: true, limit: 6 \}\)/);
+  assert.match(js, /request\('getPlaylists', \{[\s\S]*?includeThumbnails: true,[\s\S]*?limit: 6,[\s\S]*?manualFirst: true,[\s\S]*?sort: 'newest'/);
   const cardStart = js.indexOf('function playlistCard(list)');
   const cardBlock = js.slice(cardStart, js.indexOf('function albumCard', cardStart));
   assert.match(cardBlock, /playlistArtHtml\(list\)/);

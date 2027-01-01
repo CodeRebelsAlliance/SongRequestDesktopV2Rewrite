@@ -3538,17 +3538,19 @@ public partial class YoutubeFormInterop
 
     private object GetPlaylists(JObject? msg = null)
     {
-        var playlists = new List<object>();
         var includeThumbnails = msg?["includeThumbnails"]?.ToObject<bool>() == true;
+        var manualFirst = msg?["manualFirst"]?.ToObject<bool>() == true;
+        var newestFirst = string.Equals(msg?["sort"]?.ToString(), "newest", StringComparison.OrdinalIgnoreCase);
         var limit = msg?["limit"]?.ToObject<int>() ?? 0;
 
+        var dynamicPlaylists = new List<object>();
         int presentCount;
         lock (_libraryService.Data)
             presentCount = _libraryService.Data.Songs.Count(s => !s.IsMissing);
 
         foreach (var dynamicPlaylist in DynamicPlaylists)
         {
-            playlists.Add(new
+            dynamicPlaylists.Add(new
             {
                 id = dynamicPlaylist.Id,
                 name = dynamicPlaylist.Name,
@@ -3564,18 +3566,47 @@ public partial class YoutubeFormInterop
 
         if (includeThumbnails) Thumbnails.BeginRequest(0);
         var data = _libraryService.Data;
-        foreach (var playlist in _libraryService.GetPlaylistsSummary())
+        var manualPlaylists = new List<(Playlist? Playlist, Dictionary<string, object> Summary)>();
+        foreach (var summary in _libraryService.GetPlaylistsSummary())
         {
-            playlist["isDynamic"] = false;
+            summary["isDynamic"] = false;
+            var id = summary.TryGetValue("id", out var idValue) ? idValue?.ToString() ?? "" : "";
+            var pl = _libraryService.GetPlaylist(id);
             if (includeThumbnails)
             {
-                var id = playlist.TryGetValue("id", out var idValue) ? idValue?.ToString() ?? "" : "";
-                var pl = _libraryService.GetPlaylist(id);
-                playlist["thumbnails"] = pl != null
+                summary["thumbnails"] = pl != null
                     ? PlaylistThumbnailTiles(data, pl)
                     : new List<object>();
             }
-            playlists.Add(playlist);
+            manualPlaylists.Add((pl, summary));
+        }
+
+        if (newestFirst)
+        {
+            DateTime NewestStamp((Playlist? Playlist, Dictionary<string, object> Summary) entry)
+            {
+                var pl = entry.Playlist;
+                if (pl == null) return DateTime.MinValue;
+                if (pl.CreatedUtc != default) return pl.CreatedUtc;
+                return pl.LastModifiedUtc;
+            }
+
+            manualPlaylists = manualPlaylists
+                .OrderByDescending(NewestStamp)
+                .ToList();
+        }
+
+        var playlists = new List<object>();
+        var manualObjects = manualPlaylists.Select(entry => (object)entry.Summary);
+        if (manualFirst)
+        {
+            playlists.AddRange(manualObjects);
+            playlists.AddRange(dynamicPlaylists);
+        }
+        else
+        {
+            playlists.AddRange(dynamicPlaylists);
+            playlists.AddRange(manualObjects);
         }
 
         if (limit > 0 && playlists.Count > limit)

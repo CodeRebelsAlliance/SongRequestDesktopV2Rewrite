@@ -770,7 +770,12 @@
 
     if (lib.mode === 'overview') {
       if (!force && overviewAt > 0 && Date.now() - overviewAt < 15000) { markBootReady(); return; }
-      request('getPlaylists', { includeThumbnails: true, limit: 6 }).then(function (data) {
+      request('getPlaylists', {
+        includeThumbnails: true,
+        limit: 6,
+        manualFirst: true,
+        sort: 'newest'
+      }).then(function (data) {
         overviewPlaylists = (data && data.playlists) || [];
         return request('getPlayHistory', { count: 12 });
       }).then(function (data) {
@@ -911,11 +916,31 @@
     markBootReady();
   }
 
+  function playlistNewestTimestamp(list) {
+    if (!list) return 0;
+    var values = [list.createdUtc, list.lastModifiedUtc];
+    for (var i = 0; i < values.length; i++) {
+      if (!values[i]) continue;
+      var parsed = Date.parse(values[i]);
+      if (!isNaN(parsed)) return parsed;
+    }
+    return 0;
+  }
+
+  function orderOverviewPlaylists(lists) {
+    return (lists || []).slice().sort(function (a, b) {
+      var aAuto = a && a.isDynamic ? 1 : 0;
+      var bAuto = b && b.isDynamic ? 1 : 0;
+      if (aAuto !== bAuto) return aAuto - bAuto;
+      return playlistNewestTimestamp(b) - playlistNewestTimestamp(a);
+    });
+  }
+
   function renderLibraryOverview() {
     var host = $('mm-lib-overview');
     if (!host) return;
 
-    var lists = overviewPlaylists.slice(0, 6);
+    var lists = orderOverviewPlaylists(overviewPlaylists).slice(0, 6);
     var recent = overviewRecent.slice(0, 6);
     var html = '';
 
@@ -3263,6 +3288,7 @@
       lyricsSheetOpen = false;
       setLyricsSettingsChipActive(false);
     }
+    sheet.dataset.kind = kind || '';
     sheetBody.dataset.sheet = kind || '';
     delete sheetBody.dataset.songId;
     delete sheetBody.dataset.songIds;
@@ -3303,6 +3329,7 @@
       if (!sheet.classList.contains('is-open')) {
         sheet.hidden = true;
         sheetScrim.hidden = true;
+        sheet.dataset.kind = '';
       }
     }, 250);
   }
@@ -3445,7 +3472,96 @@
   var mobileAiStatus = null;
   var mobileAiDisclaimerAccepted = false;
 
+  function registerMobileSettingsHelp() {
+    if (!window.SongRequestHelp) return;
+    var help = window.SongRequestHelp;
+    help.register('settings.overview', {
+      title: 'Settings help',
+      icon: 'fa-gear',
+      summary: 'Configure how SongRequest runs on this device. Changes are saved together when you press Save changes.',
+      sections: [
+        { title: 'Operating mode', text: 'Switch between Song Requests, Music Player, Music Share and Soundboard. The mobile navigation updates immediately.' },
+        { title: 'Player, server and library', text: 'Open player settings for playback, lyrics, audio output and metadata options. Server, YouTube and Library cover the companion connection, sign-in cookies and imports.' },
+        { title: 'API & MCP', text: 'Optional local servers for automation and AI assistants. They are off by default and bind to loopback unless you change the address.' }
+      ]
+    });
+    help.register('settings.mode', {
+      title: 'Operating mode',
+      icon: 'fa-sliders',
+      summary: 'Choose what SongRequest should be used for.',
+      sections: [
+        { title: 'Modes', text: 'Song Requests is for moderation and requests, Music Player for library playback, Music Share for sharing audio and Soundboard for sound effects.' },
+        { title: 'Live switch', text: 'Changing the mode updates the mobile navigation right away. If you change it in another settings page, both stay in sync.' }
+      ]
+    });
+    help.register('settings.player', {
+      title: 'Player settings',
+      icon: 'fa-sliders',
+      summary: 'Playback, lyrics, audio output, karaoke/AI, library analysis and online metadata sources live in the player settings tab.',
+      sections: [
+        { title: 'Open player settings', text: 'Opens the dedicated mobile sheet with playback, lyrics, equalizer, sleep timer, analysis, karaoke and metadata provider options.' }
+      ]
+    });
+    help.register('settings.launch', {
+      title: 'Launch experience',
+      icon: 'fa-rocket',
+      summary: 'Controls how the app starts.',
+      sections: [
+        { title: 'New animated launch experience', text: 'Starts in your previous mode, skips the mode picker and tries YouTube sign-in quietly in the background while the wordmark assembles.' }
+      ]
+    });
+    help.register('settings.server', {
+      title: 'Server connection',
+      icon: 'fa-server',
+      summary: 'Connection details for the companion SongRequest web server.',
+      sections: [
+        { title: 'Server address', text: 'Base URL used to fetch the send-in list, blacklist and presentation information, for example http://127.0.0.1:5000.' },
+        { title: 'Bearer token', text: 'Administrator token sent to the companion server. Keep it private; clearing it removes authentication for requests that require it.' }
+      ]
+    });
+    help.register('settings.youtube', {
+      title: 'YouTube sign-in',
+      icon: 'fa-cookie-bite',
+      summary: 'How YouTube cookies are applied for restricted videos.',
+      sections: [
+        { title: 'Automatic sign-in', text: 'When enabled, SongRequest finishes YouTube sign-in automatically once the account page has loaded. On mobile this uses the in-app sign-in page.' }
+      ]
+    });
+    help.register('settings.library', {
+      title: 'Library',
+      icon: 'fa-compact-disc',
+      summary: 'Controls downloads and local music imports.',
+      sections: [
+        { title: 'Add downloads automatically', text: 'Downloaded request songs are added to your library automatically.' },
+        { title: 'Import and scan', text: 'Import files or a folder into the library storage, or rescan the configured scan folders for local music. Progress is shown in this sheet.' }
+      ]
+    });
+    help.register('settings.api', {
+      title: 'API & MCP',
+      icon: 'fa-plug',
+      summary: 'Optional local HTTP/WebSocket API and MCP server for automation and AI assistants.',
+      sections: [
+        { title: 'Off by default', text: 'Both servers are disabled until enabled here and bind to loopback unless you change the bind address.' },
+        { title: 'Ports and tokens', text: 'The API uses port 8730 and the MCP server uses 8731 by default. Set a token before exposing either server beyond localhost.' },
+        { title: 'Documentation', text: 'See docs/API-AND-MCP.md for supported commands, WebSocket events and MCP tools.' }
+      ]
+    });
+  }
+
+  function mobileSettingsHelpButton(topic, label) {
+    return window.SongRequestHelp ? window.SongRequestHelp.button(topic, 'About ' + label) : '';
+  }
+
+  function mobileSettingsSection(title, topic, body) {
+    return '<section class="mm-settings-section">' +
+      '<div class="mm-settings-section-head">' +
+        '<h3 class="mm-settings-section-title">' + esc(title) +
+          mobileSettingsHelpButton(topic, title) + '</h3>' +
+      '</div>' + body + '</section>';
+  }
+
   function openSettingsSheet() {
+    registerMobileSettingsHelp();
     request('getSettings').then(function (cfg) {
       cfg = cfg || {};
       mobileAiDisclaimerAccepted = cfg.aiDisclaimerAccepted === true;
@@ -3454,23 +3570,34 @@
         return option(mode[0], mode[1], cfg.operatingMode || 'SongRequests');
       }).join('');
 
-      openSheet(
-        '<h3>Operating mode</h3>' +
-        '<div class="mm-sheet-row"><select id="mm-set-mode">' + modeOptions + '</select></div>' +
-        '<h3>Player</h3>' +
-        '<button id="mm-open-player-settings" class="mm-btn mm-share-primary" style="width:100%"><i class="fas fa-sliders"></i> Open player settings</button>' +
-        '<div class="mm-sheet-note">Playback, lyrics, audio output, karaoke/AI, library analysis and online metadata sources live in the player settings tab.</div>' +
-        '<h3>Launch</h3>' +
-        '<label class="mm-check"><input type="checkbox" id="mm-set-new-launch"' + (cfg.newLaunchExperience === true ? ' checked' : '') + '> New animated launch experience</label>' +
-        '<div class="mm-sheet-note">Starts in your previous mode, skips the mode picker and tries YouTube sign-in quietly in the background.</div>' +
-        '<h3>Server</h3>' +
-        '<input id="mm-set-address" class="mm-sheet-input" placeholder="http://127.0.0.1:5000" value="' + esc(cfg.address || '') + '">' +
-        '<input id="mm-set-token" class="mm-sheet-input" type="password" placeholder="Bearer token" value="' + esc(cfg.bearerToken || '') + '" style="margin-top:8px">' +
-        '<h3>YouTube</h3>' +
-        '<label class="mm-check"><input type="checkbox" id="mm-set-auto-yt"' + (cfg.autoGrabCookies ? ' checked' : '') + '> Automatically finish YouTube sign-in when the account page has loaded</label>' +
-        '<h3>Library</h3>' +
-        '<label class="mm-check"><input type="checkbox" id="mm-set-auto-add"' + (cfg.libraryAutoAddDownloads ? ' checked' : '') + '> Add downloads to the library automatically</label>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      var modeBody =
+        '<div class="mm-settings-field"><label for="mm-set-mode">Mode</label>' +
+        '<select id="mm-set-mode" class="mm-settings-select">' + modeOptions + '</select></div>';
+
+      var playerBody =
+        '<button id="mm-open-player-settings" class="mm-btn mm-share-primary"><i class="fas fa-sliders"></i> Open player settings</button>';
+
+      var launchBody =
+        '<label class="mm-check mm-settings-check"><input type="checkbox" id="mm-set-new-launch"' +
+        (cfg.newLaunchExperience === true ? ' checked' : '') +
+        '><span>New animated launch experience</span></label>';
+
+      var serverBody =
+        '<div class="mm-settings-field"><label for="mm-set-address">Server address</label>' +
+        '<input id="mm-set-address" class="mm-sheet-input" placeholder="http://127.0.0.1:5000" value="' + esc(cfg.address || '') + '"></div>' +
+        '<div class="mm-settings-field"><label for="mm-set-token">Bearer token</label>' +
+        '<input id="mm-set-token" class="mm-sheet-input" type="password" placeholder="Bearer token" value="' + esc(cfg.bearerToken || '') + '"></div>';
+
+      var youtubeBody =
+        '<label class="mm-check mm-settings-check"><input type="checkbox" id="mm-set-auto-yt"' +
+        (cfg.autoGrabCookies ? ' checked' : '') +
+        '><span>Automatically finish YouTube sign-in when the account page has loaded</span></label>';
+
+      var libraryBody =
+        '<label class="mm-check mm-settings-check"><input type="checkbox" id="mm-set-auto-add"' +
+        (cfg.libraryAutoAddDownloads ? ' checked' : '') +
+        '><span>Add downloads to the library automatically</span></label>' +
+        '<div class="mm-settings-actions">' +
           '<button class="mm-btn" data-settings-action="import-files"><i class="fas fa-file-import"></i> Import files</button>' +
           '<button class="mm-btn" data-settings-action="import-folder"><i class="fas fa-folder-open"></i> Import folder</button>' +
           '<button class="mm-btn" data-settings-action="scan"><i class="fas fa-rotate"></i> Scan</button>' +
@@ -3479,18 +3606,49 @@
           '<div class="mm-import-head"><span id="mm-import-label">Preparing…</span><span id="mm-import-pct">0%</span></div>' +
           '<div class="mm-import-track"><div id="mm-import-fill"></div></div>' +
         '</div>' +
-        '<div id="mm-import-result" class="mm-import-result" hidden></div>' +
-        '<h3>API &amp; MCP</h3>' +
-        '<label class="mm-check"><input type="checkbox" id="mm-set-api-enabled"' + (cfg.apiEnabled ? ' checked' : '') + '> Enable local HTTP/WebSocket API</label>' +
-        '<input id="mm-set-api-bind" class="mm-sheet-input" placeholder="API bind address (127.0.0.1)" value="' + esc(cfg.apiBindAddress || '127.0.0.1') + '" style="margin-top:8px">' +
-        '<input id="mm-set-api-port" class="mm-sheet-input" type="number" min="1" max="65535" placeholder="API port (8730)" value="' + esc(cfg.apiPort || 8730) + '" style="margin-top:8px">' +
-        '<input id="mm-set-api-token" class="mm-sheet-input" type="password" placeholder="API token (optional)" value="' + esc(cfg.apiToken || '') + '" style="margin-top:8px">' +
-        '<label class="mm-check"><input type="checkbox" id="mm-set-mcp-enabled"' + (cfg.mcpEnabled ? ' checked' : '') + '> Enable local MCP server</label>' +
-        '<input id="mm-set-mcp-bind" class="mm-sheet-input" placeholder="MCP bind address (127.0.0.1)" value="' + esc(cfg.mcpBindAddress || '127.0.0.1') + '" style="margin-top:8px">' +
-        '<input id="mm-set-mcp-port" class="mm-sheet-input" type="number" min="1" max="65535" placeholder="MCP port (8731)" value="' + esc(cfg.mcpPort || 8731) + '" style="margin-top:8px">' +
-        '<input id="mm-set-mcp-token" class="mm-sheet-input" type="password" placeholder="MCP token (optional)" value="' + esc(cfg.mcpToken || '') + '" style="margin-top:8px">' +
-        '<div class="mm-sheet-note">Both servers are off by default and bind to loopback unless you change the address. See docs/API-AND-MCP.md.</div>' +
-        '<button id="mm-settings-save" class="mm-btn mm-share-primary" style="width:100%;margin-top:16px">Save</button>'
+        '<div id="mm-import-result" class="mm-import-result" hidden></div>';
+
+      var apiBody =
+        '<label class="mm-check mm-settings-check"><input type="checkbox" id="mm-set-api-enabled"' +
+        (cfg.apiEnabled ? ' checked' : '') +
+        '><span>Enable local HTTP/WebSocket API</span></label>' +
+        '<div class="mm-settings-field"><label for="mm-set-api-bind">API bind address</label>' +
+        '<input id="mm-set-api-bind" class="mm-sheet-input" placeholder="127.0.0.1" value="' + esc(cfg.apiBindAddress || '127.0.0.1') + '"></div>' +
+        '<div class="mm-settings-field"><label for="mm-set-api-port">API port</label>' +
+        '<input id="mm-set-api-port" class="mm-sheet-input" type="number" min="1" max="65535" placeholder="8730" value="' + esc(cfg.apiPort || 8730) + '"></div>' +
+        '<div class="mm-settings-field"><label for="mm-set-api-token">API token (optional)</label>' +
+        '<input id="mm-set-api-token" class="mm-sheet-input" type="password" placeholder="Leave empty for no token" value="' + esc(cfg.apiToken || '') + '"></div>' +
+        '<label class="mm-check mm-settings-check"><input type="checkbox" id="mm-set-mcp-enabled"' +
+        (cfg.mcpEnabled ? ' checked' : '') +
+        '><span>Enable local MCP server</span></label>' +
+        '<div class="mm-settings-field"><label for="mm-set-mcp-bind">MCP bind address</label>' +
+        '<input id="mm-set-mcp-bind" class="mm-sheet-input" placeholder="127.0.0.1" value="' + esc(cfg.mcpBindAddress || '127.0.0.1') + '"></div>' +
+        '<div class="mm-settings-field"><label for="mm-set-mcp-port">MCP port</label>' +
+        '<input id="mm-set-mcp-port" class="mm-sheet-input" type="number" min="1" max="65535" placeholder="8731" value="' + esc(cfg.mcpPort || 8731) + '"></div>' +
+        '<div class="mm-settings-field"><label for="mm-set-mcp-token">MCP token (optional)</label>' +
+        '<input id="mm-set-mcp-token" class="mm-sheet-input" type="password" placeholder="Leave empty for no token" value="' + esc(cfg.mcpToken || '') + '"></div>';
+
+      openSheet(
+        '<div class="mm-settings-head">' +
+          '<h2>Settings</h2>' +
+          '<div class="mm-settings-head-actions">' +
+            mobileSettingsHelpButton('settings.overview', 'settings') +
+            '<button id="mm-settings-close" class="mm-icon-btn" aria-label="Close settings"><i class="fas fa-times"></i></button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="mm-settings-scroll">' +
+          mobileSettingsSection('Operating mode', 'settings.mode', modeBody) +
+          mobileSettingsSection('Player', 'settings.player', playerBody) +
+          mobileSettingsSection('Launch', 'settings.launch', launchBody) +
+          mobileSettingsSection('Server', 'settings.server', serverBody) +
+          mobileSettingsSection('YouTube', 'settings.youtube', youtubeBody) +
+          mobileSettingsSection('Library', 'settings.library', libraryBody) +
+          mobileSettingsSection('API & MCP', 'settings.api', apiBody) +
+        '</div>' +
+        '<div class="mm-settings-footer">' +
+          '<button id="mm-settings-save" class="mm-btn mm-share-primary">Save changes</button>' +
+        '</div>',
+        'settings'
       );
       wireSettingsSheet();
     }).catch(function (error) { toast(error.message, 'error'); });
@@ -3634,6 +3792,9 @@
   }
 
   function wireSettingsSheet() {
+    var close = $('mm-settings-close');
+    if (close) close.addEventListener('click', closeSheet);
+
     var mode = $('mm-set-mode');
     if (mode) mode.addEventListener('change', function () {
       send('setOperatingMode', { mode: this.value });

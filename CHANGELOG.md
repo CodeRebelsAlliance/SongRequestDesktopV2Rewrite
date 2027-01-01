@@ -7,6 +7,52 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.9.0 - 2027-01-01
+
+Mobile settings and library release: the Home/Library settings sheet now matches
+the other mobile sheets with help topics, and the Library overview lists
+user-created playlists first sorted newest.
+
+### Added
+
+- Added a structured mobile Settings sheet for the Home and Library cog:
+  a sheet header with help and close controls, grouped cards for Operating mode,
+  Player, Launch, Server, YouTube, Library and API & MCP, an inner scroll area
+  and a fixed Save footer.
+- Added shared `SongRequestHelp` topics for the mobile Settings sheet
+  (`settings.overview`, `settings.mode`, `settings.player`, `settings.launch`,
+  `settings.server`, `settings.youtube`, `settings.library`, `settings.api`).
+  Question-mark help buttons now appear in the sheet header and every section
+  title, replacing inline notes.
+- Added `manualFirst` and `sort=newest` options to `getPlaylists`, including the
+  first six cards with thumbnails for the Library overview.
+- Added a client-side overview playlist order helper that also handles
+  `createdUtc`/`lastModifiedUtc` when present.
+- Added regression tests for the settings sheet layout/help topics and the
+  Library overview newest-first user-playlist ordering.
+
+### Changed
+
+- Refined the Home/Library settings sheet to match the other mobile sheets:
+  themed sheet surface, clipped rounded corners, full-height flex layout,
+  scrollable cards, safe-area aware footer and consistent field/button spacing.
+- Moved settings explanations into help modals with per-section help buttons
+  instead of inline sheet notes.
+- Library overview now requests user-created playlists first and sorts them by
+  creation time newest-first (falling back to last-modified if no creation
+  timestamp is available), with auto-generated playlists afterwards.
+- Product version bumped to **7.9.0**; Android version code updated to **70900**.
+
+### Fixed
+
+- Fixed the Home/Library settings sheet having inconsistent boundaries and
+  content overflowing or clipping oddly against the sheet edges by giving it a
+  dedicated flex layout, internal scroller, fixed footer and safe-area padding.
+- Fixed the Library overview always showing auto-generated playlists ahead of
+  the user's own playlists.
+
+**Full comparison:** [v7.8.1...v7.9.0](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.8.1...v7.9.0)
+
 ## 7.8.1 - 2027-01-01
 
 Mobile chrome hotfix: opening Player settings from the expanded player no longer

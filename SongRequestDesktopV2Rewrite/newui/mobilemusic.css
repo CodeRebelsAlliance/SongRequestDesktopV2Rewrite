@@ -1203,6 +1203,7 @@ input[type="search"] {
   border-radius: 20px 20px 0 0;
   border-top: 1px solid var(--mm-outline);
   transform: translateY(102%);
+  overflow: hidden;
   transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
               background-color 450ms cubic-bezier(0.65, 0, 0.35, 1);
   box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.5);
@@ -1221,7 +1222,7 @@ input[type="search"] {
 
 .mm-sheet-body {
   overflow-y: auto;
-  padding: 8px 18px 20px;
+  padding: 8px 18px calc(20px + env(safe-area-inset-bottom));
   -webkit-overflow-scrolling: touch;
 }
 
@@ -1363,6 +1364,138 @@ input[type="search"] {
   color: var(--mm-muted);
   font-size: 12.5px;
   line-height: 1.4;
+}
+
+/* ── Mobile settings sheet (cog on Home/Library) ─────────── */
+#mm-sheet[data-kind="settings"] {
+  max-height: 88%;
+  height: 88%;
+}
+#mm-sheet[data-kind="settings"] .mm-sheet-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.mm-settings-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 12px 10px 16px;
+}
+.mm-settings-head h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.mm-settings-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.mm-settings-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 16px 18px;
+}
+.mm-settings-section {
+  flex-shrink: 0;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--mm-outline);
+  background: var(--mm-surface);
+}
+.mm-settings-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.mm-settings-section-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--mm-text);
+}
+.mm-settings-section-title .sr-help-btn {
+  width: 26px;
+  height: 26px;
+  flex-basis: 26px;
+  font-size: 11px;
+}
+.mm-settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 10px;
+}
+.mm-settings-section-head + .mm-settings-field { margin-top: 0; }
+.mm-settings-field > label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mm-muted);
+}
+.mm-settings-select {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--mm-outline);
+  background: var(--mm-surface-2);
+  color: var(--mm-text);
+  font: inherit;
+  font-size: 15px;
+  outline: none;
+}
+#mm-sheet[data-kind="settings"] .mm-sheet-input {
+  height: 44px;
+  background: var(--mm-surface-2);
+}
+.mm-settings-check {
+  margin: 0;
+  min-height: 38px;
+  color: var(--mm-text);
+  font-size: 13.5px;
+  line-height: 1.35;
+}
+.mm-settings-check input { flex-shrink: 0; }
+.mm-settings-check + .mm-settings-check { margin-top: 2px; }
+.mm-settings-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.mm-settings-actions .mm-btn {
+  flex: 1 1 120px;
+  height: 40px;
+  padding: 0 12px;
+  font-size: 13.5px;
+}
+.mm-settings-footer {
+  flex-shrink: 0;
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--mm-outline);
+  background: var(--mm-panel-bg, #241f2b);
+}
+.mm-settings-footer .mm-btn {
+  width: 100%;
+  height: 46px;
 }
 
 
