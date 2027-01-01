@@ -798,6 +798,11 @@ public sealed class MainPage : ContentPage
     private bool IsPlayerExpanded
         => string.Equals(_activeKey, "player", StringComparison.Ordinal) || _webPlayerExpanded;
 
+    // Animations require the page's handler/MauiContext (IAnimationManager).
+    // MainPage configures its initial mode in the constructor, before the
+    // handler exists, so every animation path must fall back to the final state.
+    private bool CanAnimate => Handler?.MauiContext != null;
+
     private void UpdateChromeVisibility()
     {
         var showNavigation = _navigationVisible && !_immersive && !IsPlayerExpanded;
@@ -825,6 +830,14 @@ public sealed class MainPage : ContentPage
         if (_nativeMiniVisible == visible) return;
         _nativeMiniVisible = visible;
         var generation = ++_miniVisibilityGeneration;
+        if (!CanAnimate)
+        {
+            _miniPlayer.IsVisible = visible;
+            _miniPlayer.Opacity = visible ? 1 : 0;
+            _miniPlayer.TranslationY = visible ? 0 : 10;
+            return;
+        }
+
         try { _miniPlayer.CancelAnimations(); } catch { }
 
         if (visible)
@@ -883,6 +896,16 @@ public sealed class MainPage : ContentPage
         var fromTopMargin = fromHasMini ? 0 : PanelMargin;
         var toTopMargin = hasMini ? 0 : PanelMargin;
 
+        var separatorVisible = showNativeSeparator && hasMini;
+        if (!CanAnimate)
+        {
+            _navShape.CornerRadius = new CornerRadius(toTop, toTop, toBottom, toBottom);
+            _navBar.Margin = new Thickness(PanelMargin, toTopMargin, PanelMargin, PanelMargin);
+            _navSeparator.IsVisible = separatorVisible;
+            _navSeparator.Opacity = separatorVisible ? 1 : 0;
+            return;
+        }
+
         this.AbortAnimation("navshape");
         if (Math.Abs(fromTop - toTop) < 0.01)
         {
@@ -902,7 +925,7 @@ public sealed class MainPage : ContentPage
         }
 
         this.AbortAnimation("navseparator");
-        if (showNativeSeparator && hasMini)
+        if (separatorVisible)
         {
             if (!_navSeparator.IsVisible)
             {
@@ -1005,8 +1028,7 @@ public sealed class MainPage : ContentPage
         // Both the navigation bar and the mini player share the song-derived
         // panel colour and animate to it together, so the fused dock never
         // flashes two different surfaces while a track changes.
-        this.AbortAnimation("navcolors");
-        new Animation(t =>
+        void ApplyTheme(double t)
         {
             _barColor = Mix(fromBar, targetBar, t);
             _pillColor = Mix(fromPill, targetPill, t);
@@ -1024,7 +1046,17 @@ public sealed class MainPage : ContentPage
                 tab.Icon.Color = active ? _iconColor : InactiveIcon;
                 tab.Label.TextColor = active ? _labelColor : InactiveLabel;
             }
-        }, 0, 1).Commit(this, "navcolors", 33, 450, Easing.CubicInOut);
+        }
+
+        if (!CanAnimate)
+        {
+            ApplyTheme(1);
+        }
+        else
+        {
+            this.AbortAnimation("navcolors");
+            new Animation(ApplyTheme, 0, 1).Commit(this, "navcolors", 33, 450, Easing.CubicInOut);
+        }
 
         BroadcastThemeColors(_themePrimary, _themeSecondary);
     }

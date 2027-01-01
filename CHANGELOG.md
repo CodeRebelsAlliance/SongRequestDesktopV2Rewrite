@@ -7,6 +7,34 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.4.1 - 2027-01-01
+
+Android hotfix for the 7.4.0 release fixing an immediate crash at app startup.
+
+### Added
+
+- Added an animation-readiness guard for the mobile shell so navigation and
+  mini-player transitions fall back to their final visual state when the page
+  has not been attached to a window handler yet.
+- Added regression coverage for the mobile music dock and release metadata.
+
+### Changed
+
+- Mobile chrome transitions now only start MAUI animations once the page has a
+  handler and animation manager; startup layout is applied directly instead.
+- Product version bumped to **7.4.1**; Android version code updated to **70401**.
+
+### Fixed
+
+- Fixed the Android app crashing instantly on launch with
+  `ArgumentException: Unable to find IAnimationManager for
+  'SongRequest.Mobile.MainPage'` while the constructor configured the initial
+  navigation mode before the MAUI handler existed.
+- Fixed the separator fade animation being committed during initial page
+  construction, which triggered the crash on Android startup.
+
+**Full comparison:** [v7.4.0...v7.4.1](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.4.0...v7.4.1)
+
 ## 7.4.0 - 2027-01-01
 
 Feature release bringing a search shortcut, playlist multi-select, duplicate-add
