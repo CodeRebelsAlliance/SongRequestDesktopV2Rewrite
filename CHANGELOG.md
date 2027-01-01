@@ -7,6 +7,50 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.5.0 - 2027-01-01
+
+Mobile navigation and discovery release: better search ordering, Autopilot-aware
+music navigation, a reordered home feed and a redesigned mobile visualization
+panel.
+
+### Added
+
+- Added the **Requests** destination to the music-mode navigation bar when
+  Autopilot is enabled, placed before Stage. Toggling Autopilot updates the tab
+  bar live while preserving the active destination.
+- Added a mobile **close** button to the visualization panel that stops the
+  visualization and restores the Stage tab.
+- Added live tab-bar presentation for the shared stage destination: while the
+  visualization is open, the bottom navigation shows the Visualization icon and
+  label, and switches back to Stage when it closes.
+- Added regression tests for mobile search/home ordering, Autopilot navigation,
+  the Stage header and the mobile visualization controls.
+
+### Changed
+
+- Mobile search results now list **Tracks → Playlists → Albums → Artists** so
+  the most useful matches appear first.
+- Reordered the mobile home feed to **Recommended → Playlists → Recently played → New in your library → Albums for you → Albums → Artists for you → Artists**.
+- Redesigned the mobile visualization toolbar:
+  - Removed the fullscreen button on mobile.
+  - Made visualization style switchers icon-only in one row; only the active
+    style expands to show its title, with animated width/label transitions.
+  - Removed the icon before the Visualization title and matched the Stage title
+    typography.
+  - Added a top-right close button aligned to the title height.
+- Removed the secondary "TV, HDMI and projector" subtitle from the mobile Stage
+  header.
+- Product version bumped to **7.5.0**; Android version code updated to **70500**.
+
+### Fixed
+
+- Fixed mobile music search burying the most relevant track results below
+  artists, albums and playlists.
+- Fixed the Stage tab not reflecting that the visualization was open or
+  returning to the Stage console when the visualization was closed.
+
+**Full comparison:** [v7.4.3...v7.5.0](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.4.3...v7.5.0)
+
 ## 7.4.3 - 2027-01-01
 
 Mobile stability release fixing the native mini player lagging one track behind

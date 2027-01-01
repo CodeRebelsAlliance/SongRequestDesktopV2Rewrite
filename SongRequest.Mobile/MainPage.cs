@@ -339,6 +339,17 @@ public sealed class MainPage : ContentPage
         // (request) shell until the startup flow reports the chosen mode.
         ConfigureMode(StartupMode.SongRequests);
 
+        // Autopilot exposes the Requests tab inside the music-mode navigation.
+        try
+        {
+            ConfigService.Instance.Current.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(Config.AutoEnqueue))
+                    SyncAutopilotTab();
+            };
+        }
+        catch { }
+
         // The onboarding splash/launch/auth flow owns the whole screen. The native
         // navigation appears only after completeSetup (see SetNavigationVisible).
         SetNavigationVisible(false);
@@ -377,25 +388,7 @@ public sealed class MainPage : ContentPage
 
         _mode = name;
         var defs = TabsFor(mode);
-
-        _destinationFile.Clear();
-        foreach (var def in defs)
-            _destinationFile[def.Key] = def.File;
-
-        // The player is no longer a bottom-navigation tab: it opens from the mini
-        // player and returns when the view is swiped down. It still needs a
-        // destination so the shell can show it without a native tab.
-        _destinationFile["player"] = MobileMusicFile;
-
-        _tabs.Clear();
-        _tabBar.Children.Clear();
-        _tabBar.ColumnDefinitions.Clear();
-
-        for (int i = 0; i < defs.Count; i++)
-            _tabBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-
-        for (int i = 0; i < defs.Count; i++)
-            AddTab(defs[i], i);
+        RebuildTabBar(defs);
 
         // Music starts at home; the startup flow's "show the player" request must
         // not pull the user out of it (see ConsumeInitialPlayerOpen).
@@ -670,6 +663,7 @@ public sealed class MainPage : ContentPage
 
         if (!_destinationFile.ContainsKey(tabKey)) return;
         _destinationFile[tabKey] = file;
+        UpdateStageTabPresentation();
         Select(tabKey);
     }
 
@@ -1174,15 +1168,9 @@ public sealed class MainPage : ContentPage
         return TabsForMode(mode);
     }
 
-    private static IReadOnlyList<TabDef> TabsForMode(StartupMode mode) => mode switch
+    private IReadOnlyList<TabDef> TabsForMode(StartupMode mode) => mode switch
     {
-        StartupMode.MusicPlayer => new[]
-        {
-            new TabDef("home", "Home", MobileMusicFile, "\uf015"),       // fa-house
-            new TabDef("library", "Library", MobileMusicFile, "\uf51f"), // fa-compact-disc
-            new TabDef("search", "Search", MobileMusicFile, "\uf002"),   // fa-magnifying-glass
-            new TabDef("stage", "Stage", MobileStageFile, "\uf26c"),     // fa-tv
-        },
+        StartupMode.MusicPlayer => BuildMusicPlayerTabs(),
         StartupMode.MusicShare => new[]
         {
             new TabDef("share", "Share", MobileMusicFile, "\uf519"),     // fa-tower-broadcast
@@ -1200,6 +1188,103 @@ public sealed class MainPage : ContentPage
             new TabDef("stage", "Stage", MobileStageFile, "\uf26c"),              // fa-tv
         },
     };
+
+    private IReadOnlyList<TabDef> BuildMusicPlayerTabs()
+    {
+        var tabs = new List<TabDef>
+        {
+            new TabDef("home", "Home", MobileMusicFile, "\uf015"),       // fa-house
+            new TabDef("library", "Library", MobileMusicFile, "\uf51f"), // fa-compact-disc
+            new TabDef("search", "Search", MobileMusicFile, "\uf002"),   // fa-magnifying-glass
+        };
+        if (ConfigService.Instance.Current?.AutoEnqueue == true)
+        {
+            tabs.Add(new TabDef("requests", "Requests", MobileRequestsFile, "\uf0ca")); // fa-list-ul
+        }
+        tabs.Add(new TabDef("stage", "Stage", MobileStageFile, "\uf26c")); // fa-tv
+        return tabs;
+    }
+
+    private void RebuildTabBar(IReadOnlyList<TabDef> defs)
+    {
+        _destinationFile.Clear();
+        foreach (var def in defs)
+            _destinationFile[def.Key] = def.File;
+
+        // The player is no longer a bottom-navigation tab: it opens from the mini
+        // player and returns when the view is swiped down. It still needs a
+        // destination so the shell can show it without a native tab.
+        _destinationFile["player"] = MobileMusicFile;
+
+        _tabs.Clear();
+        _tabBar.Children.Clear();
+        _tabBar.ColumnDefinitions.Clear();
+
+        for (int i = 0; i < defs.Count; i++)
+            _tabBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+        for (int i = 0; i < defs.Count; i++)
+            AddTab(defs[i], i);
+
+        UpdateStageTabPresentation();
+    }
+
+    private void SyncAutopilotTab()
+    {
+        if (!MainThread.IsMainThread)
+        {
+            MainThread.BeginInvokeOnMainThread(SyncAutopilotTab);
+            return;
+        }
+
+        if (_carMode || !string.Equals(_mode, StartupMode.MusicPlayer.ToString(), StringComparison.Ordinal))
+            return;
+
+        var defs = TabsForMode(StartupMode.MusicPlayer);
+        if (defs.Count == _tabs.Count && defs.All(def => _tabs.ContainsKey(def.Key)))
+            return;
+
+        var active = _activeKey;
+        var baseKey = _baseKey;
+        var returnKey = _playerReturnKey;
+        RebuildTabBar(defs);
+
+        if (!_tabs.ContainsKey(baseKey))
+            baseKey = defs[0].Key;
+        _baseKey = baseKey;
+
+        if (active == "player")
+        {
+            _playerReturnKey = returnKey != null && _tabs.ContainsKey(returnKey) ? returnKey : baseKey;
+            UpdateTabBar();
+            return;
+        }
+
+        if (!_tabs.ContainsKey(active))
+            active = baseKey;
+
+        _activeKey = active;
+        if (string.Equals(_currentFile, _destinationFile[active], StringComparison.Ordinal))
+        {
+            UpdateTabBar();
+        }
+        else
+        {
+            Select(active);
+        }
+    }
+
+    private void UpdateStageTabPresentation()
+    {
+        if (!_tabs.TryGetValue("stage", out var tab)) return;
+        var visualization = _destinationFile.TryGetValue("stage", out var file) &&
+                            string.Equals(file, "visualization.html", StringComparison.Ordinal);
+        var title = visualization ? "Visualization" : "Stage";
+        var glyph = visualization ? "\uf83e" : "\uf26c"; // fa-wave-square / fa-tv
+        if (tab.Label.Text != title) tab.Label.Text = title;
+        if (tab.Icon.Glyph != glyph) tab.Icon.Glyph = glyph;
+        if (tab.Item != null) SemanticProperties.SetDescription(tab.Item, title + " tab");
+    }
 
     private void AddTab(TabDef def, int column)
     {
@@ -1276,7 +1361,7 @@ public sealed class MainPage : ContentPage
         };
         item.GestureRecognizers.Add(tap);
 
-        _tabs[def.Key] = new TabItem { Indicator = indicator, Icon = icon, Label = label };
+        _tabs[def.Key] = new TabItem { Indicator = indicator, Icon = icon, Label = label, Item = item };
         _tabBar.Add(item, column, 0);
     }
 
@@ -1558,5 +1643,6 @@ public sealed class MainPage : ContentPage
         public Border Indicator { get; init; } = null!;
         public FontImageSource Icon { get; init; } = null!;
         public Label Label { get; init; } = null!;
+        public Grid? Item { get; init; }
     }
 }

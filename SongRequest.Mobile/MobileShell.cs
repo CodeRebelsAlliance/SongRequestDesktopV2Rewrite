@@ -93,6 +93,7 @@ public sealed class MobileShell : IUiShell
     {
         StopVisualizationStreaming();
         _page.SetImmersive(false);
+        _page.ShowFileInTab(MainPage.MobileStageFile, "stage");
     }
 
     private static void StopVisualizationStreaming()

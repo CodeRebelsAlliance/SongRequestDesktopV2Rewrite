@@ -13,8 +13,8 @@ const mobileFile = (name) => fs.readFileSync(path.join(root, 'SongRequest.Mobile
 test('music mode navbar has a search shortcut that focuses the home search', () => {
   const page = mobileFile('MainPage.cs');
   const js = read('mobilemusic.js');
-  const musicStart = page.indexOf('StartupMode.MusicPlayer => new[]');
-  const musicEnd = page.indexOf('StartupMode.MusicShare => new[]', musicStart);
+  const musicStart = page.indexOf('private IReadOnlyList<TabDef> BuildMusicPlayerTabs()');
+  const musicEnd = page.indexOf('private void RebuildTabBar', musicStart);
   assert.ok(musicStart >= 0 && musicEnd > musicStart);
   assert.match(page.slice(musicStart, musicEnd), /new TabDef\("search", "Search", MobileMusicFile, "\\uf002"\)/);
   assert.match(page, /Select\("home"\);\s*FocusHomeSearch\(\);/);
@@ -125,4 +125,82 @@ test('native mini player uses compact icons and a white circular play button', (
   assert.match(page, /FontSize = 16/);
   assert.match(page, /FontAutoScalingEnabled = false/);
   assert.match(css, /#mm-mini-play \{[\s\S]*?background: #f3edf7;[\s\S]*?color: #141218;/);
+});
+
+test('mobile search results and home rows use the requested ordering', () => {
+  const js = read('mobilemusic.js');
+  const html = read('mobilemusic.html');
+
+  const searchStart = js.indexOf('request(\'searchLibrary\', { query: query, maxResults: 80 })');
+  const searchEnd = js.indexOf("if (!html) html =", searchStart);
+  assert.ok(searchStart >= 0 && searchEnd > searchStart);
+  const searchBlock = js.slice(searchStart, searchEnd);
+  const order = ['results.length', 'lists.length', 'albums.length', 'artists.length'];
+  const positions = order.map((needle) => searchBlock.indexOf(needle));
+  assert.ok(positions.every((position) => position >= 0), 'all search result groups rendered');
+  for (let i = 1; i < positions.length; i++) {
+    assert.ok(positions[i - 1] < positions[i], 'search order must be tracks, playlists, albums, artists');
+  }
+  assert.match(searchBlock, /searchSectionHeader\('fa-music', 'Tracks'/);
+
+  const feedStart = html.indexOf('<div id="mm-home-feed">');
+  const feedEnd = html.indexOf('<!-- ─────────────── LIBRARY', feedStart);
+  const feed = html.slice(feedStart, feedEnd);
+  const homeOrder = ['mm-row-recommended', 'mm-row-playlists', 'mm-row-recent', 'mm-row-new',
+    'mm-row-album-recommended', 'mm-row-albums', 'mm-row-artist-recommended', 'mm-row-artists'];
+  let previous = -1;
+  for (const id of homeOrder) {
+    const position = feed.indexOf(`id="${id}"`);
+    assert.ok(position > previous, `home row ${id} should be in the requested order`);
+    previous = position;
+  }
+});
+
+test('autopilot adds the requests tab before stage in music mode', () => {
+  const page = mobileFile('MainPage.cs');
+  const start = page.indexOf('private IReadOnlyList<TabDef> BuildMusicPlayerTabs()');
+  const end = page.indexOf('private void RebuildTabBar', start);
+  const block = page.slice(start, end);
+  assert.match(block, /ConfigService\.Instance\.Current\?\.AutoEnqueue == true/);
+  assert.match(block, /new TabDef\("requests", "Requests", MobileRequestsFile/);
+  const requestsPos = block.indexOf('new TabDef("requests"');
+  const stagePos = block.indexOf('new TabDef("stage"');
+  assert.ok(requestsPos >= 0 && stagePos > requestsPos, 'requests tab must precede stage');
+  assert.match(page, /nameof\(Config\.AutoEnqueue\)/);
+  assert.match(page, /SyncAutopilotTab\(\)/);
+});
+
+test('stage header has no second explanation subtitle', () => {
+  const html = read('mobilestage.html');
+  assert.match(html, /<h1>Stage<\/h1>/);
+  assert.doesNotMatch(html, /TV, HDMI and projector/);
+  assert.doesNotMatch(html, /class="ms-sub"/);
+});
+
+test('mobile visualization has close button, compact mode switcher and synced stage tab', () => {
+  const html = read('visualization.html');
+  const css = read('visualization.css');
+  const js = read('visualization.js');
+  const page = mobileFile('MainPage.cs');
+  const shell = mobileFile('MobileShell.cs');
+
+  assert.match(html, /<span id="viz-title">Visualization<\/span>/);
+  assert.doesNotMatch(html, /id="viz-title"><i/);
+  assert.match(html, /id="viz-close"/);
+  for (const mode of ['RTA', 'Waveform', 'Circular', 'VU Meter', 'Particles']) {
+    assert.match(html, new RegExp(`<span>${mode}</span>`));
+  }
+  assert.match(js, /postToHost\('closeVisualization'/);
+  assert.match(css, /:root\[data-shell="mobile"\] #viz-fullscreen \{ display: none !important; \}/);
+  assert.match(css, /:root\[data-shell="mobile"\] #viz-close \{[\s\S]*?height: 32px;/);
+  assert.match(css, /:root\[data-shell="mobile"\] #viz-modes \{[\s\S]*?flex-wrap: nowrap;/);
+  assert.match(css, /:root\[data-shell="mobile"\] \.viz-mode \{[\s\S]*?width: 34px;/);
+  assert.match(css, /:root\[data-shell="mobile"\] \.viz-mode\.active \{[\s\S]*?width: 112px;/);
+  assert.match(css, /:root\[data-shell="mobile"\] \.viz-mode\.active span \{[\s\S]*?opacity: 1;/);
+
+  assert.match(page, /private void UpdateStageTabPresentation\(\)/);
+  assert.match(page, /visualization \? "Visualization" : "Stage"/);
+  assert.match(page, /visualization \? "\\uf83e" : "\\uf26c"/);
+  assert.match(page, /UpdateStageTabPresentation\(\);/);
+  assert.match(shell, /_page\.ShowFileInTab\(MainPage\.MobileStageFile, "stage"\)/);
 });

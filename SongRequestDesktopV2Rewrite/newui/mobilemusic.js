@@ -2856,21 +2856,21 @@
         var lists = (data && data.playlists) || [];
         var html = '';
 
-        if (artists.length) {
-          html += searchSectionHeader('fa-user-music', 'Artists', artists.length) +
-            artists.map(artistSearchRow).join('');
-        }
-        if (albums.length) {
-          html += searchSectionHeader('fa-compact-disc', 'Albums', albums.length) +
-            albums.map(albumSearchRow).join('');
+        if (results.length) {
+          html += searchSectionHeader('fa-music', 'Tracks', results.length) +
+            results.map(songRow).join('');
         }
         if (lists.length) {
           html += searchSectionHeader('fa-list', 'Playlists', lists.length) +
             lists.map(playlistSearchRow).join('');
         }
-        if (results.length) {
-          html += searchSectionHeader('fa-music', 'Songs', results.length) +
-            results.map(songRow).join('');
+        if (albums.length) {
+          html += searchSectionHeader('fa-compact-disc', 'Albums', albums.length) +
+            albums.map(albumSearchRow).join('');
+        }
+        if (artists.length) {
+          html += searchSectionHeader('fa-user-music', 'Artists', artists.length) +
+            artists.map(artistSearchRow).join('');
         }
         if (!html) html = '<div class="mm-empty"><i class="fas fa-search"></i><span>Nothing found in your library</span></div>';
 

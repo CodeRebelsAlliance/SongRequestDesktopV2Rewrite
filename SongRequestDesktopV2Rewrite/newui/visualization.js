@@ -529,11 +529,18 @@
   // ── UI ─────────────────────────────────────────────────────────
   document.querySelectorAll('.viz-mode').forEach(btn => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.viz-mode').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.viz-mode').forEach(b => {
+        b.classList.remove('active');
+        b.setAttribute('aria-pressed', 'false');
+      });
       btn.classList.add('active');
+      btn.setAttribute('aria-pressed', 'true');
       mode = btn.dataset.mode;
       particles.length = 0;
     });
+  });
+  document.querySelectorAll('.viz-mode').forEach(btn => {
+    btn.setAttribute('aria-pressed', btn.classList.contains('active') ? 'true' : 'false');
   });
 
   // Fullscreen is applied to the *native* window by the host: the DOM Fullscreen API
@@ -556,6 +563,11 @@
 
   if (fullscreenBtn) {
     fullscreenBtn.addEventListener('click', () => applyFullscreen(!_fullscreen));
+  }
+
+  const closeBtn = document.getElementById('viz-close');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', () => postToHost('closeVisualization', {}));
   }
 
   // Esc leaves fullscreen (the native window has no title bar to do it for us).

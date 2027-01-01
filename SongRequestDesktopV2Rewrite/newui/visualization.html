@@ -11,15 +11,16 @@
 <body>
 <div id="viz-root">
   <div id="viz-toolbar">
-    <span id="viz-title"><i class="fas fa-wave-square"></i> Visualization</span>
+    <span id="viz-title">Visualization</span>
     <div id="viz-modes">
-      <button class="viz-mode active" data-mode="RTA"><i class="fas fa-chart-simple"></i> RTA</button>
-      <button class="viz-mode" data-mode="Waveform"><i class="fas fa-wave-square"></i> Waveform</button>
-      <button class="viz-mode" data-mode="Circular"><i class="fas fa-circle-notch"></i> Circular</button>
-      <button class="viz-mode" data-mode="VUMeter"><i class="fas fa-volume-up"></i> VU Meter</button>
-      <button class="viz-mode" data-mode="Particles"><i class="fas fa-star"></i> Particles</button>
+      <button class="viz-mode active" data-mode="RTA" aria-label="RTA"><i class="fas fa-chart-simple"></i><span>RTA</span></button>
+      <button class="viz-mode" data-mode="Waveform" aria-label="Waveform"><i class="fas fa-wave-square"></i><span>Waveform</span></button>
+      <button class="viz-mode" data-mode="Circular" aria-label="Circular"><i class="fas fa-circle-notch"></i><span>Circular</span></button>
+      <button class="viz-mode" data-mode="VUMeter" aria-label="VU Meter"><i class="fas fa-volume-up"></i><span>VU Meter</span></button>
+      <button class="viz-mode" data-mode="Particles" aria-label="Particles"><i class="fas fa-star"></i><span>Particles</span></button>
     </div>
     <button id="viz-fullscreen" class="top-btn"><i class="fas fa-expand"></i></button>
+    <button id="viz-close" class="top-btn" aria-label="Close visualization" title="Close"><i class="fas fa-times"></i></button>
   </div>
   <div id="viz-stage">
     <canvas id="viz-canvas"></canvas>
