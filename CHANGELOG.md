@@ -7,6 +7,49 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.8.0 - 2027-01-01
+
+Mobile playlist artwork release: big playlist cards on the Home and Library tabs
+now show a track-thumbnail mosaic with the playlist icon overlaid, while small
+playlist rows stay icon-only.
+
+### Added
+
+- Added track-thumbnail mosaics to big manual-playlist cards on the mobile Home
+  tab and the Library overview.
+- Added a `thumbnails` array (up to four ordered `{ songId, thumbnail }` tiles)
+  to playlist summaries from `getHomeFeed` and opt-in `getPlaylists` responses,
+  allowing lazy thumbnail patching through the existing `getThumbnails` flow.
+- Added a `+N` tile for playlists with more than four tracks, showing three
+  track thumbnails plus how many more tracks remain, with a font size fitted to
+  the label length so large counts still fit.
+- Added regression tests for the mosaic renderer, icon-only small rows, mosaic
+  styles and the playlist-summary thumbnail payload.
+
+### Changed
+
+- Big playlist cards render exactly four track thumbnails when a playlist has
+  four tracks, fill the available grid cells for two or three tracks, and use
+  the single track's artwork as the full background when there is one track.
+- Big playlist cards centre the playlist's icon over the mosaic with a drop
+  shadow, matching the requested foreground treatment.
+- Auto-generated/dynamic playlists and empty manual playlists remain icon-only
+  on big cards.
+- Small playlist thumbnails in search results and the Library Playlists list
+  are now always icon-only, like auto-generated playlists.
+- Library overview requests playlist mosaic data with a six-card limit; other
+  `getPlaylists` callers keep the lightweight icon-only payload.
+- Product version bumped to **7.8.0**; Android version code updated to **70800**.
+
+### Fixed
+
+- Fixed big playlist cards showing only a single arbitrary track thumbnail (or
+  an icon) instead of the requested multi-track artwork layout.
+- Fixed small playlist search/list rows displaying artwork images instead of
+  the icon-only treatment used by auto-generated playlists.
+
+**Full comparison:** [v7.7.0...v7.8.0](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.7.0...v7.8.0)
+
 ## 7.7.0 - 2027-01-01
 
 Mobile refinement release polishing the music player settings sheet, Requests

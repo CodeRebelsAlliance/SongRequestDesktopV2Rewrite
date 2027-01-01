@@ -1445,6 +1445,62 @@ input[type="search"] {
 .mm-card.is-dynamic .mm-card-art,
 .mm-song.is-dynamic .mm-playlist-icon { color: var(--mm-primary); }
 
+/* Big manual-playlist artwork: 2x2 mosaic of the first tracks with the
+   playlist icon centred over it. One track fills the whole card. */
+.mm-card-art.mm-playlist-art { position: relative; background: var(--mm-surface-2); }
+.mm-playlist-mosaic {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 2px;
+  background: #17151c;
+}
+.mm-playlist-mosaic.is-single {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+.mm-playlist-tile {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: linear-gradient(135deg, #2a2632, #1c1a21);
+  color: rgba(255, 255, 255, 0.24);
+  font-size: 20px;
+}
+.mm-playlist-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mm-playlist-more {
+  background: rgba(8, 7, 12, 0.68);
+  color: #fff;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  padding: 0 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.mm-playlist-mosaic-icon {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 34px;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.82)) drop-shadow(0 0 10px rgba(0, 0, 0, 0.45));
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+}
+.mm-card-art.mm-playlist-art.is-empty {
+  background: linear-gradient(135deg, rgba(208, 188, 255, 0.2), rgba(208, 188, 255, 0.05) 72%);
+}
+
 /* ── Audio quality / lyrics source badges ────────────────── */
 .mm-settings-badges {
   display: flex;

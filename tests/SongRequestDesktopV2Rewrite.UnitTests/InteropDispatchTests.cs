@@ -193,6 +193,82 @@ public class InteropDispatchTests
     }
 
     [Fact]
+    public async Task PlaylistSummaries_IncludeArtworkTilesForTheMobileMosaic()
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "sr-playlist-thumbs-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temp);
+        var store = new ThumbnailStore
+        {
+            CacheDirectory = Path.Combine(temp, "cache"),
+            BackgroundWorkersEnabled = false,
+            ConverterAvailable = () => true,
+            Downscale = (_, target) =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.WriteAllBytes(target, new byte[512]);
+                return true;
+            },
+        };
+
+        try
+        {
+            var (_, interop, responses) = Create();
+            interop.Thumbnails = store;
+
+            var songs = new List<LibrarySong>();
+            for (int i = 1; i <= 5; i++)
+            {
+                var thumb = Path.Combine(temp, "cover" + i + ".jpg");
+                File.WriteAllBytes(thumb, new byte[200]);
+                Assert.NotNull(store.GetDataUrlImmediate(thumb));
+                var song = LibrarySong("p" + i, "Track " + i, "Album", "Artist", (uint)i);
+                song.ThumbnailPath = thumb;
+                songs.Add(song);
+            }
+            SeedLibrary(interop, songs.ToArray());
+            var playlist = interop.LibraryService.CreatePlaylist("Road Trip", icon: "fa-road");
+            foreach (var song in songs)
+                interop.LibraryService.AddSongToPlaylist(playlist.Id, song.Id);
+
+            // Home feed: first four tiles in playlist order (the card renders three + "+2").
+            var home = await Request(interop, responses, "getHomeFeed");
+            var homePlaylist = home["result"]!["playlists"]!.Children()
+                .First(p => p["id"]?.ToString() == playlist.Id);
+            var homeTiles = homePlaylist["thumbnails"] as JArray;
+            Assert.NotNull(homeTiles);
+            Assert.Equal(4, homeTiles!.Count);
+            Assert.Equal(new[] { "p1", "p2", "p3", "p4" },
+                homeTiles.Select(t => t["songId"]?.ToString()).ToArray());
+            Assert.All(homeTiles, t => Assert.StartsWith("data:image/", t["thumbnail"]?.ToString()));
+            Assert.Equal(5, homePlaylist["songCount"]?.ToObject<int>());
+
+            // Library overview asks for mosaic data + just the first cards.
+            var lists = await Request(interop, responses, "getPlaylists", "plist", msg =>
+            {
+                msg["includeThumbnails"] = true;
+                msg["limit"] = 4;
+            });
+            var returned = lists["result"]!["playlists"] as JArray;
+            Assert.NotNull(returned);
+            Assert.Equal(4, returned!.Count);   // three dynamic mixes + first manual playlist
+            var manual = returned.Last();
+            Assert.Equal(playlist.Id, manual["id"]?.ToString());
+            Assert.Equal(4, (manual["thumbnails"] as JArray)!.Count);
+            Assert.Equal(playlist.Id, manual["id"]?.ToString());
+
+            // A default getPlaylists response stays lightweight (small rows only need the icon).
+            var plain = await Request(interop, responses, "getPlaylists", "plist-plain");
+            var plainManual = plain["result"]!["playlists"]!.Children()
+                .First(p => p["id"]?.ToString() == playlist.Id);
+            Assert.Null(plainManual["thumbnails"]);
+        }
+        finally
+        {
+            try { Directory.Delete(temp, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
     public async Task GetPlaylist_DynamicMix_IsReadOnly()
     {
         var (_, interop, responses) = Create();

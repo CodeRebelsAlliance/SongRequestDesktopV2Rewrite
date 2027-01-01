@@ -189,6 +189,27 @@ public partial class YoutubeFormInterop
         return null;
     }
 
+    /// <summary>
+    /// First four playlist entries with their artwork (null when not ready yet),
+    /// preserving playlist order. The mobile big playlist cards render a 2x2
+    /// mosaic from these: three tiles plus a "+N" tile for longer playlists, all
+    /// four for exactly four tracks, and fewer cells for shorter playlists.
+    /// </summary>
+    private List<object> PlaylistThumbnailTiles(LibraryData data, Playlist playlist)
+    {
+        var tiles = new List<object>(4);
+        foreach (var entry in playlist.Entries.OrderBy(e => e.SortOrder).Take(4))
+        {
+            var song = data.FindSong(entry.SongId);
+            tiles.Add(new
+            {
+                songId = entry.SongId,
+                thumbnail = song != null ? GetLibrarySongThumbnail(song) : null
+            });
+        }
+        return tiles;
+    }
+
     private async Task<object> SearchLibraryAsync(JObject msg)
     {
         var query = msg["query"]?.ToString() ?? "";
@@ -1042,6 +1063,7 @@ public partial class YoutubeFormInterop
                     .Where(s => s != null && !string.IsNullOrEmpty(s!.ThumbnailPath))
                     .Select(s => GetLibrarySongThumbnail(s!))
                     .FirstOrDefault(t => t != null),
+                thumbnails = PlaylistThumbnailTiles(data, p),
                 isDynamic = false
             }));
 

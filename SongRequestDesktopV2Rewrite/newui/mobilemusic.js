@@ -599,9 +599,59 @@
       '</button>';
   }
 
+  // Big playlist cards use a 2x2 artwork mosaic for manual playlists. Dynamic
+  // (auto-generated) playlists stay icon-only.
+  function playlistMoreFontSize(label) {
+    var length = String(label || '').length || 1;
+    return Math.max(11, Math.min(20, Math.floor(52 / length)));
+  }
+
+  function playlistTileHtml(tile) {
+    tile = tile || {};
+    var songId = tile.songId || '';
+    var thumb = tile.thumbnail || '';
+    var pending = !thumb && songId;
+    return '<div class="mm-playlist-tile' + (pending ? ' thumb-pending' : '') + '"' +
+      (songId ? ' data-songid="' + esc(songId) + '"' : '') + '>' +
+      (thumb ? '<img src="' + esc(thumb) + '" alt="" loading="lazy" decoding="async">' : '<i class="fas fa-music"></i>') +
+      '</div>';
+  }
+
+  function playlistArtHtml(list) {
+    if (list.isDynamic) return '<div class="mm-card-art">' + plIconHtml(list.icon) + '</div>';
+
+    var count = Math.max(0, Number(list.songCount) || 0);
+    var tiles = Array.isArray(list.thumbnails) ? list.thumbnails.filter(Boolean) : [];
+    if (!tiles.length && list.thumbnail) tiles = [{ songId: '', thumbnail: list.thumbnail }];
+
+    if (!tiles.length || count < 1) {
+      return '<div class="mm-card-art mm-playlist-art is-empty">' +
+        '<span class="mm-playlist-mosaic-icon">' + plIconHtml(list.icon) + '</span></div>';
+    }
+
+    var cells = '';
+    if (count === 1) {
+      cells = playlistTileHtml(tiles[0]);
+    } else if (count > 4) {
+      for (var i = 0; i < 3; i++) cells += playlistTileHtml(tiles[i]);
+      var moreLabel = '+' + (count - 3);
+      cells += '<div class="mm-playlist-tile mm-playlist-more" aria-label="' +
+        esc((count - 3) + ' more songs') + '" style="font-size:' +
+        playlistMoreFontSize(moreLabel) + 'px">' + esc(moreLabel) + '</div>';
+    } else {
+      var slots = Math.min(Math.max(tiles.length, count), 4);
+      for (var j = 0; j < slots; j++) cells += playlistTileHtml(tiles[j]);
+    }
+
+    return '<div class="mm-card-art mm-playlist-art">' +
+      '<div class="mm-playlist-mosaic' + (count === 1 ? ' is-single' : '') + '">' + cells + '</div>' +
+      '<span class="mm-playlist-mosaic-icon" aria-hidden="true">' + plIconHtml(list.icon) + '</span>' +
+      '</div>';
+  }
+
   function playlistCard(list) {
     return '<button class="mm-card' + (list.isDynamic ? ' is-dynamic' : '') + '" data-playlist-id="' + esc(list.id || '') + '">' +
-      '<div class="mm-card-art">' + (list.thumbnail ? '<img src="' + esc(list.thumbnail) + '" alt="" loading="lazy" decoding="async">' : plIconHtml(list.icon)) + '</div>' +
+      playlistArtHtml(list) +
       '<div class="mm-card-title">' + esc(list.name || 'Playlist') + '</div>' +
       '<div class="mm-card-sub">' + (list.songCount || 0) + ' songs' + (list.isDynamic ? ' · Auto' : '') + '</div>' +
       '</button>';
@@ -716,7 +766,7 @@
 
     if (lib.mode === 'overview') {
       if (!force && overviewAt > 0 && Date.now() - overviewAt < 15000) { markBootReady(); return; }
-      request('getPlaylists').then(function (data) {
+      request('getPlaylists', { includeThumbnails: true, limit: 6 }).then(function (data) {
         overviewPlaylists = (data && data.playlists) || [];
         return request('getPlayHistory', { count: 12 });
       }).then(function (data) {
@@ -845,7 +895,7 @@
     $('mm-lib-playlists').innerHTML = playlists.length
       ? playlists.map(function (list) {
           return '<button class="mm-song' + (list.isDynamic ? ' is-dynamic' : '') + '" data-playlist-id="' + esc(list.id || '') + '">' +
-            '<div class="mm-thumb mm-playlist-icon">' + (list.thumbnail ? '<img src="' + esc(list.thumbnail) + '" alt="" loading="lazy" decoding="async">' : plIconHtml(list.icon)) + '</div>' +
+            '<div class="mm-thumb mm-playlist-icon">' + plIconHtml(list.icon) + '</div>' +
             '<div class="mm-song-text">' +
               '<div class="mm-song-title">' + esc(list.name || 'Playlist') + '</div>' +
               '<div class="mm-song-sub">' + (list.songCount || 0) + ' songs' + (list.isDynamic ? ' · Auto' : '') + '</div>' +
@@ -4098,9 +4148,7 @@
 
   function playlistSearchRow(list) {
     return '<button class="mm-song' + (list.isDynamic ? ' is-dynamic' : '') + '" data-playlist-id="' + esc(list.id || '') + '">' +
-      '<div class="mm-thumb mm-playlist-icon">' + (list.thumbnail
-        ? '<img src="' + esc(list.thumbnail) + '" alt="" loading="lazy" decoding="async">'
-        : plIconHtml(list.icon)) + '</div>' +
+      '<div class="mm-thumb mm-playlist-icon">' + plIconHtml(list.icon) + '</div>' +
       '<div class="mm-song-text">' +
         '<div class="mm-song-title">' + esc(list.name || 'Playlist') + '</div>' +
         '<div class="mm-song-sub">' + (list.songCount || 0) + ' songs' + (list.isDynamic ? ' · Auto' : '') + '</div>' +

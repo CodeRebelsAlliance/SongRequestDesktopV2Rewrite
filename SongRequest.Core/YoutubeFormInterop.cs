@@ -1377,7 +1377,7 @@ public partial class YoutubeFormInterop
 
                 // ── Playlists ─────────────────────────────
                 case "getPlaylists":
-                    result = GetPlaylists();
+                    result = GetPlaylists(msg);
                     break;
                 case "getHomeFeed":
                     result = GetHomeFeed(msg);
@@ -3536,9 +3536,11 @@ public partial class YoutubeFormInterop
         };
     }
 
-    private object GetPlaylists()
+    private object GetPlaylists(JObject? msg = null)
     {
         var playlists = new List<object>();
+        var includeThumbnails = msg?["includeThumbnails"]?.ToObject<bool>() == true;
+        var limit = msg?["limit"]?.ToObject<int>() ?? 0;
 
         int presentCount;
         lock (_libraryService.Data)
@@ -3560,11 +3562,24 @@ public partial class YoutubeFormInterop
             });
         }
 
+        if (includeThumbnails) Thumbnails.BeginRequest(0);
+        var data = _libraryService.Data;
         foreach (var playlist in _libraryService.GetPlaylistsSummary())
         {
             playlist["isDynamic"] = false;
+            if (includeThumbnails)
+            {
+                var id = playlist.TryGetValue("id", out var idValue) ? idValue?.ToString() ?? "" : "";
+                var pl = _libraryService.GetPlaylist(id);
+                playlist["thumbnails"] = pl != null
+                    ? PlaylistThumbnailTiles(data, pl)
+                    : new List<object>();
+            }
             playlists.Add(playlist);
         }
+
+        if (limit > 0 && playlists.Count > limit)
+            playlists = playlists.Take(limit).ToList();
 
         return new { playlists };
     }
