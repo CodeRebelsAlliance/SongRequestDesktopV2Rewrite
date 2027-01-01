@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Threading;
 using NAudio.Wave;
 
@@ -140,19 +141,23 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgr
     public ISampleProvider ToSampleProvider() => this;
 
     public int Read(float[] buffer, int offset, int count)
+        => Read(buffer.AsSpan(offset, count));
+
+    public int Read(Span<float> buffer)
     {
-        if (_disposed || count <= 0) return 0;
+        if (_disposed || buffer.Length <= 0) return 0;
         lock (_readLock)
         {
-            return ReadCore(buffer, offset, count);
+            return ReadCore(buffer);
         }
     }
 
-    private int ReadCore(float[] buffer, int offset, int count)
+    private int ReadCore(Span<float> buffer)
     {
         EnsureStarted();
 
         int floatsRead = 0;
+        int count = buffer.Length;
         while (floatsRead < count)
         {
             if (_current == null || _currentOffset >= _current.Length)
@@ -175,8 +180,10 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgr
             }
 
             int toCopy = Math.Min(floatsAvailable, count - floatsRead);
-            Buffer.BlockCopy(_current, _currentOffset, buffer, (offset + floatsRead) * 4, toCopy * 4);
-            _currentOffset += toCopy * 4;
+            int floatBytes = toCopy * 4;
+            _current.AsSpan(_currentOffset, floatBytes)
+                .CopyTo(MemoryMarshal.AsBytes(buffer.Slice(floatsRead, toCopy)));
+            _currentOffset += floatBytes;
             floatsRead += toCopy;
         }
 
@@ -186,7 +193,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgr
 
             if (_volume != 1f)
             {
-                for (int i = 0; i < floatsRead; i++) buffer[offset + i] *= _volume;
+                for (int i = 0; i < floatsRead; i++) buffer[i] *= _volume;
             }
         }
 
@@ -436,7 +443,7 @@ internal sealed class FFmpegAudioSource : IAudioSource, ISampleProvider, IBackgr
             {
                 int want = (int)Math.Min(remaining / 4, scratch.Length);
                 if (want <= 0) break;
-                int r = ReadCore(scratch, 0, want);
+                int r = ReadCore(scratch.AsSpan(0, want));
                 if (r <= 0) break;
                 remaining -= (long)r * 4;
             }

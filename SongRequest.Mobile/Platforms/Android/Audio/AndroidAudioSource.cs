@@ -339,7 +339,7 @@ internal sealed class AndroidAudioSource : IAudioSource, ISampleProvider, IPrelo
                             return false;
                         }
 
-                        int read = chain.Read(chunk, filled, chunkSamples - filled);
+                        int read = chain.Read(chunk.AsSpan(filled, chunkSamples - filled));
                         if (read <= 0) break;
                         filled += read;
 

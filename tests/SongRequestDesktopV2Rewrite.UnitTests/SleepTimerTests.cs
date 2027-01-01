@@ -186,6 +186,13 @@ public class SleepTimerTests
         public long Position { get => _position; set => _position = value; }
         public float Volume { get; set; } = 1f;
 
+        public int Read(Span<float> buffer)
+        {
+            var temp = new float[buffer.Length];
+            int read = Read(temp, 0, temp.Length);
+            temp.AsSpan(0, read).CopyTo(buffer);
+            return read;
+        }
         public int Read(float[] buffer, int offset, int count)
         {
             for (int i = 0; i < count; i++) buffer[offset + i] = 0;
@@ -201,6 +208,7 @@ public class SleepTimerTests
             private readonly LongSource _owner;
             public Provider(LongSource owner) => _owner = owner;
             public WaveFormat WaveFormat => _owner.WaveFormat;
+            public int Read(Span<float> buffer) => _owner.Read(buffer);
             public int Read(float[] buffer, int offset, int count) => _owner.Read(buffer, offset, count);
         }
     }

@@ -285,7 +285,7 @@ internal sealed class AndroidAudioOutput : IAudioOutput
             }
 
             int read;
-            try { read = source.Read(_buffer, 0, _buffer.Length); }
+            try { read = source.Read(_buffer.AsSpan()); }
             catch (Exception ex)
             {
                 Android.Util.Log.Debug("SongRequest", $"Audio read failed: {ex.Message}");

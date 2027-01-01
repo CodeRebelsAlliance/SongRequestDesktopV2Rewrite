@@ -90,7 +90,11 @@ public sealed class ThreadSafeMixingSampleProvider : ISampleProvider
     }
 
     public int Read(float[] buffer, int offset, int count)
+        => Read(buffer.AsSpan(offset, count));
+
+    public int Read(Span<float> buffer)
     {
+        int count = buffer.Length;
         var inputs = Volatile.Read(ref _inputs);
         int produced = 0;
         List<ISampleProvider>? ended = null;
@@ -102,11 +106,11 @@ public sealed class ThreadSafeMixingSampleProvider : ISampleProvider
             for (int index = inputs.Length - 1; index >= 0; index--)
             {
                 var input = inputs[index];
-                int read = input.Read(scratch, 0, count);
+                int read = input.Read(scratch.AsSpan(0, count));
                 for (int i = 0; i < read; i++)
                 {
-                    if (i >= produced) buffer[offset + i] = scratch[i];
-                    else buffer[offset + i] += scratch[i];
+                    if (i >= produced) buffer[i] = scratch[i];
+                    else buffer[i] += scratch[i];
                 }
                 if (read > produced) produced = read;
                 if (read < count)
@@ -152,7 +156,7 @@ public sealed class ThreadSafeMixingSampleProvider : ISampleProvider
 
         if (ReadFully && produced < count)
         {
-            Array.Clear(buffer, offset + produced, count - produced);
+            buffer.Slice(produced, count - produced).Clear();
             produced = count;
         }
 

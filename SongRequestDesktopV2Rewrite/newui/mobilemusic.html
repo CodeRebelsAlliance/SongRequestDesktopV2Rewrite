@@ -195,7 +195,10 @@
           <h1 id="mm-playlist-title">Playlist</h1>
           <div class="mm-sub" id="mm-playlist-sub">0 songs</div>
         </div>
-        <button id="mm-playlist-menu" class="mm-icon-btn" aria-label="Playlist options"><i class="fas fa-ellipsis-vertical"></i></button>
+        <div class="mm-header-actions">
+          <button id="mm-playlist-select" class="mm-icon-btn" aria-label="Select songs in playlist" aria-pressed="false" title="Select" hidden><i class="fas fa-check-square"></i></button>
+          <button id="mm-playlist-menu" class="mm-icon-btn" aria-label="Playlist options"><i class="fas fa-ellipsis-vertical"></i></button>
+        </div>
       </header>
 
       <div class="mm-playlist-actions">
@@ -206,6 +209,16 @@
 
       <div class="mm-scroll">
         <div id="mm-playlist-list" class="mm-list"></div>
+      </div>
+
+      <div id="mm-playlist-multi" class="mm-multi-bar" hidden>
+        <span id="mm-playlist-multi-count" class="mm-multi-count">0 selected</span>
+        <div class="mm-multi-actions">
+          <button class="mm-multi-btn" data-playlist-multi="queue" aria-label="Add selected to queue"><i class="fas fa-list"></i><span>Queue</span></button>
+          <button class="mm-multi-btn" data-playlist-multi="playlist" aria-label="Add selected to playlist"><i class="fas fa-folder-plus"></i><span>Playlist</span></button>
+          <button class="mm-multi-btn is-danger" data-playlist-multi="remove" aria-label="Remove selected from playlist"><i class="fas fa-trash-alt"></i></button>
+        </div>
+        <button id="mm-playlist-multi-cancel" class="mm-multi-cancel" aria-label="Cancel selection"><i class="fas fa-times"></i></button>
       </div>
     </section>
 

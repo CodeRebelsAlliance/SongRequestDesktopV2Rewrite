@@ -7,6 +7,62 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.4.0 - 2027-01-01
+
+Feature release bringing a search shortcut, playlist multi-select, duplicate-add
+prompts and a redesigned song-aware mobile dock, plus updated NuGet dependencies.
+
+### Added
+
+- Added a **Search** destination to the mobile music-mode navigation bar. It
+  switches to Home and focuses the library search field.
+- Added a mobile **select mode** to playlist details, matching the Library and
+  Queue views: tap the select button to pick multiple entries, then queue them,
+  add them to another playlist, or remove them from the playlist.
+- Added a duplicate prompt when adding a song to a playlist that already
+  contains it. Desktop asks for confirmation before adding it again; mobile uses
+  an in-app confirmation sheet with **Add again** and **Cancel**. Multi-song
+  additions warn when any selected songs are already present.
+- Added smooth animated transitions for the fused mobile mini player and
+  Material navigation bar, including artwork-colour transitions and the
+  standalone rounded navigation bar when no mini player is visible.
+
+### Changed
+
+- Redesigned the mobile mini player and bottom navigation bar into one dock:
+  the mini player has rounded top corners and a sharp bottom edge, the
+  navigation bar has a sharp top edge and rounded bottom corners, both use the
+  same outer margin and song-derived surface colour, and only a separator line
+  sits between them. When the mini player is hidden, the navigation bar rounds
+  all four corners; when the player is expanded, native chrome is hidden and the
+  full-screen panel is edge to edge with no margin or rounded corners.
+- The web mini player and native navigation bar now derive their panel colour
+  from the same animated artwork palette as the expanded player, so track
+  changes cross-fade both surfaces together.
+- Updated NuGet dependencies to their latest stable releases: `NAudio.Core`
+  2.3.0 → 3.4.0, `QRCoder` 1.8.0 → 1.10.0, `YoutubeExplode` and
+  `YoutubeExplode.Converter` 6.6.2 → 6.6.5, `org.k2fsa.sherpa.onnx` 2.0.1 →
+  2.0.4, `Tmds.DBus` 0.95.1 → 0.95.2, `Microsoft.NET.Test.Sdk` 17.12.0 →
+  18.13.0, `xunit` 2.9.2 → 2.9.3, `xunit.runner.visualstudio` 2.8.2 → 4.0.2,
+  `coverlet.collector` 6.0.2 → 10.1.1 and `Xunit.SkippableFact` 1.4.13 →
+  1.5.85.
+- Adapted the audio pipeline to NAudio 3's span-based `ISampleProvider.Read`
+  contract across the core sources, Android/OpenAL outputs and test doubles.
+- Product version bumped to **7.4.0**; Android version code updated to **70400**.
+
+### Fixed
+
+- Fixed adding a duplicate song silently appending another copy without asking
+  on desktop and mobile.
+- Fixed the native mini player using a different colour from the navigation bar
+  and switching colours abruptly while the expanded player animated.
+- Fixed the standalone navigation bar showing square edges when no mini player
+  was present.
+- Fixed playlist details lacking the multi-select workflow already available in
+  the Library and Queue views.
+
+**Full comparison:** [v7.3.4...v7.4.0](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.3.4...v7.4.0)
+
 ## 7.3.4 - 2026-12-23
 
 Patch release fixing freezes at the end of songs during continuous playback and

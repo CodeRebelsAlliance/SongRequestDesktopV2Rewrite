@@ -247,6 +247,7 @@ public class PlaybackRecoveryTests
         public long Position { get; set; }
         public bool IsEndOfStream => false;
         public float Volume { get; set; } = 1f;
+        public int Read(Span<float> buffer) => 0;
         public int Read(float[] buffer, int offset, int count) => 0;
         public NAudio.Wave.ISampleProvider ToSampleProvider() => this;
         public void Dispose() { }

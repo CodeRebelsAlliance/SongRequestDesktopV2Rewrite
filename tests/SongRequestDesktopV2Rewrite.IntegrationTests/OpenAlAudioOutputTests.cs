@@ -108,9 +108,8 @@ public class OpenAlAudioOutputTests
     {
         RequireOpenAl();
 
-        var buffer = new BufferedWaveProvider(WaveFormat.CreateIeeeFloatWaveFormat(44100, 2))
+        var buffer = new BufferedWaveProvider(WaveFormat.CreateIeeeFloatWaveFormat(44100, 2), TimeSpan.FromSeconds(2))
         {
-            BufferDuration = TimeSpan.FromSeconds(2),
             DiscardOnBufferOverflow = true,
         };
         using var output = new OpenAlAudioOutput();
@@ -129,9 +128,8 @@ public class OpenAlAudioOutputTests
     {
         RequireOpenAl();
 
-        var buffer = new BufferedWaveProvider(WaveFormat.CreateIeeeFloatWaveFormat(44100, 2))
+        var buffer = new BufferedWaveProvider(WaveFormat.CreateIeeeFloatWaveFormat(44100, 2), TimeSpan.FromSeconds(1))
         {
-            BufferDuration = TimeSpan.FromSeconds(1),
             ReadFully = false,
             DiscardOnBufferOverflow = true,
         };
@@ -289,6 +287,13 @@ public class OpenAlAudioOutputTests
         public NAudio.Wave.WaveFormat WaveFormat { get; }
         public long TotalRead => System.Threading.Interlocked.Read(ref _read);
 
+        public int Read(Span<float> buffer)
+        {
+            var temp = new float[buffer.Length];
+            int read = Read(temp, 0, temp.Length);
+            temp.AsSpan(0, read).CopyTo(buffer);
+            return read;
+        }
         public int Read(float[] buffer, int offset, int count)
         {
             for (int i = 0; i < count; i += 2)

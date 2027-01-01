@@ -381,8 +381,11 @@ public sealed class EqualizerProcessor : ISampleProvider
     public WaveFormat WaveFormat => _format;
 
     public int Read(float[] buffer, int offset, int count)
+        => Read(buffer.AsSpan(offset, count));
+
+    public int Read(Span<float> buffer)
     {
-        int read = _source.Read(buffer, offset, count);
+        int read = _source.Read(buffer);
         if (read <= 0) return read;
 
         Refresh(force: false);
@@ -394,9 +397,8 @@ public sealed class EqualizerProcessor : ISampleProvider
 
         int channels = _channels;
         int activeCount = _activeCount;
-        int end = offset + read;
         int channel = 0;
-        for (int i = offset; i < end; i++)
+        for (int i = 0; i < read; i++)
         {
             double sample = buffer[i] * _preamp;
 

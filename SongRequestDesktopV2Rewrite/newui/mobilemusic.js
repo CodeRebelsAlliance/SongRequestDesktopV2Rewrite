@@ -140,6 +140,8 @@
   var playlistReturnTab = 'library';
   var playlistIconSelection = 'fa-list';
   var playlistRenderToken = 0;
+  var playlistSelecting = false;
+  var playlistSelection = {};
   var currentAlbum = null;
   var albumReturnTab = 'home';
   var albumLoadToken = 0;
@@ -198,6 +200,8 @@
   var karaokeSettingFromPayload = false;
   var lastColors = '';
   var viewAnimTimer = null;
+  var nativeMiniVisible = null;
+  var nativePlayerExpanded = false;
 
   // First-load veil on the music page. It continues the cinematic launch into
   // the actual Home/Library content instead of showing an empty list.
@@ -268,12 +272,40 @@
   var queueScrim = $('mm-queue-scrim');
   var queueListEl = $('mm-queue-list');
 
+  function setNativePlayerExpanded(expanded) {
+    expanded = !!expanded;
+    if (nativePlayerExpanded === expanded) return;
+    nativePlayerExpanded = expanded;
+    send('mobilePlayerExpanded', { expanded: expanded });
+  }
+
+  function syncNativeMiniVisibility(show) {
+    show = !!show;
+    if (nativeMiniVisible === show) return;
+    nativeMiniVisible = show;
+    send('mobileMiniVisible', { visible: show });
+  }
+
+  function focusHomeSearch() {
+    if (currentTab !== 'home') setTab('home');
+    var input = $('mm-home-search');
+    if (!input) return;
+    // Focus after the home view has been shown so the keyboard opens reliably.
+    requestAnimationFrame(function () {
+      try {
+        input.focus();
+        if (input.setSelectionRange) input.setSelectionRange(input.value.length, input.value.length);
+      } catch (_) { }
+    });
+  }
+
   // Mini player -> full player. When the music page is already the visible
   // native page this is a local view switch, so album/artist/playlist detail
   // views (which are not native tabs) can be returned to on swipe-down.
   function openPlayerFromMini() {
     if (currentTab !== 'player') playerReturnTab = currentTab;
     playerOpenedLocally = true;
+    setNativePlayerExpanded(true);
     setTab('player');
   }
 
@@ -372,6 +404,7 @@
 
     if (!views[tab]) tab = 'home';
     if (tab !== 'playlist') playlistRenderToken++;
+    if (tab !== 'playlist' && playlistSelecting) setPlaylistSelecting(false);
     if (tab !== 'player') playerOpenedLocally = false;
     if (libSelecting && tab !== 'library') setLibrarySelecting(false);
     currentTab = tab;
@@ -383,6 +416,7 @@
 
     closeQueue(false);
     updateMini();
+    if (tab !== 'player' && nativePlayerExpanded) setNativePlayerExpanded(false);
 
     if (tab === 'home') loadHomeFeed(false);
     if (tab === 'library') {
@@ -915,6 +949,7 @@
   function openPlaylist(id) {
     if (!id) return;
     if (libSelecting) setLibrarySelecting(false);
+    if (playlistSelecting) setPlaylistSelecting(false);
     if (currentTab !== 'playlist') playlistReturnTab = currentTab;
 
     request('getPlaylist', { playlistId: id }).then(function (data) {
@@ -941,14 +976,19 @@
 
     var songs = currentPlaylist.songs || [];
     var editable = !currentPlaylist.isDynamic;
+    var selectBtn = $('mm-playlist-select');
+    if (selectBtn) selectBtn.hidden = !editable;
+    if (!editable && playlistSelecting) setPlaylistSelecting(false);
     var list = $('mm-playlist-list');
     var token = ++playlistRenderToken;
     markBootReady();
+    list.classList.toggle('is-selecting', playlistSelecting);
 
     if (!songs.length) {
       list.innerHTML = '<div class="mm-empty"><i class="fas fa-list"></i><span>This playlist is empty</span>' +
         (editable ? '<button class="mm-btn" data-playlist-action="add"><i class="fas fa-plus"></i> Add songs</button>' : '') +
         '</div>';
+      applyPlaylistSelection();
       return;
     }
 
@@ -966,6 +1006,7 @@
       else list.insertAdjacentHTML('beforeend', html);
       index = end;
       if (index <= 120 || index >= songs.length) patchThumbnails(list, 0);
+      applyPlaylistSelection();
       if (index < songs.length) {
         requestAnimationFrame(appendChunk);
       } else if (anchor) {
@@ -973,6 +1014,103 @@
       }
     }
     requestAnimationFrame(appendChunk);
+  }
+
+  // ── Playlist multi-select ────────────────────────────────
+  function setPlaylistSelecting(on) {
+    playlistSelecting = !!on;
+    playlistSelection = {};
+
+    var button = $('mm-playlist-select');
+    if (button) {
+      button.classList.toggle('is-active', playlistSelecting);
+      button.setAttribute('aria-pressed', playlistSelecting ? 'true' : 'false');
+      button.setAttribute('aria-label', playlistSelecting ? 'Finish selecting songs' : 'Select songs in playlist');
+    }
+
+    var bar = $('mm-playlist-multi');
+    if (bar) {
+      bar.hidden = !playlistSelecting;
+      if (playlistSelecting) {
+        bar.classList.remove('is-enter');
+        void bar.offsetWidth;
+        bar.classList.add('is-enter');
+      }
+    }
+
+    var list = $('mm-playlist-list');
+    if (list) list.classList.toggle('is-selecting', playlistSelecting);
+    if (views.playlist) views.playlist.classList.toggle('is-selecting', playlistSelecting);
+    applyPlaylistSelection();
+  }
+
+  function applyPlaylistSelection() {
+    var count = 0;
+    var list = $('mm-playlist-list');
+    if (list) {
+      var rows = list.querySelectorAll('.mm-playlist-song[data-entry-id]');
+      for (var i = 0; i < rows.length; i++) {
+        var entryId = rows[i].dataset.entryId;
+        var selected = !!(playlistSelecting && playlistSelection[entryId]);
+        rows[i].classList.toggle('is-selected', selected);
+        if (selected) count++;
+      }
+    }
+
+    var countEl = $('mm-playlist-multi-count');
+    if (countEl) countEl.textContent = count + ' selected';
+    var actions = document.querySelectorAll('#mm-playlist-multi .mm-multi-btn');
+    for (var a = 0; a < actions.length; a++) actions[a].disabled = count === 0;
+  }
+
+  function togglePlaylistSelection(entryId) {
+    if (!entryId) return;
+    if (playlistSelection[entryId]) delete playlistSelection[entryId];
+    else playlistSelection[entryId] = true;
+    applyPlaylistSelection();
+  }
+
+  function selectedPlaylistEntries() {
+    var songs = (currentPlaylist && currentPlaylist.songs) || [];
+    return songs.filter(function (entry) {
+      return entry && entry.entryId && playlistSelection[entry.entryId];
+    });
+  }
+
+  function runPlaylistMultiAction(action) {
+    if (!currentPlaylist) return;
+    var entries = selectedPlaylistEntries();
+    if (!entries.length) return;
+
+    if (action === 'queue') {
+      var songIds = entries.map(function (entry) { return entry.songId; }).filter(Boolean);
+      if (!songIds.length) return;
+      send('queueLibrarySongs', { songIds: songIds });
+      toast(songIds.length + (songIds.length === 1 ? ' song queued' : ' songs queued'), 'success');
+      setPlaylistSelecting(false);
+      return;
+    }
+
+    if (action === 'playlist') {
+      var ids = entries.map(function (entry) { return entry.songId; }).filter(Boolean);
+      if (ids.length) openPlaylistPicker(null, ids);
+      return;
+    }
+
+    if (action === 'remove') {
+      var playlistId = currentPlaylist.id;
+      var entryIds = entries.map(function (entry) { return entry.entryId; }).filter(Boolean);
+      if (!entryIds.length) return;
+      Promise.all(entryIds.map(function (entryId) {
+        return request('removePlaylistEntry', { playlistId: playlistId, entryId: entryId });
+      })).then(function (results) {
+        var failed = results.some(function (result) { return result && result.error; });
+        if (failed) { toast('Some songs could not be removed', 'error'); }
+        else { toast('Removed ' + entryIds.length + (entryIds.length === 1 ? ' song' : ' songs') + ' from playlist', 'success'); }
+        setPlaylistSelecting(false);
+        reloadPlaylist();
+      }).catch(function (error) { toast(error.message, 'error'); });
+    }
   }
 
   function playlistSongRow(entry, index, total, editable) {
@@ -990,6 +1128,7 @@
 
     return '<div class="mm-playlist-song" data-entry-id="' + esc(entry.entryId || '') + '">' +
       '<button class="mm-song mm-song-main" data-song-id="' + esc(entry.songId || '') + '">' +
+        '<span class="mm-select-check" aria-hidden="true"><i class="fas fa-check"></i></span>' +
         '<div class="mm-thumb' + (entry.thumbnail ? '' : ' thumb-pending') + '" data-songid="' + esc(entry.songId || '') + '">' + (entry.thumbnail ? '<img src="' + esc(entry.thumbnail) + '" alt="" loading="lazy" decoding="async">' : '<i class="fas fa-music"></i>') + '</div>' +
         '<div class="mm-song-text">' +
           '<div class="mm-song-title">' + esc(entry.title || 'Unknown') + '</div>' +
@@ -1002,6 +1141,7 @@
   }
 
   function closePlaylist() {
+    if (playlistSelecting) setPlaylistSelecting(false);
     playlistRenderToken++;
     currentPlaylist = null;
     setTab(playlistReturnTab || 'library');
@@ -1027,6 +1167,7 @@
   }
 
   function beginAlbumLoad() {
+    if (playlistSelecting) setPlaylistSelecting(false);
     if (currentTab !== 'album') albumReturnTab = currentTab;
     currentTab = 'album';
     for (var name in views) views[name].hidden = name !== 'album';
@@ -1233,6 +1374,7 @@
   function showArtist(data) {
     setDetailLoading('artist', false);
     if (libSelecting) setLibrarySelecting(false);
+    if (playlistSelecting) setPlaylistSelecting(false);
     if (currentTab !== 'artist') artistReturnTab = currentTab;
     currentArtist = data;
     currentTab = 'artist';
@@ -1540,6 +1682,7 @@
       miniEl.classList.add('is-entering');
     }
     miniEl.hidden = !show;
+    syncNativeMiniVisibility(show);
 
     if (!show) return;
     if (miniTitle.textContent !== now.title) miniTitle.textContent = now.title;
@@ -2303,12 +2446,48 @@
     return '#' + channel(color.r) + channel(color.g) + channel(color.b);
   }
 
+  function parseColorHex(value) {
+    if (window.SongRequestTheme && window.SongRequestTheme.parse) return window.SongRequestTheme.parse(value);
+    var m = /^#?([0-9a-f]{6})$/i.exec(String(value || '').trim());
+    if (!m) return null;
+    var n = parseInt(m[1], 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function mixHexColors(baseHex, accentHex, amount) {
+    var base = parseColorHex(baseHex);
+    var accent = parseColorHex(accentHex);
+    if (!base || !accent) return baseHex;
+    return hex({
+      r: base.r + (accent.r - base.r) * amount,
+      g: base.g + (accent.g - base.g) * amount,
+      b: base.b + (accent.b - base.b) * amount
+    });
+  }
+
+  // Mirrors MainPage.SetNavColors so the web mini player and the native
+  // navigation bar use exactly the same animated song-derived surface.
+  function applyPanelColors(primaryHex, secondaryHex) {
+    var primary = parseColorHex(primaryHex);
+    if (!primary) {
+      document.documentElement.style.removeProperty('--mm-panel-bg');
+      document.documentElement.style.removeProperty('--mm-panel-separator');
+      return;
+    }
+    var secondary = parseColorHex(secondaryHex) || primary;
+    var panel = mixHexColors('#211F26', '#' + hex(secondary), 0.22);
+    var separator = mixHexColors(panel, '#E6E1E5', 0.18);
+    document.documentElement.style.setProperty('--mm-panel-bg', panel);
+    document.documentElement.style.setProperty('--mm-panel-separator', separator);
+  }
+
   function applyMusicColors(colors) {
     if (!colors) {
       lastColors = '';
       playerView.style.setProperty('--mm-a1', '#1e1e1e');
       playerView.style.setProperty('--mm-a2', '#1e1e1e');
       playerView.style.setProperty('--mm-a3', '#1a1a1a');
+      applyPanelColors(null, null);
       if (window.SongRequestTheme) {
         document.documentElement.style.removeProperty('--mm-primary');
         document.documentElement.style.removeProperty('--mm-primary-soft');
@@ -2329,6 +2508,7 @@
     if (window.SongRequestTheme) {
       window.SongRequestTheme.apply({ primary: palettePrimary, secondary: paletteSecondary }, 'mm', '#1d1b20', '#26232c');
     }
+    applyPanelColors(palettePrimary, paletteSecondary);
 
     playerView.style.setProperty('--mm-a1', darken(colors.primary, 0.40));
     playerView.style.setProperty('--mm-a2', darken(colors.secondary, 0.36));
@@ -2338,10 +2518,11 @@
       b: (colors.primary.b + colors.secondary.b) / 2
     }, 0.24));
 
-    // The native Material navigation bar animates to these two colours.
+    // The native Material navigation bar and mini player animate to these
+    // two colours together.
     send('setNavColors', {
-      primary: hex(colors.primary),
-      secondary: hex(colors.secondary)
+      primary: palettePrimary,
+      secondary: paletteSecondary
     });
   }
 
@@ -2351,6 +2532,10 @@
       case 'mobileTab':
         showBoot();
         setTab(data && data.tab);
+        break;
+
+      case 'mobileFocusSearch':
+        focusHomeSearch();
         break;
 
       case 'refresh':
@@ -2461,6 +2646,7 @@
 
       case 'mobileThemeColors':
         if (window.SongRequestTheme) window.SongRequestTheme.apply(data, 'mm', '#1d1b20', '#26232c');
+        applyPanelColors(data && data.primary, data && data.secondary);
         break;
 
       case 'carMode':
@@ -2553,8 +2739,15 @@
     container.addEventListener('click', function (event) {
       var button = event.target.closest('button[data-song-id]');
       if (button) {
-        if (selectable && libSelecting) toggleSongSelection(button.dataset.songId);
-        else handler('song', button.dataset.songId);
+        if (playlistSelecting && button.closest('#mm-playlist-list')) {
+          var entryRow = button.closest('.mm-playlist-song');
+          if (entryRow) togglePlaylistSelection(entryRow.dataset.entryId);
+          event.stopImmediatePropagation();
+        } else if (selectable && libSelecting) {
+          toggleSongSelection(button.dataset.songId);
+        } else {
+          handler('song', button.dataset.songId);
+        }
         return;
       }
 
@@ -2574,6 +2767,11 @@
       var button = event.target.closest('button[data-song-id]');
       if (!button) return;
       event.preventDefault();
+      if (playlistSelecting && button.closest('#mm-playlist-list')) {
+        var entryRow = button.closest('.mm-playlist-song');
+        if (entryRow) togglePlaylistSelection(entryRow.dataset.entryId);
+        return;
+      }
       if (selectable && libSelecting) {
         toggleSongSelection(button.dataset.songId);
         return;
@@ -3508,6 +3706,39 @@
     }
   }
 
+  function commitPlaylistAdd(playlistId, ids) {
+    if (!ids.length) return;
+    if (ids.length === 1) send('addSongToPlaylist', { playlistId: playlistId, songId: ids[0] });
+    else send('addSongsToPlaylist', { playlistId: playlistId, songIds: ids });
+    toast('Added ' + ids.length + (ids.length === 1 ? ' song' : ' songs') + ' to playlist', 'success');
+    closeSheet();
+    if (libSelecting) setLibrarySelecting(false);
+    if (playlistSelecting) setPlaylistSelecting(false);
+  }
+
+  function confirmAddToPlaylist(playlistId, playlistName, ids) {
+    if (!playlistId || !ids.length) return;
+    request('getPlaylist', { playlistId: playlistId }).then(function (data) {
+      if (!data || data.error) { toast((data && data.error) || 'Playlist not found', 'error'); return; }
+      var existing = {};
+      (data.songs || []).forEach(function (song) {
+        if (song && song.songId) existing[song.songId] = true;
+      });
+      var duplicates = ids.filter(function (id) { return existing[id]; });
+      var name = data.name || playlistName || 'this playlist';
+      if (duplicates.length) {
+        var message = duplicates.length === 1
+          ? 'This song is already in “' + name + '”. Add it again?'
+          : duplicates.length + ' selected songs are already in “' + name + '”. Add them again?';
+        openConfirmSheet('Already in playlist', message, 'Add again', function () {
+          commitPlaylistAdd(playlistId, ids);
+        });
+      } else {
+        commitPlaylistAdd(playlistId, ids);
+      }
+    }).catch(function (error) { toast(error.message, 'error'); });
+  }
+
   function openPlaylistPicker(songId, songIds) {
     var ids = songIds && songIds.length ? songIds : (songId ? [songId] : []);
     request('getPlaylists').then(function (data) {
@@ -3519,7 +3750,7 @@
       if (!lists.length) html += '<div class="mm-sheet-empty">No playlists yet — create one below.</div>';
 
       lists.forEach(function (list) {
-        html += '<button class="mm-sheet-action" data-add-playlist="' + esc(list.id) + '">' +
+        html += '<button class="mm-sheet-action" data-add-playlist="' + esc(list.id) + '" data-playlist-name="' + esc(list.name || '') + '">' +
           plIconHtml(list.icon) + ' ' + esc(list.name) +
           ' <span style="font-weight:400;color:var(--mm-muted)">(' + (list.songCount || 0) + ')</span></button>';
       });
@@ -3559,6 +3790,7 @@
       toast('Playlist created', 'success');
       closeSheet();
       if (libSelecting) setLibrarySelecting(false);
+      if (playlistSelecting) setPlaylistSelecting(false);
       refreshPlaylists();
     }).catch(function (error) { toast(error.message, 'error'); });
   }
@@ -3940,14 +4172,7 @@
     var add = event.target.closest('button[data-add-playlist]');
     if (add) {
       var ids = sheetSongIds();
-      if (ids.length === 1) {
-        send('addSongToPlaylist', { playlistId: add.dataset.addPlaylist, songId: ids[0] });
-      } else if (ids.length > 1) {
-        send('addSongsToPlaylist', { playlistId: add.dataset.addPlaylist, songIds: ids });
-      }
-      if (ids.length) toast('Added ' + ids.length + (ids.length === 1 ? ' song' : ' songs') + ' to playlist', 'success');
-      closeSheet();
-      if (libSelecting) setLibrarySelecting(false);
+      confirmAddToPlaylist(add.dataset.addPlaylist, add.dataset.playlistName || '', ids);
       return;
     }
 
@@ -3985,6 +4210,13 @@
   // Playlist detail: browse songs, reorder them, remove entries, play/shuffle.
   $('mm-playlist-back').addEventListener('click', closePlaylist);
   $('mm-playlist-menu').addEventListener('click', openPlaylistMenu);
+  $('mm-playlist-select').addEventListener('click', function () {
+    if (currentPlaylist && !currentPlaylist.isDynamic) setPlaylistSelecting(!playlistSelecting);
+  });
+  $('mm-playlist-multi-cancel').addEventListener('click', function () { setPlaylistSelecting(false); });
+  document.querySelectorAll('#mm-playlist-multi [data-playlist-multi]').forEach(function (button) {
+    button.addEventListener('click', function () { runPlaylistMultiAction(button.dataset.playlistMulti); });
+  });
   $('mm-playlist-play').addEventListener('click', function () {
     if (currentPlaylist) send('playPlaylist', { playlistId: currentPlaylist.id });
   });
@@ -4054,6 +4286,11 @@
 
     var row = event.target.closest('.mm-playlist-song');
     if (!row || !currentPlaylist) return;
+
+    if (playlistSelecting) {
+      togglePlaylistSelection(row.dataset.entryId);
+      return;
+    }
 
     var index = (currentPlaylist.songs || []).findIndex(function (entry) { return entry.entryId === row.dataset.entryId; });
     if (index < 0) return;

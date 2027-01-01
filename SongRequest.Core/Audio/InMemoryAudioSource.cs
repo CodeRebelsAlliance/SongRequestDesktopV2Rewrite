@@ -43,17 +43,20 @@ internal sealed class InMemoryAudioSource : IAudioSource, ISampleProvider
     }
 
     public int Read(float[] buffer, int offset, int count)
+        => Read(buffer.AsSpan(offset, count));
+
+    public int Read(Span<float> buffer)
     {
         long remaining = _clip.Samples.LongLength - _position;
-        if (remaining <= 0 || count <= 0) return 0;
+        if (remaining <= 0 || buffer.Length <= 0) return 0;
 
-        int n = (int)Math.Min(count, remaining);
-        Array.Copy(_clip.Samples, _position, buffer, offset, n);
+        int n = (int)Math.Min(buffer.Length, remaining);
+        _clip.Samples.AsSpan((int)_position, n).CopyTo(buffer);
         _position += n;
 
         if (_volume != 1f)
         {
-            for (int i = 0; i < n; i++) buffer[offset + i] *= _volume;
+            for (int i = 0; i < n; i++) buffer[i] *= _volume;
         }
 
         return n;

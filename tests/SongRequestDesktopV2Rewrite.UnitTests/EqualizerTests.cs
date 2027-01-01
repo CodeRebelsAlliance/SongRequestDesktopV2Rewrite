@@ -169,7 +169,7 @@ public class EqualizerTests
     private static float[] Read(ISampleProvider provider, int count)
     {
         var buffer = new float[count];
-        provider.Read(buffer, 0, count);
+        provider.Read(buffer);
         return buffer;
     }
 
@@ -194,6 +194,13 @@ public class EqualizerTests
 
         public WaveFormat WaveFormat { get; }
 
+        public int Read(Span<float> buffer)
+        {
+            var temp = new float[buffer.Length];
+            int read = Read(temp, 0, temp.Length);
+            temp.AsSpan(0, read).CopyTo(buffer);
+            return read;
+        }
         public int Read(float[] buffer, int offset, int count)
         {
             int n = Math.Min(count, _samples.Length - _position);
@@ -220,6 +227,13 @@ public class EqualizerTests
 
         public WaveFormat WaveFormat { get; }
 
+        public int Read(Span<float> buffer)
+        {
+            var temp = new float[buffer.Length];
+            int read = Read(temp, 0, temp.Length);
+            temp.AsSpan(0, read).CopyTo(buffer);
+            return read;
+        }
         public int Read(float[] buffer, int offset, int count)
         {
             for (int i = 0; i < count; i++)

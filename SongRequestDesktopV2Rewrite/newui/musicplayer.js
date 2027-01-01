@@ -3894,17 +3894,26 @@
       btn.className = 'context-submenu-item';
       btn.dataset.playlistId = pl.id;
       btn.innerHTML = plIconHtml(pl.icon) + ' ' + escHtml(pl.name);
-      btn.addEventListener('click', (function(plId) {
+      btn.addEventListener('click', (function(plId, plName) {
         return function(ev) {
           ev.stopPropagation();
-          if (ctxSongId) {
-            hostRequest('addSongToPlaylist', { playlistId: plId, songId: ctxSongId }).then(function() {
+          var songId = ctxSongId;
+          hideContextMenu();
+          if (!songId) return;
+          var addNow = function() {
+            hostRequest('addSongToPlaylist', { playlistId: plId, songId: songId }).then(function() {
               loadPlaylists();
             });
-          }
-          hideContextMenu();
+          };
+          hostRequest('getPlaylist', { playlistId: plId }).then(function(detail) {
+            var duplicate = !!(detail && !detail.error && (detail.songs || []).some(function(song) {
+              return song && song.songId === songId;
+            }));
+            if (duplicate && !window.confirm('This song is already in “' + (plName || 'this playlist') + '”. Add it again?')) return;
+            addNow();
+          }).catch(addNow);
         };
-      })(pl.id));
+      })(pl.id, pl.name));
       listEl.appendChild(btn);
     }
     // Create new playlist option

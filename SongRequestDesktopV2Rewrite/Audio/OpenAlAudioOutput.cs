@@ -412,7 +412,7 @@ internal sealed unsafe class OpenAlAudioOutput : IAudioOutput
         int read = 0;
         while (read < sampleCount)
         {
-            int r = provider.Read(_floatScratch, read, sampleCount - read);
+            int r = provider.Read(_floatScratch.AsSpan(read, sampleCount - read));
             if (r <= 0) break;
             read += r;
         }

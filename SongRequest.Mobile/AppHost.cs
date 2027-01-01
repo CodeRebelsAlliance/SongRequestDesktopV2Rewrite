@@ -540,6 +540,16 @@ public sealed class AppHost : IDisposable
                 result = new { success = true };
                 break;
 
+            case "mobileMiniVisible":
+                _page.SetWebMiniVisible(request["visible"]?.ToObject<bool>() == true);
+                result = new { success = true };
+                break;
+
+            case "mobilePlayerExpanded":
+                _page.SetWebPlayerExpanded(request["expanded"]?.ToObject<bool>() == true);
+                result = new { success = true };
+                break;
+
             case "stageStatus":
             {
 #if ANDROID

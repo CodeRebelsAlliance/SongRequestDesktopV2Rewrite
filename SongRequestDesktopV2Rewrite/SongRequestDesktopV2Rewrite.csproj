@@ -32,7 +32,7 @@
     <PackageReference Include="RtMidi.Core" Version="1.0.53" GeneratePathProperty="true" />
     <PackageReference Include="Silk.NET.OpenAL" Version="2.23.0" />
     <PackageReference Include="Silk.NET.OpenAL.Soft.Native" Version="1.23.1" />
-    <PackageReference Include="Tmds.DBus" Version="0.95.1" />
+    <PackageReference Include="Tmds.DBus" Version="0.95.2" />
   </ItemGroup>
 
   <ItemGroup>

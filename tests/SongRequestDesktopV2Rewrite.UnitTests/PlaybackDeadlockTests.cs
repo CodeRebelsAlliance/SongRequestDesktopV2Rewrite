@@ -104,6 +104,8 @@ public class PlaybackDeadlockTests
 
         public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(44100, 2);
 
+        public int Read(Span<float> buffer) => Read(buffer.ToArray(), 0, buffer.Length);
+
         public int Read(float[] buffer, int offset, int count)
         {
             _entered.Set();
@@ -131,6 +133,7 @@ public class PlaybackDeadlockTests
         public bool IsEndOfStream => true;
         public float Volume { get; set; } = 1f;
 
+        public int Read(Span<float> buffer) => 0;
         public int Read(float[] buffer, int offset, int count) => 0;
 
         public ISampleProvider ToSampleProvider() => this;

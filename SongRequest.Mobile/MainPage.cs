@@ -54,8 +54,15 @@ public sealed class MainPage : ContentPage
     private static readonly Color ActiveLabel = Color.FromArgb("#E6E1E5");
     private static readonly Color InactiveLabel = Color.FromArgb("#CAC4D0");
 
+    private const double PanelMargin = 8;
+    private const double PanelCornerRadius = 20;
+    private const double NavBarHeight = 80;
+
     private readonly Grid _content = new();
     private readonly Grid _tabBar = new();
+    private readonly Border _navBar;
+    private readonly BoxView _navSeparator;
+    private readonly RoundRectangle _navShape;
     private readonly Border _miniPlayer;
     private readonly Image _miniArt;
     private readonly Label _miniTitle;
@@ -86,6 +93,12 @@ public sealed class MainPage : ContentPage
     private Color _pillColor = ActiveIndicator;
     private Color _iconColor = ActiveIcon;
     private Color _labelColor = ActiveLabel;
+    private Color _separatorColor = Color.FromArgb("#3A3642");
+    private bool _navHasMini;
+    private bool _nativeMiniVisible;
+    private bool _webMiniVisible;
+    private bool _webPlayerExpanded;
+    private int _miniVisibilityGeneration;
     private string? _themePrimary;
     private string? _themeSecondary;
     private bool _carMode;
@@ -216,12 +229,17 @@ public sealed class MainPage : ContentPage
         {
             IsVisible = false,
             HeightRequest = 60,
-            Margin = new Thickness(8, 4, 8, 6),
+            Margin = new Thickness(PanelMargin, PanelMargin, PanelMargin, 0),
             Padding = new Thickness(8, 0, 6, 0),
-            StrokeThickness = 1,
-            Stroke = Color.FromArgb("#49454F"),
-            StrokeShape = new RoundRectangle { CornerRadius = 14 },
-            BackgroundColor = Color.FromArgb("#2B2930"),
+            StrokeThickness = 0,
+            Stroke = Colors.Transparent,
+            // Rounded top corners, sharp bottom corners: the mini player fuses
+            // into the navigation bar below it (which has the matching top edge).
+            StrokeShape = new RoundRectangle
+            {
+                CornerRadius = new CornerRadius(PanelCornerRadius, PanelCornerRadius, 0, 0)
+            },
+            BackgroundColor = SurfaceContainer,
             Content = miniGrid,
         };
         var miniTap = new TapGestureRecognizer();
@@ -230,13 +248,48 @@ public sealed class MainPage : ContentPage
 
         root.Add(_content, 0, 0);
         root.Add(_miniPlayer, 0, 1);
-        root.Add(_tabBar, 0, 2);
-        Content = root;
 
         _tabBar.ColumnSpacing = 0;
         _tabBar.Padding = new Thickness(0, 10, 0, 10);
-        _tabBar.BackgroundColor = SurfaceContainer;
-        _tabBar.HeightRequest = 80;
+        _tabBar.BackgroundColor = Colors.Transparent;
+        _tabBar.HeightRequest = NavBarHeight;
+
+        _navShape = new RoundRectangle
+        {
+            CornerRadius = new CornerRadius(PanelCornerRadius)
+        };
+        _navSeparator = new BoxView
+        {
+            HeightRequest = 1,
+            Color = _separatorColor,
+            Opacity = 0,
+            IsVisible = false,
+        };
+        var navGrid = new Grid
+        {
+            RowDefinitions =
+            {
+                new RowDefinition(new GridLength(1, GridUnitType.Absolute)),
+                new RowDefinition(GridLength.Star),
+            },
+        };
+        navGrid.Add(_navSeparator, 0, 0);
+        navGrid.Add(_tabBar, 0, 1);
+
+        _navBar = new Border
+        {
+            IsVisible = false,
+            Margin = new Thickness(PanelMargin, PanelMargin, PanelMargin, PanelMargin),
+            Padding = new Thickness(0),
+            StrokeThickness = 0,
+            Stroke = Colors.Transparent,
+            StrokeShape = _navShape,
+            BackgroundColor = SurfaceContainer,
+            HeightRequest = NavBarHeight + 1,
+            Content = navGrid,
+        };
+        root.Add(_navBar, 0, 2);
+        Content = root;
 
         _carWaiting = new Grid
         {
@@ -520,6 +573,13 @@ public sealed class MainPage : ContentPage
 
         if (!_destinationFile.ContainsKey(key)) key = _tabs.Keys.FirstOrDefault() ?? "requests";
 
+        if (string.Equals(key, "search", StringComparison.Ordinal))
+        {
+            Select("home");
+            FocusHomeSearch();
+            return;
+        }
+
         if (key == "queue")
         {
             // The queue is a sidebar: tapping its tab again closes it and returns
@@ -540,16 +600,19 @@ public sealed class MainPage : ContentPage
             _activeKey = key;
             ShowFile(_destinationFile[key]);
             UpdateTabBar();
+            UpdateChromeVisibility();
             return;
         }
         else
         {
             _baseKey = key;
+            if (_activeKey != key) _webPlayerExpanded = false;
         }
 
         _activeKey = key;
         ShowFile(_destinationFile[key]);
         UpdateTabBar();
+        UpdateChromeVisibility();
     }
 
     /// <summary>Closes the queue sidebar by returning to the underlying tab.</summary>
@@ -587,8 +650,10 @@ public sealed class MainPage : ContentPage
         _playerReturnKey = null;
         _activeKey = key;
         _baseKey = key;
+        _webPlayerExpanded = false;
         ShowFile(_destinationFile[key]);
         UpdateTabBar();
+        UpdateChromeVisibility();
     }
 
     /// <summary>Shows a page file, mapping it onto a tab (used for the stage views).</summary>
@@ -684,8 +749,7 @@ public sealed class MainPage : ContentPage
         }
 
         _navigationVisible = visible;
-        _tabBar.IsVisible = visible;
-        UpdateMiniPlayerVisibility();
+        UpdateChromeVisibility();
         if (visible) ScheduleWarmTabViews();
         else _warmGeneration++;
     }
@@ -705,9 +769,9 @@ public sealed class MainPage : ContentPage
         _miniHasSong = !string.IsNullOrWhiteSpace(title);
         if (!_miniHasSong)
         {
-            _miniPlayer.IsVisible = false;
             _miniThumbnailKey = null;
             _miniArt.Source = null;
+            UpdateMiniPlayerVisibility();
             return;
         }
 
@@ -731,11 +795,137 @@ public sealed class MainPage : ContentPage
         UpdateMiniPlayerVisibility();
     }
 
+    private bool IsPlayerExpanded
+        => string.Equals(_activeKey, "player", StringComparison.Ordinal) || _webPlayerExpanded;
+
+    private void UpdateChromeVisibility()
+    {
+        var showNavigation = _navigationVisible && !_immersive && !IsPlayerExpanded;
+        if (_navBar.IsVisible != showNavigation) _navBar.IsVisible = showNavigation;
+        if (_tabBar.IsVisible != showNavigation) _tabBar.IsVisible = showNavigation;
+        UpdateMiniPlayerVisibility();
+    }
+
     private void UpdateMiniPlayerVisibility()
     {
-        var visible = _navigationVisible && !_immersive && _miniHasSong &&
-                      !string.Equals(_currentFile, MobileMusicFile, StringComparison.Ordinal);
-        if (_miniPlayer.IsVisible != visible) _miniPlayer.IsVisible = visible;
+        var showChrome = _navigationVisible && !_immersive && !IsPlayerExpanded;
+        var onMusicPage = string.Equals(_currentFile, MobileMusicFile, StringComparison.Ordinal);
+        var showNativeMini = showChrome && _miniHasSong && !onMusicPage;
+        SetNativeMiniVisible(showNativeMini);
+
+        // The web music page draws its own mini player at the bottom of the
+        // web view, directly above the native navigation bar. Both variants
+        // fuse with that bar and are laid out from one shared state.
+        var showWebMini = showChrome && onMusicPage && _webMiniVisible;
+        UpdatePanelFusion(showNativeMini || showWebMini, showNativeMini);
+    }
+
+    private void SetNativeMiniVisible(bool visible)
+    {
+        if (_nativeMiniVisible == visible) return;
+        _nativeMiniVisible = visible;
+        var generation = ++_miniVisibilityGeneration;
+        try { _miniPlayer.CancelAnimations(); } catch { }
+
+        if (visible)
+        {
+            if (!_miniPlayer.IsVisible)
+            {
+                _miniPlayer.IsVisible = true;
+                _miniPlayer.Opacity = 0;
+                _miniPlayer.TranslationY = 14;
+            }
+            _ = AnimateMiniInAsync(generation);
+        }
+        else if (_miniPlayer.IsVisible)
+        {
+            _ = AnimateMiniOutAsync(generation);
+        }
+    }
+
+    private async Task AnimateMiniInAsync(int generation)
+    {
+        try
+        {
+            await Task.WhenAll(
+                _miniPlayer.FadeToAsync(1, 220, Easing.CubicOut),
+                _miniPlayer.TranslateToAsync(0, 0, 220, Easing.CubicOut));
+        }
+        catch { }
+
+        if (generation == _miniVisibilityGeneration && !_nativeMiniVisible)
+            _miniPlayer.IsVisible = false;
+    }
+
+    private async Task AnimateMiniOutAsync(int generation)
+    {
+        try
+        {
+            await Task.WhenAll(
+                _miniPlayer.FadeToAsync(0, 160, Easing.CubicIn),
+                _miniPlayer.TranslateToAsync(0, 10, 160, Easing.CubicIn));
+        }
+        catch { }
+
+        if (generation == _miniVisibilityGeneration && !_nativeMiniVisible)
+            _miniPlayer.IsVisible = false;
+    }
+
+    private void UpdatePanelFusion(bool hasMini, bool showNativeSeparator)
+    {
+        var fromHasMini = _navHasMini;
+        _navHasMini = hasMini;
+
+        var fromTop = fromHasMini ? 0 : PanelCornerRadius;
+        var toTop = hasMini ? 0 : PanelCornerRadius;
+        var fromBottom = PanelCornerRadius;
+        var toBottom = PanelCornerRadius;
+        var fromTopMargin = fromHasMini ? 0 : PanelMargin;
+        var toTopMargin = hasMini ? 0 : PanelMargin;
+
+        this.AbortAnimation("navshape");
+        if (Math.Abs(fromTop - toTop) < 0.01)
+        {
+            _navShape.CornerRadius = new CornerRadius(toTop, toTop, toBottom, toBottom);
+            _navBar.Margin = new Thickness(PanelMargin, toTopMargin, PanelMargin, PanelMargin);
+        }
+        else
+        {
+            new Animation(t =>
+            {
+                var top = fromTop + (toTop - fromTop) * t;
+                var bottom = fromBottom + (toBottom - fromBottom) * t;
+                var topMargin = fromTopMargin + (toTopMargin - fromTopMargin) * t;
+                _navShape.CornerRadius = new CornerRadius(top, top, bottom, bottom);
+                _navBar.Margin = new Thickness(PanelMargin, topMargin, PanelMargin, PanelMargin);
+            }, 0, 1).Commit(this, "navshape", 16, 260, Easing.CubicInOut);
+        }
+
+        this.AbortAnimation("navseparator");
+        if (showNativeSeparator && hasMini)
+        {
+            if (!_navSeparator.IsVisible)
+            {
+                _navSeparator.IsVisible = true;
+                _navSeparator.Opacity = 0;
+            }
+            var from = _navSeparator.Opacity;
+            new Animation(t => _navSeparator.Opacity = from + (1 - from) * t, 0, 1)
+                .Commit(this, "navseparator", 16, 220, Easing.CubicOut);
+        }
+        else
+        {
+            var from = _navSeparator.Opacity;
+            new Animation(t => _navSeparator.Opacity = from * (1 - t), 0, 1)
+                .Commit(this, "navseparator", 16, 180, Easing.CubicIn, finished: (_, _) =>
+                {
+                    if (!(_navHasMini && _nativeMiniVisible))
+                    {
+                        _navSeparator.IsVisible = false;
+                        _navSeparator.Opacity = 0;
+                    }
+                });
+        }
     }
 
     private static Stream? DecodeDataUrl(string? dataUrl)
@@ -760,8 +950,7 @@ public sealed class MainPage : ContentPage
         }
 
         _immersive = immersive;
-        _tabBar.IsVisible = _navigationVisible && !immersive;
-        UpdateMiniPlayerVisibility();
+        UpdateChromeVisibility();
     }
 
     /// <summary>
@@ -788,13 +977,14 @@ public sealed class MainPage : ContentPage
         _themePrimary = normalizedPrimary;
         _themeSecondary = normalizedSecondary;
 
-        Color targetBar, targetPill, targetIcon, targetLabel;
+        Color targetBar, targetPill, targetIcon, targetLabel, targetSeparator;
         if (first == null)
         {
             targetBar = SurfaceContainer;
             targetPill = ActiveIndicator;
             targetIcon = ActiveIcon;
             targetLabel = ActiveLabel;
+            targetSeparator = Color.FromArgb("#3A3642");
         }
         else
         {
@@ -802,22 +992,19 @@ public sealed class MainPage : ContentPage
             targetBar = Mix(SurfaceContainer, second ?? first, 0.22);
             targetIcon = Luminance(targetPill) > 0.55 ? Color.FromArgb("#141218") : Colors.White;
             targetLabel = Mix(ActiveLabel, first, 0.30);
+            targetSeparator = Mix(targetBar, ActiveLabel, 0.18);
         }
 
         var fromBar = _barColor;
         var fromPill = _pillColor;
         var fromIcon = _iconColor;
         var fromLabel = _labelColor;
+        var fromSeparator = _separatorColor;
         var highlightedKey = _activeKey == "player" ? (_playerReturnKey ?? _baseKey) : _activeKey;
 
-        // Keep the native mini player close to the in-page mini player, including
-        // the artwork-derived palette used by the music page.
-        var miniBase = Color.FromArgb("#2B2930");
-        _miniPlayer.BackgroundColor = first != null ? Mix(miniBase, first, 0.18) : miniBase;
-        _miniPlayer.Stroke = first != null
-            ? Mix(Color.FromArgb("#49454F"), first, 0.28)
-            : Color.FromArgb("#49454F");
-
+        // Both the navigation bar and the mini player share the song-derived
+        // panel colour and animate to it together, so the fused dock never
+        // flashes two different surfaces while a track changes.
         this.AbortAnimation("navcolors");
         new Animation(t =>
         {
@@ -825,8 +1012,11 @@ public sealed class MainPage : ContentPage
             _pillColor = Mix(fromPill, targetPill, t);
             _iconColor = Mix(fromIcon, targetIcon, t);
             _labelColor = Mix(fromLabel, targetLabel, t);
+            _separatorColor = Mix(fromSeparator, targetSeparator, t);
 
-            _tabBar.BackgroundColor = _barColor;
+            _navBar.BackgroundColor = _barColor;
+            _miniPlayer.BackgroundColor = _barColor;
+            _navSeparator.Color = _separatorColor;
             foreach (var (key, tab) in _tabs)
             {
                 var active = key == highlightedKey;
@@ -837,6 +1027,54 @@ public sealed class MainPage : ContentPage
         }, 0, 1).Commit(this, "navcolors", 33, 450, Easing.CubicInOut);
 
         BroadcastThemeColors(_themePrimary, _themeSecondary);
+    }
+
+    /// <summary>
+    /// Tells the shell whether the web music page's in-page mini player is
+    /// visible, so the native bar can round its top corners only when needed.
+    /// </summary>
+    public void SetWebMiniVisible(bool visible)
+    {
+        if (!MainThread.IsMainThread)
+        {
+            MainThread.BeginInvokeOnMainThread(() => SetWebMiniVisible(visible));
+            return;
+        }
+
+        if (_webMiniVisible == visible) return;
+        _webMiniVisible = visible;
+        UpdateMiniPlayerVisibility();
+    }
+
+    /// <summary>
+    /// Hides the native chrome while the in-page player is expanded from the web
+    /// mini player, so the full-screen panel is edge to edge without margins.
+    /// </summary>
+    public void SetWebPlayerExpanded(bool expanded)
+    {
+        if (!MainThread.IsMainThread)
+        {
+            MainThread.BeginInvokeOnMainThread(() => SetWebPlayerExpanded(expanded));
+            return;
+        }
+
+        if (_webPlayerExpanded == expanded) return;
+        _webPlayerExpanded = expanded;
+        UpdateChromeVisibility();
+    }
+
+    private void FocusHomeSearch()
+    {
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(80), () =>
+        {
+            if (!string.Equals(_currentFile, MobileMusicFile, StringComparison.Ordinal)) return;
+            try
+            {
+                SendTo(MobileMusicFile,
+                    "{\"type\":\"event\",\"eventName\":\"mobileFocusSearch\"}");
+            }
+            catch { }
+        });
     }
 
     /// <summary>
@@ -894,6 +1132,7 @@ public sealed class MainPage : ContentPage
         {
             new TabDef("home", "Home", MobileMusicFile, "\uf015"),       // fa-house
             new TabDef("library", "Library", MobileMusicFile, "\uf51f"), // fa-compact-disc
+            new TabDef("search", "Search", MobileMusicFile, "\uf002"),   // fa-magnifying-glass
             new TabDef("stage", "Stage", MobileStageFile, "\uf26c"),     // fa-tv
         },
         StartupMode.MusicShare => new[]

@@ -99,6 +99,13 @@ internal sealed class FakeAudioSource : IAudioSource, ISampleProvider
 
     public float Volume { get; set; } = 1f;
 
+    public int Read(Span<float> buffer)
+    {
+        var temp = new float[buffer.Length];
+        int read = Read(temp, 0, temp.Length);
+        temp.AsSpan(0, read).CopyTo(buffer);
+        return read;
+    }
     public int Read(float[] buffer, int offset, int count)
     {
         int n = Math.Min(count, _samples.Length - _position);

@@ -171,7 +171,7 @@ public sealed class SherpaAiVocalSeparator : IAiVocalSeparator
         var buffer = new float[44100 * Math.Max(1, provider.WaveFormat.Channels)];
 
         int read;
-        while ((read = provider.Read(buffer, 0, buffer.Length)) > 0)
+        while ((read = provider.Read(buffer.AsSpan())) > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int frames = read / Math.Max(1, provider.WaveFormat.Channels);

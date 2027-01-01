@@ -410,17 +410,27 @@ input[type="search"] {
 .mm-more { display: flex; justify-content: center; padding: 14px 0 20px; }
 
 /* ── Mini player ────────────────────────────────────────── */
+/* Rounded top corners and a sharp bottom edge fuse into the native Material
+   navigation bar below (which has the matching sharp top / rounded bottom).
+   Both share the same outer margin and song-derived animated surface. */
 #mm-mini {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 10px;
   height: 60px;
-  margin: 4px 8px 6px;
+  margin: 8px 8px 0;
   padding: 0 6px 0 8px;
-  border-radius: 14px;
-  background: var(--mm-surface-2);
-  border: 1px solid var(--mm-outline);
+  border-radius: 20px 20px 0 0;
+  background: var(--mm-panel-bg, #211F26);
+  border: 0;
+  border-bottom: 1px solid var(--mm-panel-separator, #3A3642);
+  box-sizing: border-box;
+  transition: background-color 450ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              border-color 450ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              border-radius 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              margin 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              opacity 220ms ease, transform 220ms ease;
 }
 
 #mm-mini img {
@@ -449,6 +459,13 @@ input[type="search"] {
 }
 
 /* ── Player ─────────────────────────────────────────────── */
+/* Expanded from the mini player: fills the whole screen edge to edge with no
+   outer margin or rounded panel corners. */
+.mm-view.mm-player {
+  margin: 0;
+  border-radius: 0;
+}
+
 .mm-player {
   padding: 6px 22px 14px;
   overflow: hidden;
@@ -757,6 +774,18 @@ input[type="search"] {
   gap: 2px;
   padding-right: 8px;
 }
+
+.mm-playlist-song.is-selected {
+  background: rgba(208, 188, 255, 0.12);
+}
+
+.mm-playlist-song.is-selected .mm-select-check {
+  background: var(--mm-primary);
+  border-color: transparent;
+  color: #141218;
+}
+
+.mm-list.is-selecting .mm-entry-controls { display: none; }
 
 .mm-playlist-song .mm-song-main {
   flex: 1;
@@ -1615,6 +1644,7 @@ input[type="search"] {
   #mm-seek::-moz-range-thumb {
     transition: none;
   }
+  #mm-mini { transition: none; }
   #mm-player-bg,
   #mm-player-bg::after { animation: none; }
 }

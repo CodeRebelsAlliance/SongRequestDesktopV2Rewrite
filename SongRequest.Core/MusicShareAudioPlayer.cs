@@ -80,9 +80,8 @@ public sealed class MusicShareAudioPlayer : IDisposable
         try
         {
             var format = WaveFormat.CreateIeeeFloatWaveFormat(_sampleRate, _channels);
-            _buffer = new BufferedWaveProvider(format)
+            _buffer = new BufferedWaveProvider(format, TimeSpan.FromSeconds(5))
             {
-                BufferDuration = TimeSpan.FromSeconds(5),
                 DiscardOnBufferOverflow = true
             };
             _output = OutputFactory();

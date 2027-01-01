@@ -39,8 +39,11 @@ public class CapturingSampleProvider : ISampleProvider
     }
 
     public int Read(float[] buffer, int offset, int count)
+        => Read(buffer.AsSpan(offset, count));
+
+    public int Read(Span<float> buffer)
     {
-        int samplesRead = _source.Read(buffer, offset, count);
+        int samplesRead = _source.Read(buffer);
 
         if (!_hasLoggedFormat && samplesRead > 0)
         {
@@ -53,8 +56,7 @@ public class CapturingSampleProvider : ISampleProvider
         if (samplesRead > 0 && handler != null)
         {
             // Make a defensive copy before the consumer can hold onto it.
-            var samples = new float[samplesRead];
-            Buffer.BlockCopy(buffer, offset * sizeof(float), samples, 0, samplesRead * sizeof(float));
+            var samples = buffer.Slice(0, samplesRead).ToArray();
 
             try { handler.Invoke(this, samples); } catch { }
         }

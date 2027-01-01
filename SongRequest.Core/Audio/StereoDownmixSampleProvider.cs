@@ -28,17 +28,20 @@ internal sealed class StereoDownmixSampleProvider : ISampleProvider
     public WaveFormat WaveFormat { get; }
 
     public int Read(float[] buffer, int offset, int count)
+        => Read(buffer.AsSpan(offset, count));
+
+    public int Read(Span<float> buffer)
     {
         // The caller asks for output samples (stereo), so request whole input
         // frames. Reading directly into the caller's buffer would return fewer
         // samples than one multichannel frame and drop them.
-        int framesWanted = count / 2;
+        int framesWanted = buffer.Length / 2;
         if (framesWanted <= 0) return 0;
 
         int needed = framesWanted * _channels;
         if (_input.Length < needed) _input = new float[needed];
 
-        int read = _source.Read(_input, 0, needed);
+        int read = _source.Read(_input.AsSpan(0, needed));
         if (read <= 0) return 0;
 
         int frames = read / _channels;
@@ -52,7 +55,7 @@ internal sealed class StereoDownmixSampleProvider : ISampleProvider
         bool hasLfe = _channels >= 4;
         double scale = 1.0 / (1.0 + (hasCenter ? 0.707 : 0) + (hasSurround ? 0.707 : 0) + (hasLfe ? 0.25 : 0));
 
-        int write = offset;
+        int write = 0;
         for (int frame = 0; frame < frames; frame++)
         {
             int i = frame * _channels;
@@ -88,6 +91,6 @@ internal sealed class StereoDownmixSampleProvider : ISampleProvider
             buffer[write++] = (float)right;
         }
 
-        return write - offset;
+        return write;
     }
 }
