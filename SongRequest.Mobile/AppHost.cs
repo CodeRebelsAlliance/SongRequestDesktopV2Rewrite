@@ -40,7 +40,7 @@ public sealed class AppHost : IDisposable
         Host.Music.InvokeOnUi = RunOnUi;
         Host.Music.OutputDeviceNumber = ConfigService.Instance.Current?.AudioOutputDeviceNumber ?? -1;
         Host.Music.NowPlayingChanged += song => UpdateNativeMini(song, Host.Music.IsPlayingOrPreparing);
-        Host.Music.PlayStateChanged += playing => UpdateNativeMini(Host.Music.CurrentSong, playing);
+        Host.Music.PlayStateChanged += _ => UpdateNativeMini(Host.Music.CurrentSong, Host.Music.IsPlayingOrPreparing);
         PlayerSession = new PlayerSessionService(Host.Music);
 
         Interop = new YoutubeFormInterop(Host, Host.YoutubeService)

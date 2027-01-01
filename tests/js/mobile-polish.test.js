@@ -82,9 +82,36 @@ test('mobile mini player and native navbar fuse with matching corners and theme'
   assert.match(js, /setNativePlayerExpanded/);
   assert.match(js, /mobilePlayerExpanded/);
   assert.match(js, /applyPanelColors/);
+  // The panel colour must actually mix the song accent (not double-prefix #).
+  assert.match(js, /mixHexColors\('#211F26', hex\(secondary\), 0\.22\)/);
+  // Mini play/next controls must not bubble into the expand-player tap handler.
+  assert.match(js, /miniPlay\.addEventListener\('click', function \(event\) \{\s*event\.stopPropagation\(\);/);
+  assert.match(js, /event\.stopPropagation\(\);\s*send\('skipNext'\)/);
+  // Dynamic playlist gradient belongs only on the thumbnail, not the row/card.
+  assert.doesNotMatch(css, /\.mm-card\.is-dynamic,\s*\.mm-song\.is-dynamic \{/);
+  assert.match(css, /\.mm-card\.is-dynamic \.mm-card-art,\s*\.mm-song\.is-dynamic \.mm-thumb \{[\s\S]*?linear-gradient/);
+  // Horizontal scrollers keep their inset when snapping.
+  assert.match(css, /scroll-padding-left: 16px;/);
+  // Native and web mini players stay in sync for preparing playback and panel colours.
+  assert.match(appHost, /PlayStateChanged \+= _ => UpdateNativeMini\(Host\.Music\.CurrentSong, Host\.Music\.IsPlayingOrPreparing\)/);
+  assert.match(page, /eventName = "mobileThemeColors",\s*data = new \{ primary, secondary, panel, separator \}/);
+  assert.match(js, /applyPanelColors\(data && data\.primary, data && data\.secondary,\s*data && data\.panel, data && data\.separator\);/);
   assert.match(css, /#mm-mini \{[\s\S]*?border-radius: 20px 20px 0 0;/);
   assert.match(css, /#mm-mini \{[\s\S]*?margin: 8px 8px 0;/);
   assert.match(css, /var\(--mm-panel-bg/);
   assert.match(css, /\.mm-view\.mm-player \{[\s\S]*?margin: 0;[\s\S]*?border-radius: 0;/);
   assert.match(html, /id="mm-mini"/);
+});
+
+test('native mini player uses compact icons and a white circular play button', () => {
+  const page = mobileFile('MainPage.cs');
+  const css = read('mobilemusic.css');
+  assert.match(page, /_miniPlay = new Button/);
+  assert.match(page, /TextColor = Color\.FromArgb\("#141218"\)/);
+  assert.match(page, /BackgroundColor = Color\.FromArgb\("#F3EDF7"\)/);
+  assert.match(page, /CornerRadius = 18/);
+  assert.match(page, /FontSize = 14/);
+  assert.match(page, /FontSize = 16/);
+  assert.match(page, /FontAutoScalingEnabled = false/);
+  assert.match(css, /#mm-mini-play \{[\s\S]*?background: #f3edf7;[\s\S]*?color: #141218;/);
 });

@@ -67,10 +67,8 @@ public sealed class MainPage : ContentPage
     private readonly Image _miniArt;
     private readonly Label _miniTitle;
     private readonly Label _miniArtist;
-    private readonly ImageButton _miniPlay;
-    private readonly FontImageSource _miniPlayIcon;
-    private readonly ImageButton _miniNext;
-    private readonly FontImageSource _miniNextIcon;
+    private readonly Button _miniPlay;
+    private readonly Button _miniNext;
     private string? _miniThumbnailKey;
     private bool _miniHasSong;
     private bool _immersive;
@@ -137,39 +135,43 @@ public sealed class MainPage : ContentPage
             },
         };
 
-        _miniPlayIcon = new FontImageSource
+        // Match the web mini player's compact icon scale, with the play/pause
+        // button using the same white circular style as the expanded player.
+        _miniPlay = new Button
         {
+            Text = "\uf04b",
             FontFamily = "FaSolid",
-            Glyph = "\uf04b",
-            Size = 18,
-            Color = Colors.White,
-        };
-        _miniPlay = new ImageButton
-        {
-            Source = _miniPlayIcon,
-            BackgroundColor = Colors.Transparent,
-            WidthRequest = 40,
-            HeightRequest = 40,
+            FontSize = 14,
+            TextColor = Color.FromArgb("#141218"),
+            BackgroundColor = Color.FromArgb("#F3EDF7"),
+            BorderWidth = 0,
+            CornerRadius = 18,
+            WidthRequest = 36,
+            HeightRequest = 36,
+            MinimumWidthRequest = 36,
+            MinimumHeightRequest = 36,
             Padding = 0,
-            Aspect = Aspect.AspectFit,
+            FontAutoScalingEnabled = false,
+            TextTransform = TextTransform.None,
         };
         _miniPlay.Clicked += (_, _) => MiniPlayTapped?.Invoke();
 
-        _miniNextIcon = new FontImageSource
+        _miniNext = new Button
         {
+            Text = "\uf051",
             FontFamily = "FaSolid",
-            Glyph = "\uf051",
-            Size = 16,
-            Color = Color.FromArgb("#CAC4D0"),
-        };
-        _miniNext = new ImageButton
-        {
-            Source = _miniNextIcon,
+            FontSize = 16,
+            TextColor = Color.FromArgb("#ECE7F0"),
             BackgroundColor = Colors.Transparent,
-            WidthRequest = 40,
-            HeightRequest = 40,
+            BorderWidth = 0,
+            CornerRadius = 18,
+            WidthRequest = 36,
+            HeightRequest = 36,
+            MinimumWidthRequest = 36,
+            MinimumHeightRequest = 36,
             Padding = 0,
-            Aspect = Aspect.AspectFit,
+            FontAutoScalingEnabled = false,
+            TextTransform = TextTransform.None,
         };
         _miniNext.Clicked += (_, _) => MiniNextTapped?.Invoke();
 
@@ -206,7 +208,7 @@ public sealed class MainPage : ContentPage
 
         var miniGrid = new Grid
         {
-            ColumnSpacing = 6,
+            ColumnSpacing = 8,
             ColumnDefinitions =
             {
                 new ColumnDefinition(GridLength.Auto),
@@ -779,9 +781,9 @@ public sealed class MainPage : ContentPage
         var artistText = string.IsNullOrWhiteSpace(artist) ? "—" : artist;
         if (_miniArtist.Text != artistText) _miniArtist.Text = artistText;
         var glyph = playing ? "\uf04c" : "\uf04b";
-        if (_miniPlayIcon.Glyph != glyph)
+        if (_miniPlay.Text != glyph)
         {
-            _miniPlayIcon.Glyph = glyph;
+            _miniPlay.Text = glyph;
             SemanticProperties.SetDescription(_miniPlay, playing ? "Pause" : "Play");
         }
         if (!string.Equals(_miniThumbnailKey, thumbnailDataUrl, StringComparison.Ordinal))
@@ -846,7 +848,7 @@ public sealed class MainPage : ContentPage
             {
                 _miniPlayer.IsVisible = true;
                 _miniPlayer.Opacity = 0;
-                _miniPlayer.TranslationY = 14;
+                _miniPlayer.TranslationY = 10;
             }
             _ = AnimateMiniInAsync(generation);
         }
@@ -861,8 +863,8 @@ public sealed class MainPage : ContentPage
         try
         {
             await Task.WhenAll(
-                _miniPlayer.FadeToAsync(1, 220, Easing.CubicOut),
-                _miniPlayer.TranslateToAsync(0, 0, 220, Easing.CubicOut));
+                _miniPlayer.FadeToAsync(1, 200, Easing.CubicOut),
+                _miniPlayer.TranslateToAsync(0, 0, 200, Easing.CubicOut));
         }
         catch { }
 
@@ -875,8 +877,8 @@ public sealed class MainPage : ContentPage
         try
         {
             await Task.WhenAll(
-                _miniPlayer.FadeToAsync(0, 160, Easing.CubicIn),
-                _miniPlayer.TranslateToAsync(0, 10, 160, Easing.CubicIn));
+                _miniPlayer.FadeToAsync(0, 180, Easing.CubicIn),
+                _miniPlayer.TranslateToAsync(0, 10, 180, Easing.CubicIn));
         }
         catch { }
 
@@ -1123,11 +1125,22 @@ public sealed class MainPage : ContentPage
 
         try
         {
+            var first = ParseColor(primary);
+            var second = ParseColor(secondary) ?? first;
+            string? panel = null;
+            string? separator = null;
+            if (first != null)
+            {
+                var panelColor = Mix(SurfaceContainer, second ?? first, 0.22);
+                panel = ToHex(panelColor);
+                separator = ToHex(Mix(panelColor, ActiveLabel, 0.18));
+            }
+
             var json = Newtonsoft.Json.JsonConvert.SerializeObject(new
             {
                 type = "event",
                 eventName = "mobileThemeColors",
-                data = new { primary, secondary }
+                data = new { primary, secondary, panel, separator }
             });
 
             foreach (var view in _views.Values)
@@ -1486,6 +1499,12 @@ public sealed class MainPage : ContentPage
         }
 
         return null;
+    }
+
+    private static string ToHex(Color color)
+    {
+        static int Channel(float value) => Math.Clamp((int)Math.Round(value * 255f), 0, 255);
+        return $"#{Channel(color.Red):X2}{Channel(color.Green):X2}{Channel(color.Blue):X2}";
     }
 
     private static Color Mix(Color from, Color to, double t)

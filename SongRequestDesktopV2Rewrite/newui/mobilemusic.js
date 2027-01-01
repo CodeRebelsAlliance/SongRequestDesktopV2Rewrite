@@ -2467,7 +2467,7 @@
 
   // Mirrors MainPage.SetNavColors so the web mini player and the native
   // navigation bar use exactly the same animated song-derived surface.
-  function applyPanelColors(primaryHex, secondaryHex) {
+  function applyPanelColors(primaryHex, secondaryHex, panelHex, separatorHex) {
     var primary = parseColorHex(primaryHex);
     if (!primary) {
       document.documentElement.style.removeProperty('--mm-panel-bg');
@@ -2475,8 +2475,8 @@
       return;
     }
     var secondary = parseColorHex(secondaryHex) || primary;
-    var panel = mixHexColors('#211F26', '#' + hex(secondary), 0.22);
-    var separator = mixHexColors(panel, '#E6E1E5', 0.18);
+    var panel = parseColorHex(panelHex) ? panelHex : mixHexColors('#211F26', hex(secondary), 0.22);
+    var separator = parseColorHex(separatorHex) ? separatorHex : mixHexColors(panel, '#E6E1E5', 0.18);
     document.documentElement.style.setProperty('--mm-panel-bg', panel);
     document.documentElement.style.setProperty('--mm-panel-separator', separator);
   }
@@ -2646,7 +2646,8 @@
 
       case 'mobileThemeColors':
         if (window.SongRequestTheme) window.SongRequestTheme.apply(data, 'mm', '#1d1b20', '#26232c');
-        applyPanelColors(data && data.primary, data && data.secondary);
+        applyPanelColors(data && data.primary, data && data.secondary,
+          data && data.panel, data && data.separator);
         break;
 
       case 'carMode':
@@ -2998,8 +2999,17 @@
     if (event.target.closest('button')) return;
     openPlayerFromMini();
   });
-  miniPlay.addEventListener('click', togglePlay);
-  $('mm-mini-next').addEventListener('click', function () { send('skipNext'); });
+  // Stop propagation explicitly: updating the play/pause icon replaces the
+  // clicked child before the event bubbles, so the parent's closest('button')
+  // check can miss and accidentally expand the full player.
+  miniPlay.addEventListener('click', function (event) {
+    event.stopPropagation();
+    togglePlay();
+  });
+  $('mm-mini-next').addEventListener('click', function (event) {
+    event.stopPropagation();
+    send('skipNext');
+  });
 
   // Swipe down on the full player returns to the tab the mini player came from.
   // In lyrics mode the gesture belongs to the lyrics scroller, so it is ignored.

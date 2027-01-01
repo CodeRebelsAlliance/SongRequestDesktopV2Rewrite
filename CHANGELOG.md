@@ -7,6 +7,49 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.4.2 - 2027-01-01
+
+Mobile polish release unifying the web and native mini players, fixing their
+song-derived colouring and controls, and refining horizontal rows and dynamic
+playlist thumbnails.
+
+### Added
+
+- Added regression coverage for the web mini-player controls, panel colour
+  mixing, horizontal scroller snapping insets and thumbnail-only dynamic
+  playlist gradients.
+- Added matching compact icon sizing and white circular play/pause styling to
+  the native mini player.
+
+### Changed
+
+- Unified the web and native mini players: both now use compact icons matching
+  the music page, with play/pause rendered as the same white circular button as
+  the expanded player.
+- The web mini player now applies the same animated song-derived surface colour
+  as the native mini player and navigation bar by fixing its colour mixing
+  fallback.
+- Horizontal card rows (playlists, albums, artists and recommendations) now keep
+  their left inset when scroll-snap aligns the first item.
+- Dynamic/auto playlist gradients are now painted only behind the playlist
+  thumbnail instead of across the whole row and its labels.
+- Product version bumped to **7.4.2**; Android version code updated to **70402**.
+
+### Fixed
+
+- Fixed the web mini player in Home and Library ignoring the current song's
+  colour scheme and staying on the default surface colour.
+- Fixed tapping play/pause or next on the web mini player also opening the full
+  player because the click event bubbled after the icon was replaced.
+- Fixed native mini-player icons appearing oversized on Stage, Requests and
+  Board tabs.
+- Fixed the web and native mini players drifting out of sync during playback
+  preparation and while the song colour transition animates: both now use the
+  same preparing-as-playing state, transition curve/duration and exact panel
+  colour broadcast from the shell.
+
+**Full comparison:** [v7.4.1...v7.4.2](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.4.1...v7.4.2)
+
 ## 7.4.1 - 2027-01-01
 
 Android hotfix for the 7.4.0 release fixing an immediate crash at app startup.
