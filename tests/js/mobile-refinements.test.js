@@ -280,3 +280,24 @@ test('autopilot request queueing is persisted and deduplicated across restarts',
   assert.doesNotMatch(download, /else if \(_ytForm\.InitialLoadComplete && ConfigService\.Instance\.Current\?\.AutoEnqueue == true\)/);
   assert.match(interop, /Cache\.ResetRequestQueuedExcept\(knownYtids\)/);
 });
+
+
+test('player settings opened from the expanded player keeps the native navbar hidden', () => {
+  const js = read('mobilemusic.js');
+
+  const tabStart = js.indexOf('function setTab(tab)');
+  const tabEnd = js.indexOf('function openPlayerSettingsTab', tabStart);
+  const tabBlock = js.slice(tabStart, tabEnd);
+  assert.ok(tabStart >= 0 && tabEnd > tabStart);
+  assert.match(tabBlock, /var keepPlayerExpanded = tab === 'settings' && currentTab === 'player' && nativePlayerExpanded;/);
+  assert.match(tabBlock, /if \(tab !== 'player' && !keepPlayerExpanded && nativePlayerExpanded\) setNativePlayerExpanded\(false\);/);
+
+  const settingsStart = js.indexOf('function openPlayerSettingsTab(returnToPrevious)');
+  const settingsEnd = js.indexOf('function openQueue()', settingsStart);
+  const settingsBlock = js.slice(settingsStart, settingsEnd);
+  assert.match(settingsBlock, /settingsReturnTab = currentTab;/);
+  assert.match(settingsBlock, /setTab\('settings'\)/);
+
+  // Back button and swipe-down both return to the stored player/settings origin.
+  assert.match(js, /\$\('mm-settings-back'\)\.addEventListener\('click', function \(\) \{ setTab\(settingsReturnTab \|\| 'home'\); \}\);/);
+});

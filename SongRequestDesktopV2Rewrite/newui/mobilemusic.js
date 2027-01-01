@@ -415,6 +415,10 @@
     }
 
     if (!views[tab]) tab = 'home';
+    // Player settings opened from the expanded player is still presented over
+    // that full-screen player, so the native navigation bar must stay hidden
+    // until we actually leave the player/settings flow.
+    var keepPlayerExpanded = tab === 'settings' && currentTab === 'player' && nativePlayerExpanded;
     if (tab !== 'playlist') playlistRenderToken++;
     if (tab !== 'playlist' && playlistSelecting) setPlaylistSelecting(false);
     if (tab !== 'player') playerOpenedLocally = false;
@@ -428,7 +432,7 @@
 
     closeQueue(false);
     updateMini();
-    if (tab !== 'player' && nativePlayerExpanded) setNativePlayerExpanded(false);
+    if (tab !== 'player' && !keepPlayerExpanded && nativePlayerExpanded) setNativePlayerExpanded(false);
 
     if (tab === 'home') loadHomeFeed(false);
     if (tab === 'library') {

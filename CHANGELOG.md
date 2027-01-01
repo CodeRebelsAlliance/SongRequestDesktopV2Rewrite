@@ -7,6 +7,38 @@ body, so this file is the source of truth for user-facing release notes.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 [Semantic Versioning](https://semver.org/).
 
+## 7.8.1 - 2027-01-01
+
+Mobile chrome hotfix: opening Player settings from the expanded player no longer
+reveals the native bottom navigation bar.
+
+### Added
+
+- Added a regression test verifying that transitioning from the expanded player
+  into Player settings keeps the `mobilePlayerExpanded` state active and that
+  both the back button and swipe-down gesture return to the stored origin tab.
+- Added explicit `keepPlayerExpanded` handling in the mobile music tab switcher
+  so the native navigation state is only collapsed when actually leaving the
+  player/settings flow.
+
+### Changed
+
+- The Player settings view is now treated as a sheet over the expanded player:
+  opening it from the full-screen player preserves the hidden bottom navbar,
+  while opening it from Home or Library still leaves the navbar visible.
+- Returning from Player settings to the player keeps the expanded-player state
+  intact, so swiping down afterwards still returns to the original tab.
+- Product version bumped to **7.8.1**; Android version code updated to **70801**.
+
+### Fixed
+
+- Fixed the native bottom navigation bar appearing whenever Player settings was
+  opened from the expanded player; it now stays hidden until the user leaves the
+  player/settings flow or switches tabs.
+- Fixed the navigation bar only disappearing again after switching tabs.
+
+**Full comparison:** [v7.8.0...v7.8.1](https://github.com/CodeRebelsAlliance/SongRequestDesktopV2Rewrite/compare/v7.8.0...v7.8.1)
+
 ## 7.8.0 - 2027-01-01
 
 Mobile playlist artwork release: big playlist cards on the Home and Library tabs
